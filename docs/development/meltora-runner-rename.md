@@ -23,7 +23,11 @@ Coordinator decisions applied: the app wizard shows the one-liner (Q1 b, app sid
 | `315f55c` | A6: `published_tag_test.sh` expects the names gate                                            |
 | `b62ae94` | Shellcheck findings in `prepare-release.sh` and `install_fakes.sh`                            |
 | `ccc00c5` | Source `Version` 0.5.0, matching `packaging/release-version`                                  |
-| this one  | This record                                                                                   |
+| `5088ea0` | R2 token wording in the update docs (bucket-scoped Object Read & Write)                        |
+| `2a57835` | Defects A to E: packaged home and state split, `runner.local.yaml` rewrite, rootless setup, unit drop-in, mode restore |
+| `ab8a3d7` | Fresh-host doctor and postinstall use the state directory; `machinectl` dropped                |
+| `5ac2c01` | Root never follows runner-owned paths: work under the home runs as the runner, verified by `stat` |
+| this one  | This record, `docs/TESTING.md` state paths                                                    |
 
 The bug fixes `ae69e93`, `ec66500` and `5951b3c` are below these commits and unchanged.
 
@@ -88,7 +92,7 @@ The bug fixes `ae69e93`, `ec66500` and `5951b3c` are below these commits and unc
 Commands and paths
 
 - Binaries: `meltora-runner`, `meltora-runner-updater`. Subcommands are unchanged (`enroll`, `doctor`, `start`, `status`, `configure`, `support-bundle`, `scan-agent-config`, `version`, …).
-- Linux layout: `/opt/meltora-runner/versions/<v>/{meltora-runner,meltora-runner-updater}`, `/opt/meltora-runner/current`, `/opt/meltora-runner/updater-current`, `/usr/bin/meltora-runner`, config `/etc/meltora-runner/config.yaml`, `/etc/meltora-runner/updater.yaml`, `/etc/meltora-runner/update-trust.json`, state `/var/lib/meltora-runner`, updater state `/var/lib/meltora-runner-updater`, logs `/var/log/meltora-runner`, user and group `meltora-runner`.
+- Linux layout: `/opt/meltora-runner/versions/<v>/{meltora-runner,meltora-runner-updater}`, `/opt/meltora-runner/current`, `/opt/meltora-runner/updater-current`, `/usr/bin/meltora-runner`, config `/etc/meltora-runner/config.yaml`, `/etc/meltora-runner/updater.yaml`, `/etc/meltora-runner/update-trust.json`, runner user home `/var/lib/meltora-runner` (rootless Docker data under `~/.local/share/docker`, user units under `~/.config/systemd/user`), state `/var/lib/meltora-runner/state` (`state_dir` in `config.yaml` and `runner.local.yaml`), unit drop-in `/etc/systemd/system/meltora-runner.service.d/docker-host.conf` (the runner UID's `XDG_RUNTIME_DIR` and `DOCKER_HOST`), updater state `/var/lib/meltora-runner-updater`, logs `/var/log/meltora-runner`, user and group `meltora-runner`.
 - Units: `meltora-runner.service` (with `Alias=our-runner.service`), `meltora-runner-updater.service`, `meltora-runner-updater.socket`; tmpfiles `meltora-runner-updater.conf` (`/run/meltora-runner-updater`).
 - Logs: `journalctl -u meltora-runner`, `journalctl -u meltora-runner-updater`.
 - macOS (development only): `/usr/local/bin/meltora-runner`; sample launchd job `packaging/launchd/dev.meltora.runner.plist` (Label `dev.meltora.runner`, `meltora-runner start --config /etc/meltora-runner/config.yaml`, working directory `/var/lib/meltora-runner`, logs `/var/log/meltora-runner/{stdout,stderr}.log`). Production runners require Linux.
@@ -120,10 +124,55 @@ Legacy names until 0.6.0
 Upgrade path (0.4.x to 0.5.0)
 
 - Signed auto-update does not cross this rename. Upgrade by draining the runner in the dashboard, stopping it (`sudo systemctl stop our-runner our-runner-updater our-runner-updater.socket`), and running the 0.5.0 installer.
-- Linux: the installer adopts the host. It keeps the UID and GID and renames the user and group to `meltora-runner`, including the subuid/subgid entries and linger. It moves `/etc/our-runner`, `/var/lib/our-runner`, `/var/lib/our-runner-updater` and `/var/log/our-runner` to the `meltora-runner` paths, and rewrites the path prefixes in `config.yaml` and `updater.yaml`, keeping `.pre-meltora` backups. It also replaces the units, keeping their enabled state. The enrollment, runner ID and rootless Docker data move unchanged. `/opt/our-runner` stays for a manual rollback. A custom `state_dir` outside `/var/lib/our-runner` is kept and reported. A failure or interruption rolls the host back to its exact legacy state, and the next run rolls back an interrupted adoption first. The installer refuses, with no change, when a legacy unit is active or the host is in a state it cannot explain.
+- Linux: the installer adopts the host. It keeps the UID and GID and renames the user and group to `meltora-runner`, including the subuid/subgid entries and linger. It moves `/etc/our-runner`, `/var/lib/our-runner`, `/var/lib/our-runner-updater` and `/var/log/our-runner` to the `meltora-runner` paths, and rewrites the path prefixes in `config.yaml` and `updater.yaml`, keeping `.pre-meltora` backups. When the 0.4.4 `state_dir` was the default `/var/lib/our-runner` (the runner user's home), it moves the runner files into `/var/lib/meltora-runner/state`, leaves the dot directories (`.local`, `.config`, `.claude`, …) in the home, and rewrites `state_dir` to `/var/lib/meltora-runner/state` in `config.yaml` and in the state directory's `runner.local.yaml` (backup `runner.local.yaml.pre-meltora`), all in the same journaled run. It also replaces the units, keeping their enabled state. The enrollment, runner ID and rootless Docker data move unchanged. `/opt/our-runner` stays for a manual rollback. A custom `state_dir` outside `/var/lib/our-runner` is kept and reported. A failure or interruption rolls the host back to its exact legacy state, and the next run rolls back an interrupted adoption first. The installer refuses, with no change, when a legacy unit is active or the host is in a state it cannot explain.
 - Then run `sudo -u meltora-runner XDG_RUNTIME_DIR=/run/user/<uid> meltora-runner doctor --config /etc/meltora-runner/config.yaml` and `sudo systemctl start meltora-runner`.
 - Do not run a 0.4.x installer after adoption: the 0.5.0 installer refuses a host where it finds recreated legacy paths next to a committed adoption.
 - macOS and user-level runs: the installer replaces the binary, moves an old regular `/usr/local/bin/our-runner` to `our-runner.pre-meltora` and links `our-runner` to `meltora-runner`. It also points to an old `com.ourplatform.our-runner.plist` launchd job to unload. The state directory fallback keeps the enrollment.
+
+## Packaged systemd layout fix (defects A to E)
+
+No packaged systemd install of 0.4.4 could start: the system user's home and `state_dir` were both `/var/lib/our-runner`, and `internal/config` (`config.go`) and `internal/identity` (`identity.go`) refuse a state directory equal to the home. Those checks are unchanged.
+
+Layout decision: the home stays `/var/lib/meltora-runner` and the state moves to `/var/lib/meltora-runner/state`.
+
+- On an adopted host the home path does not change, so rootless Docker data (which stores absolute paths), `~/.config/systemd/user` and provider login state stay valid.
+- The state stays inside the unit's `ReadWritePaths=/var/lib/meltora-runner`. A home under `/home` would be hidden by `ProtectHome`.
+- The Go checks need no change: the state directory differs from the home, and the runner creates nothing above it.
+- Rejected: a home under `/home/meltora-runner` (`ProtectHome` and a second move of the rootless Docker data) and a new state root such as `/var/lib/meltora-runner-state` (a second `StateDirectory=` and `ReadWritePaths` entry, and the home would still be the old state root).
+
+| Defect | Change | Evidence |
+| ------ | ------ | -------- |
+| B, home equals state | Fresh install: `useradd --home-dir /var/lib/meltora-runner`, both directories 0700 `meltora-runner`, `config.example.yaml` `state_dir: /var/lib/meltora-runner/state`. Adoption step 5 moves the non-dot entries of the legacy home into `state/` when the legacy `state_dir` was the default; undo moves them back. Refused with no change when `/var/lib/our-runner/state` already exists. | `internal/config/packaged_layout_test.go` (the shipped example loads for a runner whose home is `/var/lib/meltora-runner`; a state dir equal to the home is still refused). `install_test.sh` asserts home and state modes and owners and the shipped `state_dir`. `legacy_adoption_test.sh` `assert_adopted` compares every runner file byte for byte under `state/` and every dot-directory file in the home. |
+| A, `runner.local.yaml` | Adoption step 6 rewrites `config.yaml`, `updater.yaml` and the state directory's `runner.local.yaml` in one journaled step, each with a `.pre-meltora` backup kept 0600 and owned by the runner. Preconditions: regular file, no existing backup. | `assert_adopted` checks the exact rewritten file (`state_dir` and a `provider_binaries` path in the home), the backup content, and 0600 991:991 on both. Refusal test for an existing backup. |
+| C, rootless setup | `--setup-rootless-docker` checks its tools, allocates the first free 65536-wide range at or above 100000 in both `/etc/subuid` and `/etc/subgid` when the user has none (`usermod --add-subuids S-E --add-subgids S-E`), enables linger if needed, starts `user@<uid>.service` and waits for `/run/user/<uid>`, runs `dockerd-rootless-setuptool.sh install` as the runner unless the user unit already exists, and requires `docker info` to report `name=rootless`. Any failure rolls back the ranges, linger, user manager and setup it added. `machinectl` is no longer used or required. | `install_test.sh`: allocation on empty files (100000), after busy ranges (501000), no allocation when ranges exist, no reinstall when `docker.service` exists, setup tool failure and a non-rootless daemon each roll back to the exact snapshot and log the release of the range, fail points `step-8-subids` and `step-8-docker-host`. `legacy_adoption_test.sh`: rootless adoption allocates 165536, setup tool failure and the `step-8-subids` fail point restore the legacy host, a kill at `step-8-subids` journals the range and the next run releases it. |
+| D, `%U` | The unit no longer sets `DOCKER_HOST` (`%U` is 0 in a system unit) and uses `ProtectHome=tmpfs`. The installer writes `/etc/systemd/system/meltora-runner.service.d/docker-host.conf` (0644 root) with `Wants=`/`After=user@<uid>.service`, `XDG_RUNTIME_DIR=/run/user/<uid>`, `DOCKER_HOST=unix:///run/user/<uid>/docker.sock` and `BindPaths=-/run/user/<uid>`. The updater unit runs as root and uses no runner socket; it needs no change. | `systemd_test.sh` refuses `%U` in all three units and any `DOCKER_HOST`/`XDG_RUNTIME_DIR` in the runner unit. `install_test.sh` and `assert_dropin` check the exact drop-in for UID 991; failure tests leave no `meltora-runner.service.d`. |
+| E, directory modes | `ensure_real_directory` records the prior mode of an existing directory before `install -d -m` changes it (journal on adoption, memory on a plain install); rollback restores them in reverse order. | `install_test.sh` first-install failure with `etc/tmpfiles.d` 0700, `usr/bin` 0750 and `etc/systemd/system` 0750 restores each mode. `legacy_adoption_test.sh` fails at `step-8-docker-host` with `etc/tmpfiles.d` and `etc/systemd/system` at 0750 and compares the full snapshot, modes included. |
+
+Adoption is now eight journaled steps (journal `version=2`): units, linger off and user manager stopped, account rename, directory moves, state split, config rewrites, linger on, install. The failure matrix covers steps 1 to 8 × `recorded`/`done` plus `step-4-partial`, `step-5-partial` and `step-8-docker-host`. The kill matrix adds `5-recorded 5-partial 5-done 8-recorded 8-docker-host 8-done`; each kill is followed by an active-unit rerun that must roll back to the exact legacy snapshot, then a clean adoption.
+
+The new tests fail against the previous installer (scratch copy of `HEAD` with the new tests): `install_test.sh` (no state directory), `systemd_test.sh` (`ProtectHome=true`), `legacy_adoption_test.sh` (no state directory), `fresh_host_doctor_test.sh` (requires `machinectl`), and the Go test (the example config does not load).
+
+## Root and runner-owned paths (security review finding, HIGH)
+
+The state directory sits inside the home, which the runner user owns. The previous installer checked `[ -L ]` and then ran `chown` and `chmod` as root on `state`. In between, the runner user (or a compromised job) could replace `state` with a symlink and have root change the owner and mode of any target.
+
+Rule: root never follows a link under a runner-owned parent.
+
+- Root touches only `RUNNER_HOME` and `LOG_DIR`, whose parent directories are root-owned. Every `chown`, including the rollback in `restore_attributes`, uses `chown -h`.
+- Everything under the home runs as the runner user through `as_runner`: `runuser -u meltora-runner --`, or `setpriv --reuid --regid --init-groups` with a numeric UID and GID when `runuser` is missing. `su` is not used, because it passes the command through a shell string and the paths would need quoting.
+- This covers the fresh-install state directory (`install -d -m 0700`), the adoption state split (step 5, `mkdir` and `mv -T`), the `runner.local.yaml` rewrite (step 6: `cp -p` to the backup and a temporary file, the rewrite through `sh -c 'cat > "$1"'`, `mv -fT` into place), their undo steps, the step 8 rollback `rmdir`, and the rootless `docker.service` check.
+- After each operation `verify_runner_owned` runs `stat -c '%F %u %a'`, which does not follow links, and stops the install unless the type, owner and mode are what was asked for.
+- Adoption now also refuses, before any change, a `runner.local.yaml` that is not a regular file or not owned by the legacy user.
+
+Tests (the fakes track ownership in a `user.fake_owner` xattr; the fake `runuser` refuses a path that resolves through a link to something the runner does not own, as the kernel would; `FAKE_SWAP` replaces a path with a link once, right after a named `install`, `mkdir` or `cp` and before the next command):
+
+- `install_test.sh`: for a root-owned `etc/victim-dir` (0755) and `etc/victim-file` (0600, known content), a reinstall with `state` planted as a link fails; a swap right after the state `install -d` fails with "refusing to continue"; a swap just before root's `chown` leaves the targets unchanged. Each case asserts owner, mode and content of both targets.
+- `legacy_adoption_test.sh`: swaps of `state` after its `mkdir` (to the directory and to the file) and of `runner.local.yaml` after its backup copy each fail, roll back to the legacy snapshot and leave both targets unchanged. A planted `runner.local.yaml` link and a root-owned `runner.local.yaml` are refused with no change.
+- Against the previous installer (`2a57835`, scratch copy with the new tests): `install_test.sh` fails ("a reinstall succeeded without a real meltora-runner state directory") and `legacy_adoption_test.sh` fails ("root followed a runner-owned link and changed etc/victim-dir").
+
+## Release steps
+
+- Release notes for v0.5.0 must include: "0.4.4 packaged systemd installs could not start (state_dir equal to the runner user's home); v0.5.0 fixes the layout."
 
 ## Uncertain or not verified here
 
@@ -131,6 +180,9 @@ Upgrade path (0.4.x to 0.5.0)
 - Stopping `user@<uid>.service` before `usermod -l` is assumed to be enough for `usermod` to accept the rename on Ubuntu (it refuses while the user has processes). Not verified on a real host; the step fails closed and rolls back if `usermod` refuses.
 - `goreleaser check` and `release_artifacts_test.sh` against a real `dist/` were not run.
 - `plutil -lint` was not run (no macOS host); `xmllint` reports the plist well formed.
+- Rootless Docker setup ran only against fakes. On Ubuntu 24.04 the AppArmor restriction on unprivileged user namespaces can stop `rootlesskit`; the setup tool then fails, the installer rolls back and reports it, but it does not install the AppArmor profile itself.
+- `After=user@<uid>.service` orders the runner after the user manager starts, not after the user's `docker.service` is ready. The runner's Docker checks may see a missing socket for a short time after boot.
+- After the state split, `journal.db` and other state files may hold absolute paths under `/var/lib/our-runner`. The runner ID, certificate and key are read relative to `state_dir`; other stored paths were not audited.
 
 ## Follow-up
 
@@ -139,3 +191,6 @@ Upgrade path (0.4.x to 0.5.0)
 - Optionally make the guard report allowlist entries that no longer match anything.
 - `scripts/check.sh test` runs `go test -race ./...` with the default 10 m per-package timeout. `internal/daemon` alone takes about 430 to 450 s under `-race` on an idle 16-core host. That time is spread over 2216 tests with no slow or hanging test. Concurrent test runs from other worktrees can push it past 10 m, so pass an explicit `-timeout 20m` (not changed here).
 - Run a real adoption once on a disposable Ubuntu VM before the production runner upgrade.
+- README.md (README worker): state the home and state split, the drop-in, and that `machinectl` is no longer needed. README.md:1411 described the R2 token in a way that does not match a bucket-scoped Object Read & Write token; align it with `5088ea0`.
+- The app's browser-built starter configuration and `internal/config/browser_starter_test.go` still expect `state_dir: /var/lib/meltora-runner`. A starter file with that value fails for packaged installs; the app should emit `/var/lib/meltora-runner/state`, and the Go expectation should change with it.
+- `packaging/scripts/postinstall.sh` (package installs) does not write the `docker-host.conf` drop-in; a package-based install would need the same drop-in.

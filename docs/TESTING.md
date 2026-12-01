@@ -407,8 +407,8 @@ rejected without applying its effect.
 ## Troubleshooting
 
 ```sh
-meltora-runner status --state-dir /var/lib/meltora-runner
-meltora-runner support-bundle --state-dir /var/lib/meltora-runner
+meltora-runner status --state-dir /var/lib/meltora-runner/state
+meltora-runner support-bundle --state-dir /var/lib/meltora-runner/state
 meltora-runner scan-agent-config --config /path/to/repository
 journalctl -u meltora-runner
 journalctl -u meltora-runner-updater
