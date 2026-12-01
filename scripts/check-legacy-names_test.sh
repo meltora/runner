@@ -69,6 +69,20 @@ put .github/workflows/release.yml 'name: our-runner release'
 expect_fail "workflows are in scope" '.github/workflows/release.yml:1:'
 
 reset_fixture
+put packaging/updater.yaml.tmpl 'manifest_url: https://updates.ourplatform.com/updates/stable/manifest.json'
+expect_fail "the legacy update origin in shipped packaging" 'packaging/updater.yaml.tmpl:1:manifest_url: https://updates.ourplatform.com'
+grep -Fq 'placeholder update origin' "$OUT" || fail "the update origin failure does not say what is wrong"
+
+reset_fixture
+put config.example.yaml '  - https://updates.ourplatform.com'
+expect_fail "the legacy update origin in the example config" 'config.example.yaml:1:'
+
+reset_fixture
+put packaging/tests/prepare_release_test.sh 'refuse https://updates.ourplatform.com'
+put internal/updaterconfig/config_test.go 'c.AllowedOrigins = []string{"https://updates.ourplatform.com"}'
+expect_pass "tests may name the legacy update origin they refuse"
+
+reset_fixture
 printf '%s\n' 'our-runner' > "$FIXTURE/cmd/untracked.go"
 expect_pass "untracked files are ignored"
 

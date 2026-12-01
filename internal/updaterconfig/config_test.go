@@ -39,6 +39,32 @@ func TestShippedProductionRenderingPasses(t *testing.T) {
 	}
 }
 
+func TestShippedTemplateRendersAValidConfigForEveryChannel(t *testing.T) {
+	t.Parallel()
+	template, err := os.ReadFile(filepath.Join("..", "..", "packaging", "updater.yaml.tmpl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, channel := range []string{"production", "staging", "develop"} {
+		for _, enabled := range []string{"true", "false"} {
+			rendered := strings.NewReplacer("__MELTORA_RUNNER_UPDATE_ENABLED__", enabled, "__MELTORA_RUNNER_UPDATE_ORIGIN__", "https://updates.meltora.dev", "__MELTORA_RUNNER_UPDATE_CHANNEL__", channel).Replace(string(template))
+			cfg, err := Parse([]byte(rendered))
+			if err != nil {
+				t.Fatalf("%s/%s: %v", channel, enabled, err)
+			}
+			if err := Validate(cfg, channel); err != nil {
+				t.Fatalf("%s/%s refused: %v", channel, enabled, err)
+			}
+			if cfg.Enabled != (enabled == "true") || cfg.Channel != channel {
+				t.Fatalf("%s/%s rendered %+v", channel, enabled, cfg)
+			}
+		}
+	}
+	if rendered := strings.NewReplacer("__MELTORA_RUNNER_UPDATE_ENABLED__", "true", "__MELTORA_RUNNER_UPDATE_ORIGIN__", "https://updates.meltora.dev", "__MELTORA_RUNNER_UPDATE_CHANNEL__", "production").Replace(string(template)); rendered != productionRendering {
+		t.Fatalf("production rendering drifted from the reference:\n%s", rendered)
+	}
+}
+
 func TestDisabledConfigNeedsNoBuildChannel(t *testing.T) {
 	t.Parallel()
 	if err := Validate(Config{}, ""); err != nil {

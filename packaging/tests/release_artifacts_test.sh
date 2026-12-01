@@ -13,6 +13,9 @@ fail() {
     exit 1
 }
 
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT HUP INT TERM
+
 find_archive() {
     pattern=$1
     found=
@@ -47,6 +50,15 @@ for required in \
     config.example.yaml \
     README.md; do
     archive_contains "$linux_archive" "$required" || fail "Linux archive is missing $required"
+done
+
+[ -f .release/updater.yaml ] && [ ! -L .release/updater.yaml ] || fail ".release/updater.yaml was not produced"
+for linux_install_archive in "$linux_archive" "$(find_archive 'meltora-runner_[0-9]*_linux_arm64.tar.gz')"; do
+    tar -xzOf "$linux_install_archive" packaging/updater.yaml > "$WORK/archived-updater.yaml" 2>/dev/null || \
+        tar -xzOf "$linux_install_archive" ./packaging/updater.yaml > "$WORK/archived-updater.yaml" || \
+        fail "cannot read packaging/updater.yaml from $(basename "$linux_install_archive")"
+    cmp -s "$WORK/archived-updater.yaml" .release/updater.yaml || \
+        fail "packaging/updater.yaml in $(basename "$linux_install_archive") is not the rendered .release/updater.yaml"
 done
 
 for required in meltora-runner packaging/launchd/dev.meltora.runner.plist README.md; do

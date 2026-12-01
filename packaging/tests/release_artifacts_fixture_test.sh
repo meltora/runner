@@ -38,6 +38,7 @@ build_fixture() {
     rm -rf "$fixture"
     mkdir -p "$dist" "$fixture/.release"
     printf '#!/bin/sh\n' > "$fixture/.release/install.sh"
+    printf '%s\n' packaging/updater.yaml > "$fixture/.release/updater.yaml"
     for arch in amd64 arm64; do
         make_archive "$dist/meltora-runner_1.2.3_linux_$arch.tar.gz" \
             meltora-runner meltora-runner-updater packaging/install.sh \
@@ -103,6 +104,15 @@ make_archive "$fixture/dist/meltora-runner_1.2.3_linux_amd64.tar.gz" \
 expect_fail "$fixture" "agentpack inside the runner install archive" "Linux archive unexpectedly contains agentpack"
 
 build_fixture "$fixture"
+printf '%s\n' 'enabled: false' > "$fixture/.release/updater.yaml"
+expect_fail "$fixture" "archived updater config differs from the rendered one" \
+    "packaging/updater.yaml in meltora-runner_1.2.3_linux_amd64.tar.gz is not the rendered .release/updater.yaml"
+
+build_fixture "$fixture"
+rm "$fixture/.release/updater.yaml"
+expect_fail "$fixture" "missing rendered updater config" ".release/updater.yaml was not produced"
+
+build_fixture "$fixture"
 rm "$fixture/.release/job-image.txt"
 expect_fail "$fixture" "missing job image reference" "job-image.txt was not produced"
 
@@ -145,6 +155,20 @@ while IFS= read -r listed; do
     [ -f "$ROOT/$listed" ] || fail "goreleaser archives a missing file: $listed"
 done < "$WORK/goreleaser-files"
 grep -qx 'packaging/launchd/dev.meltora.runner.plist' "$WORK/goreleaser-files" || fail "goreleaser does not ship the launchd plist"
+if grep -qx 'packaging/updater.yaml' "$WORK/goreleaser-files"; then
+    fail "goreleaser archives an unrendered packaging/updater.yaml"
+fi
+updater_entry=$(awk '
+    $0 == "      - src: .release/updater.yaml" { found = 1; print; next }
+    found && /^        / { print; next }
+    { found = 0 }
+' "$GORELEASER")
+[ "$updater_entry" = "$(printf '%s\n' '      - src: .release/updater.yaml' '        dst: packaging' '        strip_parent: true')" ] || \
+    fail "goreleaser does not archive the rendered .release/updater.yaml as packaging/updater.yaml: $updater_entry"
+[ "$(grep -c 'src: .release/updater.yaml' "$GORELEASER")" -eq 1 ] || fail "goreleaser archives the rendered updater config more than once"
+if grep -n 'updates\.ourplatform\.com' "$ROOT/packaging/updater.yaml.tmpl" "$GORELEASER"; then
+    fail "the shipped updater config names the legacy placeholder origin"
+fi
 
 JOB_BUILD="$ROOT/packaging/job-image/build.sh"
 JOB_DOCKERFILE="$ROOT/packaging/job-image/Dockerfile"

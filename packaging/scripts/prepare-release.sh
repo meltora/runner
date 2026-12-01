@@ -5,6 +5,8 @@ TAG=${1:-}
 SNAPSHOT=${2:-false}
 PHASE=${3:-release}
 OUTPUT=.release/install.sh
+UPDATER_OUTPUT=.release/updater.yaml
+RENDER_UPDATER_CONFIG="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/render-updater-config.sh"
 
 fail() {
     printf 'release preparation failed: %s\n' "$*" >&2
@@ -33,7 +35,7 @@ single_line() {
     [ "$(printf '%s' "$1" | wc -l | tr -d '[:space:]')" -eq 0 ] || fail "$2 must be a single line"
 }
 
-rm -f "$OUTPUT" "$OUTPUT.tmp"
+rm -f "$OUTPUT" "$OUTPUT.tmp" "$UPDATER_OUTPUT" "$UPDATER_OUTPUT.tmp"
 
 REPOSITORY=${MELTORA_RUNNER_RELEASE_REPOSITORY:-}
 CHANNEL=${MELTORA_RUNNER_CHANNEL:-}
@@ -55,6 +57,13 @@ if [ -n "$CONTROL_PLANE_URL" ]; then
     printf '%s\n' "$CONTROL_PLANE_URL" | grep -Eqx 'https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?/?' || \
         fail "MELTORA_RUNNER_CONTROL_PLANE_URL must be empty or an HTTPS origin"
 fi
+UPDATE_ENABLED=false
+if [ "$CHANNEL" = production ] && [ "$SNAPSHOT" != true ]; then
+    UPDATE_ENABLED=true
+fi
+UPDATER_CONFIG=$(sh "$RENDER_UPDATER_CONFIG" packaging/updater.yaml.tmpl "$CHANNEL" "$UPDATE_ENABLED" \
+    "${MELTORA_RUNNER_UPDATE_ORIGIN-https://updates.meltora.dev}") || \
+    fail "MELTORA_RUNNER_UPDATE_ORIGIN or packaging/updater.yaml.tmpl is invalid"
 if [ "$SNAPSHOT" != true ]; then
     expected=$(channel_for_tag "$TAG")
     [ "$expected" != unknown ] || \
@@ -108,4 +117,7 @@ if ! grep -Fqx "DEFAULT_RELEASE_REPOSITORY=$REPOSITORY" "$OUTPUT.tmp" || ! grep 
 fi
 sh -n "$OUTPUT.tmp"
 chmod 0755 "$OUTPUT.tmp"
+printf '%s\n' "$UPDATER_CONFIG" > "$UPDATER_OUTPUT.tmp"
+chmod 0644 "$UPDATER_OUTPUT.tmp"
+mv "$UPDATER_OUTPUT.tmp" "$UPDATER_OUTPUT"
 mv "$OUTPUT.tmp" "$OUTPUT"

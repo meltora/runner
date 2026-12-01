@@ -49,7 +49,9 @@ archives:
       - packaging/systemd/meltora-runner-updater.socket
       - packaging/tmpfiles/meltora-runner-updater.conf
       - packaging/install.sh
-      - packaging/updater.yaml
+      - src: .release/updater.yaml
+        dst: packaging
+        strip_parent: true
       - packaging/update-trust.json
       - config.example.yaml
       - README.md

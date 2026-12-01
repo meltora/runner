@@ -1,9 +1,9 @@
-enabled: false
-manifest_url: https://updates.ourplatform.com/updates/stable/manifest.json
-channel: stable
+enabled: __MELTORA_RUNNER_UPDATE_ENABLED__
+manifest_url: __MELTORA_RUNNER_UPDATE_ORIGIN__/updates/__MELTORA_RUNNER_UPDATE_CHANNEL__/manifest.json
+channel: __MELTORA_RUNNER_UPDATE_CHANNEL__
 trust_file: /etc/meltora-runner/update-trust.json
 allowed_origins:
-  - https://updates.ourplatform.com
+  - __MELTORA_RUNNER_UPDATE_ORIGIN__
 expected_runner_user: meltora-runner
 prepare_timeout: 2m
 preflight_timeout: 1m

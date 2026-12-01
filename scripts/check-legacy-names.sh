@@ -84,6 +84,7 @@ compat-test packaging/tests/release_artifacts_fixture_test.sh:our-runner
 compat-test cmd/meltora-runner/legacy_command_name_test.go:our-runner
 compat-test cmd/meltora-runner/state_dir_legacy_test.go:"our-runner"
 compat-test cmd/meltora-runner-updater/main_test.go:our-runner
+compat-test internal/updaterconfig/config_test.go:our-runner
 compat-test internal/daemon/state_dir_rename_integration_test.go:"our-runner"
 compat-test internal/doctor/state_dir_check_test.go:"our-runner"
 compat-test internal/updater/coordinator_test.go:our-runner
@@ -162,10 +163,21 @@ NR == FNR {
 }
 ' "$WORK/allowlist" "$WORK/hits" > "$WORK/violations"
 
+status=0
+git -C "$ROOT" grep -n -I -F updates.ourplatform.com -- "$@" ':!*_test.go' ':!packaging/tests' > "$WORK/origin-violations" || status=$?
+[ "$status" -le 1 ] || { printf 'legacy name check failed: git grep exited %s\n' "$status" >&2; exit 1; }
+if [ -s "$WORK/origin-violations" ]; then
+    printf 'legacy name check failed: these lines name the placeholder update origin updates.ourplatform.com:\n' >&2
+    cat "$WORK/origin-violations" >&2
+    printf 'Use the real update origin https://updates.meltora.dev.\n' >&2
+fi
+
 if [ -s "$WORK/violations" ]; then
     printf 'legacy name check failed: these lines name %s outside the allowlist:\n' "$LEGACY" >&2
     cat "$WORK/violations" >&2
     printf 'Rename them to meltora-runner, or add an exact path:pattern entry with a reason to scripts/check-legacy-names.sh.\n' >&2
+fi
+if [ -s "$WORK/origin-violations" ] || [ -s "$WORK/violations" ]; then
     exit 1
 fi
 printf 'legacy name check passed\n'

@@ -357,6 +357,7 @@ expect_no_download "raw template without a tag"
 RELEASE_WORK="$TEST_ROOT/release-work"
 mkdir -p "$RELEASE_WORK/packaging"
 cp "$BOOTSTRAP" "$RELEASE_WORK/packaging/bootstrap.sh"
+cp "$REPO_ROOT/packaging/updater.yaml.tmpl" "$RELEASE_WORK/packaging/updater.yaml.tmpl"
 (
     cd "$RELEASE_WORK"
     env -u OUR_RUNNER_RELEASE_REPOSITORY -u OUR_RUNNER_CHANNEL -u OUR_RUNNER_CONTROL_PLANE_URL \

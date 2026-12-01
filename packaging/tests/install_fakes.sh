@@ -176,6 +176,22 @@ exit 0
 EOF
 }
 
+fake_package() {
+    package=$1
+    channel=${2:-production}
+    enabled=${3:-true}
+    repo=$REPO_ROOT
+    rm -rf "$package"
+    mkdir -p "$package/packaging"
+    cp "$repo/config.example.yaml" "$package/config.example.yaml"
+    cp "$repo/packaging/install.sh" "$package/packaging/install.sh"
+    cp "$repo/packaging/update-trust.json" "$package/packaging/update-trust.json"
+    cp -R "$repo/packaging/systemd" "$repo/packaging/tmpfiles" "$package/packaging/"
+    sh "$repo/packaging/scripts/render-updater-config.sh" "$repo/packaging/updater.yaml.tmpl" \
+        "$channel" "$enabled" https://updates.meltora.dev > "$package/packaging/updater.yaml"
+    chmod 0644 "$package/packaging/updater.yaml"
+}
+
 fake_host_root() {
     root=$1
     mkdir -p "$root/etc" "$root/usr/bin" "$root/var/lib" "$root/var/log" "$root/opt"

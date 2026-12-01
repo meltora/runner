@@ -9,7 +9,7 @@ UPDATER="$SYSTEMD_DIR/meltora-runner-updater.service"
 SOCKET="$SYSTEMD_DIR/meltora-runner-updater.socket"
 TMPFILES="$PACKAGING_DIR/tmpfiles/meltora-runner-updater.conf"
 LAUNCHD="$PACKAGING_DIR/launchd/dev.meltora.runner.plist"
-UPDATER_CONFIG="$PACKAGING_DIR/updater.yaml"
+UPDATER_CONFIG="$PACKAGING_DIR/updater.yaml.tmpl"
 
 fail() {
     printf 'systemd boundary test failed: %s\n' "$*" >&2

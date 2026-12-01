@@ -23,6 +23,7 @@ new_workspace() {
     rm -rf "$TEST_ROOT/work"
     mkdir -p "$TEST_ROOT/work/packaging"
     cp "$REPO_ROOT/packaging/bootstrap.sh" "$TEST_ROOT/work/packaging/bootstrap.sh"
+    cp "$REPO_ROOT/packaging/updater.yaml.tmpl" "$TEST_ROOT/work/packaging/updater.yaml.tmpl"
     if [ "${TEST_RELEASE_VERSION-1.2.3}" != absent ]; then
         printf '%s\n' "${TEST_RELEASE_VERSION-1.2.3}" > "$TEST_ROOT/work/packaging/release-version"
     fi
@@ -37,6 +38,12 @@ new_workspace() {
 prepare() {
     (
         cd "$TEST_ROOT/work"
+        if [ "${TEST_UPDATE_ORIGIN-unset}" = unset ]; then
+            unset MELTORA_RUNNER_UPDATE_ORIGIN
+        else
+            MELTORA_RUNNER_UPDATE_ORIGIN=$TEST_UPDATE_ORIGIN
+            export MELTORA_RUNNER_UPDATE_ORIGIN
+        fi
         env -u OUR_RUNNER_RELEASE_REPOSITORY -u OUR_RUNNER_CHANNEL -u OUR_RUNNER_CONTROL_PLANE_URL \
             MELTORA_RUNNER_RELEASE_REPOSITORY=${TEST_REPOSITORY-acme/runner} \
             MELTORA_RUNNER_CHANNEL=${TEST_CHANNEL-production} \
@@ -96,7 +103,82 @@ expect_refused() {
         fail "$description was accepted"
     fi
     [ ! -e "$TEST_ROOT/work/.release/install.sh" ] || fail "$description still wrote .release/install.sh"
+    [ ! -e "$TEST_ROOT/work/.release/updater.yaml" ] || fail "$description still wrote .release/updater.yaml"
 }
+
+expect_updater_config() {
+    context=$1
+    channel=$2
+    enabled=$3
+    origin=$4
+    rendered="$TEST_ROOT/work/.release/updater.yaml"
+    [ -f "$rendered" ] && [ ! -L "$rendered" ] || fail "$context: .release/updater.yaml was not written"
+    grep -Fqx "enabled: $enabled" "$rendered" || fail "$context: updater config is not enabled: $enabled"
+    grep -Fqx "manifest_url: $origin/updates/$channel/manifest.json" "$rendered" || fail "$context: wrong manifest_url"
+    grep -Fqx "channel: $channel" "$rendered" || fail "$context: wrong channel"
+    grep -Fqx "  - $origin" "$rendered" || fail "$context: origin is not the allowed origin"
+    [ "$(grep -c '^  - ' "$rendered")" -eq 1 ] || fail "$context: more than one allowed origin"
+    grep -Fqx 'trust_file: /etc/meltora-runner/update-trust.json' "$rendered" || fail "$context: wrong trust_file"
+    grep -Fqx 'expected_runner_user: meltora-runner' "$rendered" || fail "$context: wrong expected_runner_user"
+    if grep -Eq '__MELTORA_RUNNER_UPDATE_|ourplatform|stable' "$rendered"; then
+        fail "$context: updater config keeps a placeholder: $(cat "$rendered")"
+    fi
+}
+
+expect_update_origin_refused() {
+    description=$1
+    origin=$2
+    TEST_UPDATE_ORIGIN=$origin expect_refused "$description" v1.2.3 false
+    grep -Fq 'update origin' "$TEST_ROOT/out" || fail "$description gave: $(cat "$TEST_ROOT/out")"
+}
+
+new_workspace
+prepare v1.2.3 false >/dev/null
+expect_updater_config "production release" production true https://updates.meltora.dev
+new_workspace
+TEST_CHANNEL=staging prepare v1.2.3-staging.4 false >/dev/null
+expect_updater_config "staging release" staging false https://updates.meltora.dev
+new_workspace
+TEST_CHANNEL=develop prepare v1.2.3-develop.1 false >/dev/null
+expect_updater_config "develop release" develop false https://updates.meltora.dev
+new_workspace
+TEST_CHANNEL=production prepare v0.0.0 true >/dev/null
+expect_updater_config "production snapshot" production false https://updates.meltora.dev
+new_workspace
+TEST_UPDATE_ORIGIN=https://updates.mirror.test:8443 prepare v1.2.3 false >/dev/null
+expect_updater_config "production release with another origin" production true https://updates.mirror.test:8443
+new_workspace
+mkdir -p "$TEST_ROOT/work/.release"
+printf 'stale\n' > "$TEST_ROOT/work/.release/updater.yaml"
+TEST_CHANNEL=nightly prepare v1.2.3 false >/dev/null 2>&1 && fail "refused input was accepted over a stale updater config"
+[ ! -e "$TEST_ROOT/work/.release/updater.yaml" ] || fail "a stale updater config survived a refused preparation"
+expect_update_origin_refused "an http update origin" http://updates.meltora.dev
+expect_update_origin_refused "an update origin with a path" https://updates.meltora.dev/updates
+expect_update_origin_refused "an update origin with a trailing slash" https://updates.meltora.dev/
+expect_update_origin_refused "an update origin with a query" 'https://updates.meltora.dev?x=1'
+expect_update_origin_refused "an update origin with user info" https://user@updates.meltora.dev
+expect_update_origin_refused "the legacy placeholder origin" https://updates.ourplatform.com
+expect_update_origin_refused "an example origin" https://updates.example.com
+expect_update_origin_refused "an empty update origin" ''
+expect_update_origin_refused "a two-line update origin" 'https://updates.meltora.dev
+https://other.meltora.dev'
+TEST_JOB_IMAGE=absent new_workspace
+TEST_UPDATE_ORIGIN=http://updates.meltora.dev prepare v1.2.3 false preflight >"$TEST_ROOT/out" 2>&1 && \
+    fail "preflight accepted an http update origin"
+grep -Fq 'update origin' "$TEST_ROOT/out" || fail "preflight with an http update origin gave: $(cat "$TEST_ROOT/out")"
+new_workspace
+rm "$TEST_ROOT/work/packaging/updater.yaml.tmpl"
+prepare v1.2.3 false >"$TEST_ROOT/out" 2>&1 && fail "a release without the updater config template was accepted"
+[ ! -e "$TEST_ROOT/work/.release/updater.yaml" ] || fail "a release without the template wrote .release/updater.yaml"
+[ ! -e "$TEST_ROOT/work/.release/install.sh" ] || fail "a release without the template wrote .release/install.sh"
+
+RENDER="$REPO_ROOT/packaging/scripts/render-updater-config.sh"
+sh "$RENDER" "$REPO_ROOT/packaging/updater.yaml.tmpl" production maybe https://updates.meltora.dev >/dev/null 2>&1 && \
+    fail "the renderer accepted enabled: maybe"
+sh "$RENDER" "$REPO_ROOT/packaging/updater.yaml.tmpl" stable true https://updates.meltora.dev >/dev/null 2>&1 && \
+    fail "the renderer accepted the stable channel"
+sh "$RENDER" "$REPO_ROOT/packaging/updater.yaml.tmpl" production true >/dev/null 2>&1 && \
+    fail "the renderer accepted a missing origin"
 
 new_workspace
 prepare v1.2.3 false >/dev/null

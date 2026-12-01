@@ -4,11 +4,14 @@ umask 022
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
-INSTALLER="$REPO_ROOT/packaging/install.sh"
 TEST_ROOT=$(mktemp -d)
 trap 'rm -rf "$TEST_ROOT"' EXIT HUP INT TERM
 
 . "$SCRIPT_DIR/install_fakes.sh"
+
+PACKAGE="$TEST_ROOT/package"
+fake_package "$PACKAGE" production false
+INSTALLER="$PACKAGE/packaging/install.sh"
 
 FAKE_BIN="$TEST_ROOT/bin"
 PAYLOAD="$TEST_ROOT/payload"
