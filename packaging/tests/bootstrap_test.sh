@@ -201,4 +201,46 @@ if BOOTSTRAP_TEST_COSIGN_FAIL=1 run_installer >/dev/null 2>&1; then
 fi
 test ! -e "$MARKER"
 
+RELEASE_WORK="$TEST_ROOT/release-work"
+mkdir -p "$RELEASE_WORK/packaging"
+cp "$BOOTSTRAP" "$RELEASE_WORK/packaging/bootstrap.sh"
+(
+    cd "$RELEASE_WORK"
+    OUR_RUNNER_RELEASE_REPOSITORY=acme/app-runner \
+    OUR_RUNNER_CHANNEL=develop \
+    OUR_RUNNER_CONTROL_PLANE_URL= \
+    sh "$REPO_ROOT/packaging/scripts/prepare-release.sh" v0.0.0 true
+) >/dev/null
+GENERATED="$RELEASE_WORK/.release/install.sh"
+test -x "$GENERATED"
+
+run_without_repository() {
+    (
+        unset OUR_RUNNER_RELEASE_REPOSITORY
+        PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
+        OUR_RUNNER_VERSION=v1.2.3 \
+        BOOTSTRAP_TEST_FIXTURES="$FIXTURES" \
+        BOOTSTRAP_TEST_MARKER="$MARKER" \
+        BOOTSTRAP_TEST_COSIGN_LOG="$COSIGN_LOG" \
+        sh "$1"
+    )
+}
+
+rm -f "$MARKER" "$COSIGN_LOG"
+if ! run_without_repository "$GENERATED" >"$TEST_ROOT/generated.out" 2>&1; then
+    cat "$TEST_ROOT/generated.out" >&2
+    echo "generated installer refused to run without OUR_RUNNER_RELEASE_REPOSITORY" >&2
+    exit 1
+fi
+test -s "$MARKER"
+grep -q -- 'https://github.com/acme/app-runner/.github/workflows/release.yml@refs/tags/v1.2.3' "$COSIGN_LOG"
+
+rm -f "$MARKER"
+if run_without_repository "$BOOTSTRAP" >"$TEST_ROOT/template.out" 2>&1; then
+    echo "raw installer template ran without a release repository" >&2
+    exit 1
+fi
+grep -q 'installer template has no release repository' "$TEST_ROOT/template.out"
+test ! -e "$MARKER"
+
 echo "bootstrap installer tests passed"

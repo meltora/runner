@@ -185,7 +185,7 @@ need_command tr
 need_command mktemp
 
 RELEASE_REPOSITORY=${OUR_RUNNER_RELEASE_REPOSITORY:-$DEFAULT_RELEASE_REPOSITORY}
-[ "$RELEASE_REPOSITORY" != __OUR_RUNNER_RELEASE_REPOSITORY__ ] || \
+[ "$RELEASE_REPOSITORY" != "__OUR_RUNNER_RELEASE_""REPOSITORY__" ] || \
     fail "installer template has no release repository; set OUR_RUNNER_RELEASE_REPOSITORY"
 validate_repository "$RELEASE_REPOSITORY"
 
