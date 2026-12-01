@@ -1,0 +1,157 @@
+name: Promote signed update
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: promote publishes release_tag; refresh re-signs the current pointer
+        required: true
+        default: promote
+        type: choice
+        options: [promote, refresh]
+      release_tag:
+        description: Published GitHub release tag (vX.Y.Z, vX.Y.Z-staging.N or vX.Y.Z-develop.N); promote only
+        required: false
+        type: string
+      channel:
+        description: Update channel
+        required: true
+        default: production
+        type: choice
+        options: [production, staging, develop]
+      min_runner:
+        description: Oldest runner allowed to consume this update
+        required: true
+        default: 0.5.0
+        type: string
+      min_updater:
+        description: Oldest updater allowed to consume this update
+        required: true
+        default: 0.5.0
+        type: string
+      halt:
+        description: Allow a version lower than the current pointer (halt marker)
+        required: true
+        default: false
+        type: boolean
+  schedule:
+    - cron: '17 */12 * * *'
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  promote:
+    name: Verify, sign and promote
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'promote'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: update-production
+    concurrency:
+      group: promote-update-${{ inputs.channel }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      UPDATE_CHANNEL: ${{ inputs.channel }}
+      MIN_RUNNER: ${{ inputs.min_runner }}
+      MIN_UPDATER: ${{ inputs.min_updater }}
+      HALT: ${{ inputs.halt }}
+      UPDATE_BUCKET: ${{ vars.UPDATE_BUCKET }}
+      UPDATE_PUBLIC_BASE_URL: ${{ vars.UPDATE_PUBLIC_BASE_URL }}
+      UPDATE_S3_ENDPOINT: ${{ vars.UPDATE_S3_ENDPOINT }}
+      UPDATE_KMS_KEY_ID_PRIMARY: ${{ vars.UPDATE_KMS_KEY_ID_PRIMARY }}
+      UPDATE_SIGNING_KEY_ID_PRIMARY: ${{ vars.UPDATE_SIGNING_KEY_ID_PRIMARY }}
+      UPDATE_KMS_KEY_ID_SECONDARY: ${{ vars.UPDATE_KMS_KEY_ID_SECONDARY }}
+      UPDATE_SIGNING_KEY_ID_SECONDARY: ${{ vars.UPDATE_SIGNING_KEY_ID_SECONDARY }}
+      UPDATE_TRUST_FILE: packaging/update-trust.json
+      UPDATE_MANIFEST_BIN: ${{ github.workspace }}/.tools/update-manifest
+    steps:
+      - name: Check out trusted promotion tooling
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install Go
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@faadad0cce49287aee09b3a48701e75088a2c6ad # v4.0.0
+        with:
+          cosign-release: v3.0.6
+
+      - name: Build update-manifest
+        run: go build -trimpath -o "$UPDATE_MANIFEST_BIN" ./cmd/update-manifest
+
+      - name: Acquire short-lived AWS credentials for KMS
+        uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502 # v5.1.0
+        with:
+          role-to-assume: ${{ vars.UPDATE_AWS_ROLE_ARN }}
+          aws-region: ${{ vars.UPDATE_AWS_REGION }}
+
+      - name: Verify, sign and publish
+        env:
+          UPDATE_S3_ACCESS_KEY_ID: ${{ secrets.UPDATE_S3_ACCESS_KEY_ID }}
+          UPDATE_S3_SECRET_ACCESS_KEY: ${{ secrets.UPDATE_S3_SECRET_ACCESS_KEY }}
+          PROMOTION_DIR: ${{ runner.temp }}/promotion
+        run: bash packaging/scripts/promote-update.sh promote
+
+  refresh:
+    name: Refresh ${{ matrix.channel }} pointer
+    if: github.event_name == 'schedule' || inputs.mode == 'refresh'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: update-production
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(github.event_name == 'schedule' && '["production","staging","develop"]' || format('["{0}"]', inputs.channel)) }}
+    concurrency:
+      group: promote-update-${{ matrix.channel }}
+      cancel-in-progress: false
+    env:
+      UPDATE_CHANNEL: ${{ matrix.channel }}
+      UPDATE_BUCKET: ${{ vars.UPDATE_BUCKET }}
+      UPDATE_PUBLIC_BASE_URL: ${{ vars.UPDATE_PUBLIC_BASE_URL }}
+      UPDATE_S3_ENDPOINT: ${{ vars.UPDATE_S3_ENDPOINT }}
+      UPDATE_KMS_KEY_ID_PRIMARY: ${{ vars.UPDATE_KMS_KEY_ID_PRIMARY }}
+      UPDATE_SIGNING_KEY_ID_PRIMARY: ${{ vars.UPDATE_SIGNING_KEY_ID_PRIMARY }}
+      UPDATE_KMS_KEY_ID_SECONDARY: ${{ vars.UPDATE_KMS_KEY_ID_SECONDARY }}
+      UPDATE_SIGNING_KEY_ID_SECONDARY: ${{ vars.UPDATE_SIGNING_KEY_ID_SECONDARY }}
+      UPDATE_TRUST_FILE: packaging/update-trust.json
+      UPDATE_MANIFEST_BIN: ${{ github.workspace }}/.tools/update-manifest
+    steps:
+      - name: Check out trusted promotion tooling
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install Go
+        uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Build update-manifest
+        run: go build -trimpath -o "$UPDATE_MANIFEST_BIN" ./cmd/update-manifest
+
+      - name: Acquire short-lived AWS credentials for KMS
+        uses: aws-actions/configure-aws-credentials@e3dd6a429d7300a6a4c196c26e071d42e0343502 # v5.1.0
+        with:
+          role-to-assume: ${{ vars.UPDATE_AWS_ROLE_ARN }}
+          aws-region: ${{ vars.UPDATE_AWS_REGION }}
+
+      - name: Verify, re-sign and advance the pointer
+        env:
+          UPDATE_S3_ACCESS_KEY_ID: ${{ secrets.UPDATE_S3_ACCESS_KEY_ID }}
+          UPDATE_S3_SECRET_ACCESS_KEY: ${{ secrets.UPDATE_S3_SECRET_ACCESS_KEY }}
+          PROMOTION_DIR: ${{ runner.temp }}/promotion
+        run: bash packaging/scripts/promote-update.sh refresh
