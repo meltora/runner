@@ -140,6 +140,13 @@ record.
 Candidate coverage: the daemon, updater, IPC and validation packages cover every
 new branch above; the README text is documentation only.
 
+Gates: `gofmt -l .` empty; `go vet ./...` clean;
+`go test -race -count=1 -timeout 20m ./...` 7420 passed in 59 packages; every
+`packaging/tests/*_test.sh` passes except `release_artifacts_test.sh`, which
+needs a GoReleaser `dist/`; shellcheck finding counts on `install.sh` and
+`prepare_release_test.sh` equal the base; actionlint clean on `release.yml`;
+`scripts/check-legacy-names_test.sh` passes.
+
 ## README: Updates and release integrity
 
 ```markdown
