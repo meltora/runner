@@ -31,9 +31,10 @@ Coverage and the packaging checks are run separately:
 ```sh
 go test -coverpkg=./... -coverprofile=coverage.out ./...
 go tool cover -func=coverage.out
-sh -n packaging/bootstrap.sh packaging/install.sh packaging/scripts/preinstall.sh packaging/scripts/postinstall.sh packaging/tests/bootstrap_test.sh packaging/tests/install_test.sh packaging/tests/systemd_test.sh packaging/tests/release_artifacts_test.sh packaging/scripts/prepare-release.sh packaging/tests/prepare_release_test.sh packaging/job-image/build.sh packaging/check-image-go/build.sh packaging/scripts/fresh-host-doctor.sh packaging/tests/fresh_host_doctor_test.sh packaging/scripts/refuse-published-tag.sh packaging/tests/published_tag_test.sh packaging/tests/check_image_go_build_test.sh
+sh -n packaging/bootstrap.sh packaging/install.sh packaging/scripts/preinstall.sh packaging/scripts/postinstall.sh packaging/tests/bootstrap_test.sh packaging/tests/install_fakes.sh packaging/tests/install_test.sh packaging/tests/legacy_adoption_test.sh packaging/tests/systemd_test.sh packaging/tests/release_artifacts_test.sh packaging/scripts/prepare-release.sh packaging/tests/prepare_release_test.sh packaging/job-image/build.sh packaging/check-image-go/build.sh packaging/scripts/fresh-host-doctor.sh packaging/tests/fresh_host_doctor_test.sh packaging/scripts/refuse-published-tag.sh packaging/tests/published_tag_test.sh packaging/tests/check_image_go_build_test.sh
 sh packaging/tests/bootstrap_test.sh
 sh packaging/tests/install_test.sh
+sh packaging/tests/legacy_adoption_test.sh
 sh packaging/tests/systemd_test.sh
 sh packaging/tests/prepare_release_test.sh
 sh packaging/tests/published_tag_test.sh
@@ -41,13 +42,13 @@ sh packaging/tests/release_artifacts_fixture_test.sh
 sh packaging/tests/fresh_host_doctor_test.sh
 sh packaging/tests/check_image_go_build_test.sh
 docker run --rm -v "$PWD:/work" -w /work \
-  -e OUR_RUNNER_RELEASE_REPOSITORY=example/app-runner -e OUR_RUNNER_CHANNEL=develop -e OUR_RUNNER_CONTROL_PLANE_URL=https://control.example.test \
+  -e MELTORA_RUNNER_RELEASE_REPOSITORY=example/app-runner -e MELTORA_RUNNER_CHANNEL=develop -e MELTORA_RUNNER_CONTROL_PLANE_URL=https://control.example.test \
   goreleaser/goreleaser:v2.17.1 check
 docker run --rm -v "$PWD:/work" -w /work \
-  -e OUR_RUNNER_RELEASE_REPOSITORY=example/app-runner -e OUR_RUNNER_CHANNEL=develop -e OUR_RUNNER_CONTROL_PLANE_URL=https://control.example.test \
+  -e MELTORA_RUNNER_RELEASE_REPOSITORY=example/app-runner -e MELTORA_RUNNER_CHANNEL=develop -e MELTORA_RUNNER_CONTROL_PLANE_URL=https://control.example.test \
   goreleaser/goreleaser:v2.17.1 release --snapshot --clean --skip=publish,sign,sbom
 sh packaging/tests/release_artifacts_test.sh dist snapshot
-./dist/our-runner-darwin-development_darwin_arm64_v8.0/our-runner version
+./dist/meltora-runner-darwin-development_darwin_arm64_v8.0/meltora-runner version
 ```
 
 Integration tests use a mock control plane and fake provider process. They cover
@@ -145,7 +146,7 @@ labelled container remains.
 
 The harness-state and check-image tests run under the same gate. `CHECK_IMAGE`
 names a digest-pinned Go check image, for example the reference image built by
-`sh packaging/check-image-go/build.sh our-runner-check-go:<tag>` on the rootless
+`sh packaging/check-image-go/build.sh meltora-runner-check-go:<tag>` on the rootless
 daemon (use the printed pinned reference; on a classic image store the script
 prints one only with `--push`):
 
@@ -197,18 +198,18 @@ Without `PreviewReach`, `our-preview` also returns `403`. The test fails rather
 than skips when the daemon is not rootless, because bubblewrap cannot start
 there ("Failed to make / slave"). Load the job image into the rootless daemon
 first, for example
-`docker save local/our-runner-job:<tag> | DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock docker load`:
+`docker save local/meltora-runner-job:<tag> | DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock docker load`:
 
 ```sh
 DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock RUN_PREVIEW_HOST_DOCKER=1 \
-JOB_IMAGE=local/our-runner-job:<tag> \
+JOB_IMAGE=local/meltora-runner-job:<tag> \
 go test ./internal/previewhost/ -run TestRealDockerClaudeSandboxReachesPreviewIngress -v -count=1
 ```
 
 `TestImageStoreResolvesALocallyBuiltImageByDigest` records how each image store
 names a locally built image. It builds a throwaway `FROM scratch` image with one
-small file and no network, tagged `our-runner-classic-probe:<random>` with a
-unique `our-runner-classic-probe` label, removes it in cleanup and fails if any
+small file and no network, tagged `meltora-runner-classic-probe:<random>` with a
+unique `meltora-runner-classic-probe` label, removes it in cleanup and fails if any
 image with that label remains. Under `RUN_DOCKER_CLASSIC_STORE_PROBE=1` it runs
 on the classic-store daemon named by `CLASSIC_DOCKER_HOST` and requires that
 `<tag>@<image ID>` does not resolve (`InspectImage` returns
@@ -282,14 +283,14 @@ In a second terminal, create a private state directory and enroll using the URL
 printed by the mock server:
 
 ```sh
-install -d -m 0700 /tmp/our-runner-dev
-printf '%s\n' 'dev-code' > /tmp/our-runner-dev/enrollment-code
-chmod 0600 /tmp/our-runner-dev/enrollment-code
+install -d -m 0700 /tmp/meltora-runner-dev
+printf '%s\n' 'dev-code' > /tmp/meltora-runner-dev/enrollment-code
+chmod 0600 /tmp/meltora-runner-dev/enrollment-code
 
-go run ./cmd/our-runner enroll \
-  --code-file /tmp/our-runner-dev/enrollment-code \
+go run ./cmd/meltora-runner enroll \
+  --code-file /tmp/meltora-runner-dev/enrollment-code \
   --url http://127.0.0.1:PORT \
-  --state-dir /tmp/our-runner-dev
+  --state-dir /tmp/meltora-runner-dev
 ```
 
 Use a configuration equivalent to the following, substituting the exact
@@ -298,7 +299,7 @@ WebSocket URL and a disposable local repository:
 ```yaml
 control_plane_url: ws://127.0.0.1:PORT/v1/runners/stream
 control_plane_http_url: http://127.0.0.1:PORT
-state_dir: /tmp/our-runner-dev
+state_dir: /tmp/meltora-runner-dev
 transport: websocket
 isolation: direct
 allow_unsafe_direct: true
@@ -312,10 +313,10 @@ repositories:
 Then run:
 
 ```sh
-go run ./cmd/our-runner doctor \
+go run ./cmd/meltora-runner doctor \
   --url http://127.0.0.1:PORT \
-  --state-dir /tmp/our-runner-dev
-go run ./cmd/our-runner start --config /tmp/runner-config.yaml
+  --state-dir /tmp/meltora-runner-dev
+go run ./cmd/meltora-runner start --config /tmp/runner-config.yaml
 ```
 
 Use the mock control plane's test API or the integration-test fixtures for a
@@ -374,12 +375,12 @@ rejected without applying its effect.
 ## Troubleshooting
 
 ```sh
-our-runner status --state-dir /var/lib/our-runner
-our-runner support-bundle --state-dir /var/lib/our-runner
-our-runner scan-agent-config --config /path/to/repository
-journalctl -u our-runner
-journalctl -u our-runner-updater
-systemctl status our-runner-updater.socket
+meltora-runner status --state-dir /var/lib/meltora-runner
+meltora-runner support-bundle --state-dir /var/lib/meltora-runner
+meltora-runner scan-agent-config --config /path/to/repository
+journalctl -u meltora-runner
+journalctl -u meltora-runner-updater
+systemctl status meltora-runner-updater.socket
 ```
 
 - No commands: confirm outbound DNS/TLS and the mTLS certificate with `doctor`.

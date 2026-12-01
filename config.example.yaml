@@ -1,5 +1,5 @@
 control_plane_url: wss://control-plane.example.com/v1/runners/stream
-state_dir: /var/lib/our-runner
+state_dir: /var/lib/meltora-runner
 transport: websocket
 isolation: docker
 supervisor: auto
@@ -8,7 +8,7 @@ provider: codex
 # agent_model is optional; when omitted, OpenCode uses the customer's imported
 # or global default. When set, it must be an OpenCode provider/model identifier.
 # agent_model: customer-provider/customer-model
-job_image: registry.example.com/our-runner/job@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+job_image: registry.example.com/meltora-runner/job@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 job_memory_mb: 4096
 job_cpus: 2
 job_pids: 512
@@ -22,7 +22,7 @@ job_network: none
 # job_network: restricted
 # job_network_name: runner-egress
 # egress_policy_id: provider-git-v1
-# With `our-runner configure`, the dashboard delivers job_network,
+# With `meltora-runner configure`, the dashboard delivers job_network,
 # job_network_name and egress_policy_id; a runner build without that support
 # rejects such a delivered document. Labels are checked at start, but they are
 # not proof that egress is enforced on the host.
@@ -94,8 +94,8 @@ labels:
 #     digest: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 #     allowed_hostname_suffixes: [preview.example.com]
 #     allowed_private_cidrs: [10.40.0.0/16]
-#     trusted_ca_file: /etc/our-runner/preview-root-ca.pem
-#     authorization_file: /run/secrets/our-runner/preview-authorization
+#     trusted_ca_file: /etc/meltora-runner/preview-root-ca.pem
+#     authorization_file: /run/secrets/meltora-runner/preview-authorization
 #     max_response_bytes: 65536
 #     health_checks:
 #       http-smoke:
@@ -115,8 +115,8 @@ labels:
 #     version: "2026.08.20"
 #     digest: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 #     controller_url: https://preview-controller.example.com/v1/preview-lifecycle
-#     trusted_ca_file: /etc/our-runner/preview-controller-root-ca.pem
-#     authorization_file: /run/secrets/our-runner/preview-controller-authorization
+#     trusted_ca_file: /etc/meltora-runner/preview-controller-root-ca.pem
+#     authorization_file: /run/secrets/meltora-runner/preview-controller-authorization
 #     actions: [destroy, extend]
 #     max_extension_ms: 2592000000
 #     timeout_seconds: 20
