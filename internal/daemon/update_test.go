@@ -90,6 +90,7 @@ func secureUpdateTestState(t *testing.T, d *Daemon) {
 	if err := os.Chmod(d.cfg.StateDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	useTestUpdaterConfig(t, d, testEnabledUpdaterConfig, 0o640)
 }
 
 func TestUpdateCommandBoundaryAndDuplicateCoalescing(t *testing.T) {

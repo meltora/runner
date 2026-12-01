@@ -73,6 +73,9 @@ func (j *Journal) ensureCommandReceiptSchema() error {
 			'agent_pack_origin_unapproved',
 			'agent_pack_trust_unverifiable',
 			'agent_pack_key_revoked',
+			'auto_update_disabled',
+			'updater_not_installed',
+			'updater_config_invalid',
 			'internal_rejection'
 		  )
 	`)

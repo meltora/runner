@@ -77,6 +77,9 @@ func (d *Daemon) beginUpdateDrain(commandID string, cmd v1.CommandPayload, now t
 	if err := validation.ID("command_id", commandID); err != nil {
 		return err
 	}
+	if err := d.admitUpdate(); err != nil {
+		return err
+	}
 	deadline := now.Add(defaultUpdateDrain)
 	if cmd.DrainDeadline != nil {
 		deadline = *cmd.DrainDeadline

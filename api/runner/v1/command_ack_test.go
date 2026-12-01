@@ -68,3 +68,19 @@ func TestCommandAckAcceptsTrustChainRejectionCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandAckAcceptsUpdaterGateRejectionCodes(t *testing.T) {
+	t.Parallel()
+	for code, wire := range map[CommandAckReasonCode]string{
+		CommandAckReasonUpdaterNotInstalled:  "updater_not_installed",
+		CommandAckReasonAutoUpdateDisabled:   "auto_update_disabled",
+		CommandAckReasonUpdaterConfigInvalid: "updater_config_invalid",
+	} {
+		if string(code) != wire {
+			t.Fatalf("reason code %q != %q", code, wire)
+		}
+		if err := ValidateCommandAckPayload(CommandAckPayload{Status: CommandAckRejected, ReasonCode: code}); err != nil {
+			t.Fatalf("%s rejected: %v", code, err)
+		}
+	}
+}

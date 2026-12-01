@@ -26,6 +26,9 @@ const (
 	CommandAckReasonAgentPackOriginUnapproved  CommandAckReasonCode = "agent_pack_origin_unapproved"
 	CommandAckReasonAgentPackTrustUnverifiable CommandAckReasonCode = "agent_pack_trust_unverifiable"
 	CommandAckReasonAgentPackKeyRevoked        CommandAckReasonCode = "agent_pack_key_revoked"
+	CommandAckReasonAutoUpdateDisabled         CommandAckReasonCode = "auto_update_disabled"
+	CommandAckReasonUpdaterNotInstalled        CommandAckReasonCode = "updater_not_installed"
+	CommandAckReasonUpdaterConfigInvalid       CommandAckReasonCode = "updater_config_invalid"
 	CommandAckReasonInternalRejection          CommandAckReasonCode = "internal_rejection"
 )
 
@@ -43,6 +46,9 @@ var commandAckReasonCodes = map[CommandAckReasonCode]struct{}{
 	CommandAckReasonAgentPackOriginUnapproved:  {},
 	CommandAckReasonAgentPackTrustUnverifiable: {},
 	CommandAckReasonAgentPackKeyRevoked:        {},
+	CommandAckReasonAutoUpdateDisabled:         {},
+	CommandAckReasonUpdaterNotInstalled:        {},
+	CommandAckReasonUpdaterConfigInvalid:       {},
 	CommandAckReasonInternalRejection:          {},
 }
 

@@ -83,6 +83,7 @@ type Daemon struct {
 	updateWake                                            chan struct{}
 	updateRunMu                                           sync.Mutex
 	updateIPC                                             updateIPC
+	updaterConfig                                         updaterConfigSource
 	updateRestored                                        bool
 	updateExpiredAtStartup                                *pendingUpdate
 	controlReady                                          atomic.Bool
