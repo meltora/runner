@@ -75,6 +75,8 @@ func runCLI(args []string) int {
 		return cmdClaudeLoginExchange(args[1:])
 	case "claude-login-refresh":
 		return cmdClaudeLoginRefresh(args[1:])
+	case "auto-update":
+		err = cmdAutoUpdate(args[1:])
 	case "support-bundle":
 		err = cmdSupportBundle(args[1:])
 	case "version":
@@ -135,6 +137,8 @@ job tooling:
 
 maintenance:
   updates are scheduled through the authenticated control plane after the daemon drains active work
+  auto-update status|on|off                        show or switch automatic updates on this host (on/off need sudo;
+                                                    Linux system service installs only)
   support-bundle [--state-dir DIR]                 redacted diagnostics tarball (no keys, certs, or repo data)
   version                                          print the version, release channel and default control plane
   help                                             show this help`)
