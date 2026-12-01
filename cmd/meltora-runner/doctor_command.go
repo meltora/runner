@@ -37,6 +37,7 @@ func cmdDoctorWithDependencies(args []string, deps doctorCommandDependencies) er
 			return fmt.Errorf("runner configuration could not be loaded or validated")
 		}
 		opts = loadedConfigurationDoctorOptions(cfg)
+		opts.ConfigPath = flags.config
 	} else if flags.url == "" && flags.stateDirSet && deps.loadStateDir != nil {
 		cfg, err := deps.loadStateDir(flags.stateDir)
 		if err != nil {

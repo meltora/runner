@@ -35,6 +35,9 @@ func TestDoctorCommandPassesOnlyTheChecksThatDeclareAnImage(t *testing.T) {
 	if !reflect.DeepEqual(captured.CheckImages, map[string]string{"go-test": image}) {
 		t.Fatalf("check images = %+v", captured.CheckImages)
 	}
+	if captured.ConfigPath != "operator.yaml" {
+		t.Fatalf("config path = %q, want the --config file", captured.ConfigPath)
+	}
 	cfg.Checks = map[string]config.CheckConfig{"lint": {Command: "golangci-lint"}}
 	if opts := loadedConfigurationDoctorOptions(cfg); len(opts.CheckImages) != 0 {
 		t.Fatalf("check images without a declared image = %+v", opts.CheckImages)
