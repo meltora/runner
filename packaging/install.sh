@@ -825,10 +825,15 @@ adoption_begin() {
     printf '%s\n' "$legacy_uid" | grep -Eq '^[0-9]+$' || fail "cannot read the UID of $LEGACY_USER"
     printf '%s\n' "$legacy_gid" | grep -Eq '^[0-9]+$' || fail "cannot read the GID of $LEGACY_USER"
     printf '%s\n' "$legacy_home" | grep -Eq '^/[A-Za-z0-9._/-]*$' || fail "the home directory of $LEGACY_USER is unsafe"
-    (umask 077 && : > "$JOURNAL")
-    chown root:root "$JOURNAL"
-    chmod 0600 "$JOURNAL"
-    journal_record "version=2"
+    rm -f "$JOURNAL.new"
+    (umask 077 && printf '%s\n' "version=2" > "$JOURNAL.new")
+    chown root:root "$JOURNAL.new"
+    chmod 0600 "$JOURNAL.new"
+    sync_path "$JOURNAL.new"
+    test_hook journal-staged
+    mv -f "$JOURNAL.new" "$JOURNAL"
+    sync_path "$JOURNAL"
+    test_hook journal-created
     journal_record "uid=$legacy_uid"
     journal_record "gid=$legacy_gid"
     journal_record "home=$legacy_home"
@@ -1528,7 +1533,11 @@ trap on_exit EXIT HUP INT TERM
 
 if exists_path "$JOURNAL"; then
     [ -f "$JOURNAL" ] && [ ! -L "$JOURNAL" ] || fail "/var/lib/meltora-runner-adoption.journal is not a regular file"
-    if ! grep -Fqx committed "$JOURNAL"; then
+    if ! grep -Eq '^[a-z0-9_]+=|^committed$' "$JOURNAL"; then
+        rm -f "$JOURNAL"
+        sync
+        echo "removed an empty adoption journal left by an interrupted run; no adoption step had started"
+    elif ! grep -Fqx committed "$JOURNAL"; then
         journal_version=$(journal_value version)
         [ "$journal_version" = 2 ] || fail "found an unfinished adoption in /var/lib/meltora-runner-adoption.journal written by an older installer (journal version ${journal_version:-missing}; this installer reads version 2), so it was not rolled back and nothing was changed; manual recovery: roll it back with the meltora-runner installer release that wrote it, or restore the host from backup so that only the legacy our-runner install remains; then move the journal aside and rerun this installer"
         echo "found an unfinished adoption of the legacy our-runner install; rolling it back first"

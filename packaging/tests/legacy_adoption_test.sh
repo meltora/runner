@@ -552,6 +552,28 @@ for old_version in missing 1; do
     [ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail "the version $old_version journal refusal changed the host"
 done
 
+legacy_host empty-unfinished-journal
+(umask 077 && : > "$TARGET/$JOURNAL")
+OUTPUT=$(run_installer 2>&1) || fail "an empty journal left by a kill before its version was written was refused: $OUTPUT"
+printf '%s\n' "$OUTPUT" | grep -Fq 'removed an empty adoption journal' || fail "the empty journal was not reported: $OUTPUT"
+assert_adopted 'adoption after an empty unfinished journal'
+
+for point in staged created; do
+    legacy_host "journal-$point-kill"
+    if INSTALL_TEST_HOOK="journal-$point:kill" run_installer >/dev/null 2>&1; then
+        fail "killed run at journal-$point reported success"
+    fi
+    if [ "$point" = staged ]; then
+        [ ! -e "$TARGET/$JOURNAL" ] || fail "a kill before the journal was moved into place left a journal: $(cat "$TARGET/$JOURNAL")"
+    else
+        [ "$(head -n 1 "$TARGET/$JOURNAL")" = version=2 ] || fail "the journal was in place without version=2: $(cat "$TARGET/$JOURNAL")"
+        [ "$(/usr/bin/stat -c %a "$TARGET/$JOURNAL")" = 600 ] || fail 'the journal was in place without mode 0600'
+    fi
+    OUTPUT=$(run_installer 2>&1) || fail "rerun after the kill at journal-$point did not complete the adoption: $OUTPUT"
+    assert_adopted "rerun after the kill at journal-$point"
+    [ ! -e "$TARGET/$JOURNAL.new" ] || fail "rerun after the kill at journal-$point left the staged journal"
+done
+
 legacy_host fail-regular-binary regular
 LEGACY=$(fake_snapshot "$TARGET")
 if FAKE_FAIL='systemctl+enable+meltora-runner.service' run_installer >/dev/null 2>&1; then
