@@ -340,7 +340,7 @@ run_installer >/dev/null 2>&1 || fail 'adoption of a pre-A/B host failed'
 [ ! -e "$TARGET/etc/systemd/system/.enabled/meltora-runner-updater.service" ] || fail 'updater unit was enabled although the legacy one was not'
 [ ! -e "$TARGET/var/lib/systemd/linger/meltora-runner" ] || fail 'linger was enabled although it was off'
 
-for point in 1-recorded 1-done 2-done 3-done 4-partial 4-done 5-done 6-done 7-recorded 7-done; do
+for point in 1-recorded 1-done 2-recorded 2-done 3-recorded 3-done 4-recorded 4-partial 4-done 5-recorded 5-done 6-recorded 6-done 7-recorded 7-done; do
     legacy_host "kill-$point"
     LEGACY=$(fake_snapshot "$TARGET")
     LEGACY_STATE=$(state_listing "$TARGET/var/lib/our-runner")
