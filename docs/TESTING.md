@@ -31,7 +31,7 @@ Coverage and the packaging checks are run separately:
 ```sh
 go test -coverpkg=./... -coverprofile=coverage.out ./...
 go tool cover -func=coverage.out
-sh -n packaging/bootstrap.sh packaging/install.sh packaging/scripts/preinstall.sh packaging/scripts/postinstall.sh packaging/tests/bootstrap_test.sh packaging/tests/install_fakes.sh packaging/tests/install_test.sh packaging/tests/legacy_adoption_test.sh packaging/tests/systemd_test.sh packaging/tests/release_artifacts_test.sh packaging/scripts/prepare-release.sh packaging/tests/prepare_release_test.sh packaging/job-image/build.sh packaging/check-image-go/build.sh packaging/scripts/fresh-host-doctor.sh packaging/tests/fresh_host_doctor_test.sh packaging/scripts/refuse-published-tag.sh packaging/tests/published_tag_test.sh packaging/tests/check_image_go_build_test.sh
+sh -n packaging/bootstrap.sh packaging/install.sh packaging/scripts/preinstall.sh packaging/scripts/postinstall.sh packaging/tests/postinstall_test.sh packaging/tests/bootstrap_test.sh packaging/tests/install_fakes.sh packaging/tests/install_test.sh packaging/tests/legacy_adoption_test.sh packaging/tests/systemd_test.sh packaging/tests/release_artifacts_test.sh packaging/scripts/prepare-release.sh packaging/tests/prepare_release_test.sh packaging/job-image/build.sh packaging/check-image-go/build.sh packaging/scripts/fresh-host-doctor.sh packaging/tests/fresh_host_doctor_test.sh packaging/scripts/refuse-published-tag.sh packaging/tests/published_tag_test.sh packaging/tests/check_image_go_build_test.sh
 sh packaging/tests/bootstrap_test.sh
 sh packaging/tests/install_test.sh
 sh packaging/tests/legacy_adoption_test.sh
@@ -40,6 +40,7 @@ sh packaging/tests/prepare_release_test.sh
 sh packaging/tests/published_tag_test.sh
 sh packaging/tests/release_artifacts_fixture_test.sh
 sh packaging/tests/fresh_host_doctor_test.sh
+sh packaging/tests/postinstall_test.sh
 sh packaging/tests/promote_update_test.sh
 sh packaging/tests/check_image_go_build_test.sh
 docker run --rm -v "$PWD:/work" -w /work \
@@ -287,6 +288,25 @@ covers `meltora-runner auto-update status|on|off`, and
 `internal/doctor/auto_update_check_test.go` covers the doctor `auto-update`,
 `update-manifest` and `updater` rows. The fresh-host doctor test refuses a
 production host whose doctor does not report `auto-update: on`.
+`internal/updater/update_id_test.go` keys the whole updater transaction by the
+app's update ID, refuses a target-version mismatch or a reused update ID with
+another target without touching the installation, runs manifest checks before
+the target match, and rejects unsafe IDs and targets before any work.
+`internal/validation/update_command_test.go` checks the update ID rule shared
+with the app and the strict `X.Y.Z` target version. In `internal/daemon/update_test.go`,
+`TestUpdateCommandRequiresAStrictTargetVersion`,
+`TestPreparePassesTheCommandTargetVersionToTheUpdater` and
+`TestPendingUpdateTargetVersionIsRequiredBeforePreparation` cover the target
+version from command to Prepare;
+`TestDuplicateUpdateCoalescesBeforeTheAutoUpdateGate`,
+`TestUpdateCommandBoundaryAndDuplicateCoalescing` and
+`TestConcurrentDuplicateUpdateIDsCoalesceRaceFree` cover duplicate coalescing;
+and `TestPendingUpdateWithoutTargetVersionIsDiscardedOnceItsDrainExpired`
+covers a pending update written by an older runner without a target version.
+`packaging/tests/postinstall_test.sh` runs the package `postinstall.sh` against
+the install fakes: it creates the state directory as `meltora-runner`, writes
+the exact `docker-host.conf` drop-in, leaves log files untouched, is idempotent,
+and refuses planted or swapped links for the home, log and state paths.
 The bootstrap test uses a fake signed release boundary to cover pinned and
 latest Linux installs plus the macOS development path. It proves that a valid
 two-binary Linux archive installs, while a missing updater, checksum mismatch,

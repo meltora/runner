@@ -7,7 +7,9 @@ file holds the runner-side decisions and the README text that is ready to merge.
 
 ## Status
 
-review_ready. The README is not edited in this slice. The two sections below
+Task R: verified (review approved at `e6b52d8`; see "Review verdict"). The
+slice is not done: the live proof on a real host is still open. The README is
+not edited in this slice. The two sections below
 replace `## Updates and release integrity` and
 `### Update promotion deployment contract` in `README.md` when the README rename
 pass lands. They use the `meltora-runner` names. The second section replaces
@@ -111,6 +113,31 @@ documented under "Known limits".
 - The platform contract (`docs/development/runner-auto-update.md` in the app
   repository) still recommends required reviewers on `update-production`; that
   must change there, because the scheduled refresh runs in that environment.
+- A `target_version_mismatch` refusal increments `ConsecutiveFailures`
+  (`internal/updater/coordinator.go`, the version match in `Prepare`), so the
+  next valid Prepare on that host is backed off as if a real update had failed.
+- A pending update in phase `draining` or `preparing` written by a runner
+  without `target_version` is discarded at start once its drain deadline has
+  passed, through the same expired-drain path (an `expired` event with
+  `drain_deadline_exceeded`). Before the deadline the runner refuses to start
+  and names the file and the deadline
+  (`TestPendingUpdateWithoutTargetVersionIsDiscardedOnceItsDrainExpired`).
+
+## Review verdict
+
+Task R was approved by a fresh reviewer at `e6b52d8`: REQ-01 to REQ-13
+verified, and the runner side of D-1 verified. Follow-ups from that review,
+recorded in `docs(runner): record the approved update repair review and its
+follow-ups`:
+
+- `docs/TESTING.md` lists `internal/updater/update_id_test.go`,
+  `internal/validation/update_command_test.go` and the daemon target-version and
+  duplicate-coalescing tests.
+- The manual-rollback README text below says the older tag must be `v0.5.0` or
+  later, because `packaging/bootstrap.sh` refuses earlier tags.
+- A pending update without `target_version` no longer blocks start once its
+  drain expired (fixed in `8de7746`, see "Known limits").
+- The `target_version_mismatch` back-off is listed under "Known limits".
 
 ## Directed repair evidence
 
@@ -199,7 +226,9 @@ rolled back on this host; that release stays suppressed until a newer one
 installs and proves healthy.
 
 To go back to an older release by hand, turn updates off first, then rerun the
-bootstrap script with the older tag:
+bootstrap script with the older tag. The older tag must be `v0.5.0` or later;
+the bootstrap script refuses earlier tags and points to that release's own
+installer:
 
     sudo meltora-runner auto-update off
     curl -fsSL https://<installation domain>/install.sh | MELTORA_RUNNER_VERSION=<older tag> bash
