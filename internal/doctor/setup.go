@@ -35,6 +35,9 @@ func Run(ctx context.Context, opts Options) Report {
 
 func RunWithDependencies(ctx context.Context, opts Options, deps Dependencies) Report {
 	checks := append([]Check{}, deps.SystemChecks(ctx, opts)...)
+	if opts.AutoUpdate != nil {
+		checks = append(checks, autoUpdateChecks(ctx, opts.AutoUpdate)...)
+	}
 	if !opts.ConfigurationLoaded {
 		return Report{Checks: checks}
 	}

@@ -297,7 +297,7 @@ func readEnrollmentCode(path string) (string, error) {
 }
 
 func cmdDoctor(args []string) error {
-	return cmdDoctorWithDependencies(args, doctorCommandDependencies{load: config.Load, run: doctor.Run, output: os.Stdout,
+	return cmdDoctorWithDependencies(args, doctorCommandDependencies{load: config.Load, run: doctor.Run, output: os.Stdout, autoUpdate: systemDoctorAutoUpdateProbe,
 		loadStateDir: func(stateDir string) (config.Config, error) {
 			return loadStateDirConfiguration(context.Background(), stateDir, os.Stdout)
 		},

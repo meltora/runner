@@ -199,7 +199,7 @@ func (s *Server) respond(conn net.Conn, st Status, err error) {
 	_ = updateipc.EncodeResponse(conn, resp)
 }
 func inspectResponse(st Status) updateipc.Response {
-	resp := updateipc.Response{SchemaVersion: updateipc.SchemaVersion, OK: true, Phase: string(st.Phase), Version: safeID(st.Version), FailedReleaseID: safeID(st.FailedReleaseID), FailedVersion: safeID(st.FailedVersion), FailedReason: boundedReason(st.FailedReason)}
+	resp := updateipc.Response{SchemaVersion: updateipc.SchemaVersion, OK: true, Phase: string(st.Phase), Version: safeID(st.Version), ReleaseID: safeID(st.ReleaseID), Sequence: st.Sequence, FailedReleaseID: safeID(st.FailedReleaseID), FailedVersion: safeID(st.FailedVersion), FailedReason: boundedReason(st.FailedReason)}
 	if validation.ID("phase", resp.Phase) != nil {
 		resp.Phase = ""
 	}

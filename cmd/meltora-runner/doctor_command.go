@@ -15,6 +15,11 @@ type doctorCommandDependencies struct {
 	loadStateDir func(string) (config.Config, error)
 	run          func(context.Context, doctor.Options) doctor.Report
 	output       io.Writer
+	autoUpdate   func() *doctor.AutoUpdateProbe
+}
+
+func systemDoctorAutoUpdateProbe() *doctor.AutoUpdateProbe {
+	return doctor.SystemAutoUpdateProbe(daemon.Channel, daemon.Version)
 }
 
 func cmdDoctorWithDependencies(args []string, deps doctorCommandDependencies) error {
@@ -40,6 +45,9 @@ func cmdDoctorWithDependencies(args []string, deps doctorCommandDependencies) er
 		opts = loadedConfigurationDoctorOptions(cfg)
 	} else if flags.url == "" {
 		return fmt.Errorf("doctor requires --state-dir DIR, --config FILE or --url URL")
+	}
+	if deps.autoUpdate != nil {
+		opts.AutoUpdate = deps.autoUpdate()
 	}
 	report := deps.run(context.Background(), opts)
 	if _, err := fmt.Fprint(deps.output, doctor.Format(report)); err != nil {

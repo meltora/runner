@@ -68,6 +68,9 @@ green_doctor() {
 [OK  ] docker-mode: rootless docker 28.0.1
 [WARN] restricted-egress: labels are not proof that egress is enforced on this host
 [OK  ] disk: /var/lib/meltora-runner writable
+[OK  ] auto-update: on (production, https://updates.meltora.dev)
+[OK  ] update-manifest: v1.2.3 current, signed by meltora-update-2026, valid until 2026-12-03T09:00:00Z
+[OK  ] updater: idle, v1.2.3 installed
 EOF
 }
 
@@ -156,6 +159,21 @@ reset
 sed 's/^\[OK  \] docker-mode: rootless docker 28.0.1$/[WARN] docker-mode: Docker Desktop VM 28.0.1 is supported for development, not the Linux production gate/' "$DOCTOR_OUTPUT" > "$TEST_ROOT/doctor.tmp"
 cat "$TEST_ROOT/doctor.tmp" > "$DOCTOR_OUTPUT"
 expect_refused "a host without rootless Docker" "doctor did not confirm rootless Docker"
+
+reset
+sed 's/^\[OK  \] auto-update: .*$/[WARN] auto-update: off on this host; turn on with: sudo meltora-runner auto-update on/' "$DOCTOR_OUTPUT" > "$TEST_ROOT/doctor.tmp"
+cat "$TEST_ROOT/doctor.tmp" > "$DOCTOR_OUTPUT"
+expect_refused "a production host with automatic updates off" "doctor did not confirm automatic updates are on"
+
+reset
+grep -v '^\[OK  \] auto-update: ' "$DOCTOR_OUTPUT" > "$TEST_ROOT/doctor.tmp"
+cat "$TEST_ROOT/doctor.tmp" > "$DOCTOR_OUTPUT"
+expect_refused "a production doctor without an auto-update row" "doctor did not confirm automatic updates are on"
+
+reset
+sed 's/^\[OK  \] auto-update: .*$/[WARN] auto-update: off on this host; turn on with: sudo meltora-runner auto-update on/' "$DOCTOR_OUTPUT" > "$TEST_ROOT/doctor.tmp"
+cat "$TEST_ROOT/doctor.tmp" > "$DOCTOR_OUTPUT"
+INSTALLED_CHANNEL=staging INSTALLED_VERSION=1.2.3-staging.1 VERSION_ARG=v1.2.3-staging.1 run_check || fail "a staging host with automatic updates off was refused: $(cat "$TEST_ROOT/out")"
 
 reset
 SHA_ARG=0000000000000000000000000000000000000000000000000000000000000000 expect_refused "a modified installer" "installer SHA-256 does not match"

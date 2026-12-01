@@ -37,9 +37,12 @@ func TestRunnerAuthorizerAllowsReadOnlyInspectFromRootOrRunnerUser(t *testing.T)
 func TestInspectResponseCarriesTheLastFailedRelease(t *testing.T) {
 	t.Parallel()
 	failedAt := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	response := inspectResponse(Status{Phase: PhaseIdle, Version: "0.5.0", ReleaseID: "rel-0", FailedReleaseID: "rel-1", FailedVersion: "0.5.1", FailedAt: failedAt, FailedReason: "health deadline expired\nwith detail"})
+	response := inspectResponse(Status{Phase: PhaseIdle, Version: "0.5.0", ReleaseID: "rel-0", Sequence: 3, FailedReleaseID: "rel-1", FailedVersion: "0.5.1", FailedAt: failedAt, FailedReason: "health deadline expired\nwith detail"})
 	if err := response.Validate(); err != nil {
 		t.Fatalf("inspect response invalid: %v", err)
+	}
+	if response.ReleaseID != "rel-0" || response.Sequence != 3 {
+		t.Fatalf("installed release not reported: %+v", response)
 	}
 	if !response.OK || response.Phase != "idle" || response.Version != "0.5.0" || response.FailedReleaseID != "rel-1" || response.FailedVersion != "0.5.1" || response.FailedAt != "2026-12-01T10:00:00Z" || response.FailedReason != "health deadline expired with detail" {
 		t.Fatalf("response=%+v", response)

@@ -117,5 +117,8 @@ if [ "$status" -ne 0 ] || grep -q '^\[FAIL\]' "$REPORT"; then
     fail "doctor reported a failed check (exit $status)"
 fi
 grep -Eq '^\[OK  \] docker-mode: rootless docker ' "$REPORT" || fail "doctor did not confirm rootless Docker for the meltora-runner user"
+if [ "$channel" = production ]; then
+    grep -Eq '^\[OK  \] auto-update: on ' "$REPORT" || fail "doctor did not confirm automatic updates are on for this production host"
+fi
 warnings=$(grep -c '^\[WARN\]' "$REPORT" || true)
 printf 'fresh-host doctor: green for meltora-runner %s (%s warnings listed above)\n' "$installed" "$warnings"

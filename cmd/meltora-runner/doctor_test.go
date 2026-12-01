@@ -232,3 +232,26 @@ func TestDoctorConfigDoesNotResolvePackKeysFromTheStateDirectory(t *testing.T) {
 		t.Fatalf("output:\n%s", output.String())
 	}
 }
+
+func TestDoctorCommandAddsTheAutoUpdateProbeInEveryMode(t *testing.T) {
+	t.Parallel()
+	probe := &doctor.AutoUpdateProbe{BuildChannel: "production"}
+	for _, args := range [][]string{{"--url", "https://control.example"}, {"--config", "/etc/meltora-runner/config.yaml"}} {
+		var captured *doctor.AutoUpdateProbe
+		err := cmdDoctorWithDependencies(args, doctorCommandDependencies{
+			load: func(string) (config.Config, error) { return config.Default(), nil },
+			run: func(_ context.Context, opts doctor.Options) doctor.Report {
+				captured = opts.AutoUpdate
+				return doctor.Report{}
+			},
+			output:     io.Discard,
+			autoUpdate: func() *doctor.AutoUpdateProbe { return probe },
+		})
+		if err != nil || captured != probe {
+			t.Fatalf("%v: probe=%p err=%v", args, captured, err)
+		}
+	}
+	if system := systemDoctorAutoUpdateProbe(); system.ConfigPath != "/etc/meltora-runner/updater.yaml" || system.TrustPath != "/etc/meltora-runner/update-trust.json" {
+		t.Fatalf("system probe paths %+v", system)
+	}
+}

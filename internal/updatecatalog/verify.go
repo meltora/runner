@@ -138,7 +138,7 @@ func enforceManifestPolicy(manifest Manifest, policy VerifyPolicy) error {
 		return invalid("manifest issued_at is in the future")
 	}
 	if policy.Now.After(manifest.ExpiresAt.Add(policy.ClockSkew)) {
-		return invalid("manifest is expired")
+		return &ExpiredManifestError{ExpiresAt: manifest.ExpiresAt}
 	}
 	if manifest.ExpiresAt.Sub(manifest.IssuedAt) > policy.MaxLifetime {
 		return invalid("manifest lifetime exceeds %s", policy.MaxLifetime)

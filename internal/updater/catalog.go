@@ -36,49 +36,84 @@ type VerifiedCatalog struct {
 	ClockSkew, MaxLifetime time.Duration
 }
 
+var (
+	ErrCatalogUnreachable = errors.New("update manifest unreachable")
+	ErrRedirectRefused    = errors.New("redirect refused")
+)
+
+type CatalogInspection struct {
+	Release      Release
+	ExpiresAt    time.Time
+	SignerKeyIDs []string
+}
+
 func (v *VerifiedCatalog) Latest(ctx context.Context, q CatalogQuery) (Release, error) {
-	if len(v.Trust.Keys) == 0 {
-		return Release{}, fmt.Errorf("update trust is empty")
-	}
-	if _, err := validateHTTPSURL(v.ManifestURL, v.AllowedOrigins); err != nil {
-		return Release{}, fmt.Errorf("manifest URL: %w", err)
-	}
-	client := strictHTTPClient(v.Client, v.AllowedOrigins, 30*time.Second)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.ManifestURL, nil)
+	inspection, err := v.Inspect(ctx, q)
 	if err != nil {
 		return Release{}, err
 	}
-	resp, err := client.Do(req)
+	return inspection.Release, nil
+}
+
+func (v *VerifiedCatalog) Inspect(ctx context.Context, q CatalogQuery) (CatalogInspection, error) {
+	verified, err := v.fetchVerified(ctx, q)
 	if err != nil {
-		return Release{}, err
+		return CatalogInspection{}, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return Release{}, fmt.Errorf("manifest status %d", resp.StatusCode)
+	a := verified.Artifact
+	if a.Format != "tar.gz" {
+		return CatalogInspection{}, fmt.Errorf("unsupported artifact format %q", a.Format)
 	}
-	if resp.ContentLength > maxCatalogBytes {
-		return Release{}, fmt.Errorf("manifest too large")
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxCatalogBytes+1))
+	release := Release{ReleaseID: verified.Manifest.ReleaseID, Version: verified.Manifest.Version, Sequence: verified.Manifest.Sequence, Channel: verified.Manifest.Channel, OS: a.OS, Arch: a.Arch, URL: a.URL, Size: a.Size, SHA256: a.SHA256, PayloadDigest: verified.PayloadSHA256}
+	return CatalogInspection{Release: release, ExpiresAt: verified.Manifest.ExpiresAt, SignerKeyIDs: append([]string(nil), verified.ValidKeyIDs...)}, nil
+}
+
+func (v *VerifiedCatalog) fetchVerified(ctx context.Context, q CatalogQuery) (updatecatalog.VerifiedRelease, error) {
+	raw, err := v.fetchManifest(ctx)
 	if err != nil {
-		return Release{}, err
-	}
-	if len(raw) > maxCatalogBytes {
-		return Release{}, fmt.Errorf("manifest too large")
+		return updatecatalog.VerifiedRelease{}, err
 	}
 	now := time.Now()
 	if v.Clock != nil {
 		now = v.Clock.Now()
 	}
-	verified, err := updatecatalog.ParseAndVerify(raw, updatecatalog.VerifyPolicy{Channel: q.Channel, OS: q.OS, Arch: q.Arch, RunnerVersion: q.RunnerVersion, UpdaterVersion: q.UpdaterVersion, Now: now, ClockSkew: v.ClockSkew, MaxLifetime: v.MaxLifetime, Trust: v.Trust, Current: updatecatalog.State{Sequence: q.CurrentSequence, ReleaseID: q.CurrentReleaseID, PayloadSHA256: q.CurrentPayloadDigest}})
+	return updatecatalog.ParseAndVerify(raw, updatecatalog.VerifyPolicy{Channel: q.Channel, OS: q.OS, Arch: q.Arch, RunnerVersion: q.RunnerVersion, UpdaterVersion: q.UpdaterVersion, Now: now, ClockSkew: v.ClockSkew, MaxLifetime: v.MaxLifetime, Trust: v.Trust, Current: updatecatalog.State{Sequence: q.CurrentSequence, ReleaseID: q.CurrentReleaseID, PayloadSHA256: q.CurrentPayloadDigest}})
+}
+
+func (v *VerifiedCatalog) fetchManifest(ctx context.Context) ([]byte, error) {
+	if len(v.Trust.Keys) == 0 {
+		return nil, fmt.Errorf("update trust is empty")
+	}
+	if _, err := validateHTTPSURL(v.ManifestURL, v.AllowedOrigins); err != nil {
+		return nil, fmt.Errorf("manifest URL: %w", err)
+	}
+	client := strictHTTPClient(v.Client, v.AllowedOrigins, 30*time.Second)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, v.ManifestURL, nil)
 	if err != nil {
-		return Release{}, err
+		return nil, err
 	}
-	a := verified.Artifact
-	if a.Format != "tar.gz" {
-		return Release{}, fmt.Errorf("unsupported artifact format %q", a.Format)
+	resp, err := client.Do(req)
+	if errors.Is(err, ErrRedirectRefused) {
+		return nil, err
 	}
-	return Release{ReleaseID: verified.Manifest.ReleaseID, Version: verified.Manifest.Version, Sequence: verified.Manifest.Sequence, Channel: verified.Manifest.Channel, OS: a.OS, Arch: a.Arch, URL: a.URL, Size: a.Size, SHA256: a.SHA256, PayloadDigest: verified.PayloadSHA256}, nil
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrCatalogUnreachable, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%w: manifest status %d", ErrCatalogUnreachable, resp.StatusCode)
+	}
+	if resp.ContentLength > maxCatalogBytes {
+		return nil, fmt.Errorf("manifest too large")
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxCatalogBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrCatalogUnreachable, err)
+	}
+	if len(raw) > maxCatalogBytes {
+		return nil, fmt.Errorf("manifest too large")
+	}
+	return raw, nil
 }
 
 type HTTPArtifactFetcher struct {
@@ -153,10 +188,10 @@ func strictHTTPClient(base *http.Client, origins []string, timeout time.Duration
 	prior := c.CheckRedirect
 	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
-			return fmt.Errorf("too many redirects")
+			return fmt.Errorf("%w: too many redirects", ErrRedirectRefused)
 		}
 		if _, err := validateHTTPSURL(req.URL.String(), origins); err != nil {
-			return err
+			return fmt.Errorf("%w: %v", ErrRedirectRefused, err)
 		}
 		if prior != nil {
 			return prior(req, via)

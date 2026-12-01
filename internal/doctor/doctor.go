@@ -75,6 +75,7 @@ type Options struct {
 	PreviewHostingMaxConcurrent int
 	ClaudeAPIKey                bool
 	ClaudeConfigDir             string
+	AutoUpdate                  *AutoUpdateProbe
 }
 
 func runSystemChecks(ctx context.Context, opts Options) Report {

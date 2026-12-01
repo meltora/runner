@@ -45,6 +45,8 @@ type Response struct {
 	UpdateID        string `json:"update_id,omitempty"`
 	ErrorCode       string `json:"error_code,omitempty"`
 	Version         string `json:"version,omitempty"`
+	ReleaseID       string `json:"release_id,omitempty"`
+	Sequence        uint64 `json:"sequence,omitempty"`
 	FailedReleaseID string `json:"failed_release_id,omitempty"`
 	FailedVersion   string `json:"failed_version,omitempty"`
 	FailedAt        string `json:"failed_at,omitempty"`
@@ -114,7 +116,7 @@ func (r Response) Validate() error {
 }
 
 func (r Response) validateInspectFields() error {
-	for _, field := range []struct{ name, value string }{{"version", r.Version}, {"failed_release_id", r.FailedReleaseID}, {"failed_version", r.FailedVersion}} {
+	for _, field := range []struct{ name, value string }{{"version", r.Version}, {"release_id", r.ReleaseID}, {"failed_release_id", r.FailedReleaseID}, {"failed_version", r.FailedVersion}} {
 		if field.value != "" {
 			if err := validation.ID(field.name, field.value); err != nil {
 				return err

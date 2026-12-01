@@ -36,6 +36,7 @@ func TestInspectResponseFieldsAreBounded(t *testing.T) {
 		{SchemaVersion: SchemaVersion, OK: true, Version: "0.5.0/../x"},
 		{SchemaVersion: SchemaVersion, OK: true, FailedVersion: strings.Repeat("1", 129)},
 		{SchemaVersion: SchemaVersion, OK: true, FailedReleaseID: "bad id"},
+		{SchemaVersion: SchemaVersion, OK: true, ReleaseID: "../rel"},
 		{SchemaVersion: SchemaVersion, OK: true, FailedAt: "yesterday"},
 		{SchemaVersion: SchemaVersion, OK: true, FailedReason: strings.Repeat("r", MaxFailedReasonBytes+1)},
 		{SchemaVersion: SchemaVersion, OK: true, FailedReason: "line\nbreak"},
@@ -70,7 +71,7 @@ func TestClientInspectSendsTheFixedInspectRequest(t *testing.T) {
 			return
 		}
 		received <- request
-		_, _ = conn.Write([]byte(`{"schema_version":1,"ok":true,"phase":"idle","version":"0.5.0","failed_release_id":"rel-1","failed_version":"0.5.1","failed_at":"2026-12-01T10:00:00Z","failed_reason":"health deadline expired"}` + "\n"))
+		_, _ = conn.Write([]byte(`{"schema_version":1,"ok":true,"phase":"idle","version":"0.5.0","release_id":"rel-0","sequence":7,"failed_release_id":"rel-1","failed_version":"0.5.1","failed_at":"2026-12-01T10:00:00Z","failed_reason":"health deadline expired"}` + "\n"))
 	}()
 	client := NewClient(socket)
 	client.Timeout = time.Second
@@ -78,7 +79,7 @@ func TestClientInspectSendsTheFixedInspectRequest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Inspect: %v", err)
 	}
-	if response.Version != "0.5.0" || response.FailedVersion != "0.5.1" || response.FailedReason != "health deadline expired" || response.FailedAt != "2026-12-01T10:00:00Z" {
+	if response.Version != "0.5.0" || response.ReleaseID != "rel-0" || response.Sequence != 7 || response.FailedVersion != "0.5.1" || response.FailedReason != "health deadline expired" || response.FailedAt != "2026-12-01T10:00:00Z" {
 		t.Fatalf("response=%+v", response)
 	}
 	request := <-received
