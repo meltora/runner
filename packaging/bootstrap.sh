@@ -195,6 +195,9 @@ install_linux() {
     installer="$EXTRACT_ROOT/packaging/install.sh"
     [ -f "$installer" ] && [ ! -L "$installer" ] || fail "Linux release is missing packaging/install.sh"
     set -- --version "$VERSION" "$EXTRACT_ROOT/meltora-runner" "$EXTRACT_ROOT/meltora-runner-updater"
+    if [ -n "$JOB_IMAGE" ]; then
+        set -- --job-image "$JOB_IMAGE" "$@"
+    fi
     if [ "$AUTO_UPDATE" = off ]; then
         set -- --no-auto-update "$@"
     fi
@@ -255,6 +258,7 @@ case "$AUTO_UPDATE" in
     on|off) ;;
     *) fail "MELTORA_RUNNER_AUTO_UPDATE must be on or off" ;;
 esac
+JOB_IMAGE=${MELTORA_RUNNER_JOB_IMAGE:-}
 
 [ "$RELEASE_REPOSITORY" != "__MELTORA_RUNNER_RELEASE_""REPOSITORY__" ] || \
     fail "installer template has no release repository; set MELTORA_RUNNER_RELEASE_REPOSITORY"

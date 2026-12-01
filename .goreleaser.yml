@@ -52,6 +52,9 @@ archives:
       - src: .release/updater.yaml
         dst: packaging
         strip_parent: true
+      - src: .release/job-image.txt
+        dst: packaging
+        strip_parent: true
       - packaging/update-trust.json
       - config.example.yaml
       - README.md

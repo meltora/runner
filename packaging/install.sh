@@ -13,14 +13,38 @@ AUTO_UPDATE=1
 SLOT=initial
 RUNNER_SRC=
 UPDATER_SRC=
+JOB_IMAGE_FLAG=
+JOB_IMAGE_FLAG_SET=0
+NEWLINE='
+'
+IMAGE_COMPONENT='[a-z0-9]+(([._]|__|-+)[a-z0-9]+)*'
+IMAGE_DOMAIN='[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?'
+IMAGE_NAME="($IMAGE_DOMAIN/)?$IMAGE_COMPONENT(/$IMAGE_COMPONENT)*"
+IMAGE_TAG='[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}'
+IMAGE_DIGEST='sha256:[a-f0-9]{64}'
+PLACEHOLDER_JOB_IMAGE_REGISTRY=registry.example.com/
 
 usage() {
-    echo "usage: $0 [--setup-rootless-docker] [--no-auto-update] [--version VERSION] <meltora-runner> <meltora-runner-updater>" >&2
+    echo "usage: $0 [--setup-rootless-docker] [--no-auto-update] [--job-image REF] [--version VERSION] <meltora-runner> <meltora-runner-updater>" >&2
 }
 
 fail() {
     printf 'error: %s\n' "$*" >&2
     exit 1
+}
+
+image_reference_form() {
+    [ -n "$1" ] && [ "${#1}" -le 512 ] || return 1
+    case "$1" in
+        *"$NEWLINE"*) return 1 ;;
+    esac
+    if printf '%s\n' "$1" | grep -Eqx "$IMAGE_NAME(:$IMAGE_TAG)?@$IMAGE_DIGEST"; then
+        echo digest
+    elif printf '%s\n' "$1" | grep -Eqx "$IMAGE_NAME(:$IMAGE_TAG)?"; then
+        echo tag
+    else
+        return 1
+    fi
 }
 
 while [ "$#" -gt 0 ]; do
@@ -35,6 +59,12 @@ while [ "$#" -gt 0 ]; do
             shift
             [ "$#" -gt 0 ] || { usage; exit 2; }
             SLOT=$1
+            ;;
+        --job-image)
+            shift
+            [ "$#" -gt 0 ] || { usage; exit 2; }
+            JOB_IMAGE_FLAG=$1
+            JOB_IMAGE_FLAG_SET=1
             ;;
         --*)
             fail "unknown option: $1"
@@ -57,6 +87,13 @@ case "$SLOT" in
     initial|[0-9]*.[0-9]*.[0-9]*) ;;
     *) fail "version must be 'initial' or a numeric semantic version" ;;
 esac
+if [ "$JOB_IMAGE_FLAG_SET" -eq 1 ]; then
+    JOB_IMAGE_FORM=$(image_reference_form "$JOB_IMAGE_FLAG") || \
+        fail "--job-image must be an OCI image reference such as ghcr.io/owner/image@sha256:<64 lowercase hex digits>: lowercase repository path, optional registry host and tag, at most 512 characters, no whitespace, quotes or shell metacharacters"
+    if [ "$JOB_IMAGE_FORM" = tag ]; then
+        printf 'warning: --job-image %s is not pinned by a sha256 digest; the runner refuses a job_image without @sha256:<digest> when isolation is docker, so jobs will not start until job_image names a digest\n' "$JOB_IMAGE_FLAG" >&2
+    fi
+fi
 printf '%s\n' "$SLOT" | grep -Eq '^(initial|[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?)$' || \
     fail "version contains unsafe characters"
 
@@ -122,7 +159,7 @@ UNITS="meltora-runner.service meltora-runner-updater.service meltora-runner-upda
 LEGACY_UNITS="our-runner.service our-runner-updater.service our-runner-updater.socket"
 LEGACY_DIRECTORIES="etc:/etc/our-runner:/etc/meltora-runner state:/var/lib/our-runner:/var/lib/meltora-runner updater_state:/var/lib/our-runner-updater:/var/lib/meltora-runner-updater log:/var/log/our-runner:/var/log/meltora-runner"
 CONFIG_FILES="config:config.yaml updater_config:updater.yaml trust:update-trust.json"
-UPDATE_CONFIG_FILES="updater.yaml update-trust.json"
+UPDATE_CONFIG_FILES="config.yaml updater.yaml update-trust.json"
 LEGACY_UPDATER_DIGESTS="12838870f9e67352f0b16ec554836eb9f6fd1714538efff679015a3e4d967502 3697d5da79d7fde62487f0f0d5c5e3f49af202c500437ea4636efafc2d146db0"
 SHIPPED_UPDATER_DIGESTS="05b425082106756b4f159120dae64f0ccf4340cf1860e881cee501a7348ab9bf e5b386730d0cd266cb7f42c69088fad2232ca575841fc6123853cadeb72ec34e fba9e13fb08bf2fa1f051f87aa376ddac503373564f04956e60f775a2726987e"
 SHIPPED_TRUST_DIGESTS="e1b670f50218745d545de608969913a01af62f760739fcbe67ca5cbf78e2c420 be352744ca8d41a6fef19c0e8edeaef3d96a8395c18422e7b01d49a588cb3210"
@@ -133,6 +170,19 @@ LINGER_DIR=$(root_path /var/lib/systemd/linger)
 SUBID_FILES="$(root_path /etc/subuid) $(root_path /etc/subgid)"
 TARGET_SLOT="$VERSIONS_DIR/$SLOT"
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+PACKAGED_JOB_IMAGE="$SCRIPT_DIR/job-image.txt"
+PACKAGED_JOB_IMAGE_ERROR="packaging/job-image.txt must hold one image reference pinned by a sha256 digest; download the release archive again"
+JOB_IMAGE=
+if [ -e "$PACKAGED_JOB_IMAGE" ] || [ -L "$PACKAGED_JOB_IMAGE" ]; then
+    [ -f "$PACKAGED_JOB_IMAGE" ] && [ ! -L "$PACKAGED_JOB_IMAGE" ] && [ "$(wc -c < "$PACKAGED_JOB_IMAGE")" -le 600 ] || \
+        fail "$PACKAGED_JOB_IMAGE_ERROR"
+    packaged_job_image=$(cat "$PACKAGED_JOB_IMAGE")
+    if [ "$packaged_job_image" != unpublished-snapshot ]; then
+        [ "$(image_reference_form "$packaged_job_image" || true)" = digest ] || fail "$PACKAGED_JOB_IMAGE_ERROR"
+        JOB_IMAGE=$packaged_job_image
+    fi
+fi
+[ "$JOB_IMAGE_FLAG_SET" -eq 0 ] || JOB_IMAGE=$JOB_IMAGE_FLAG
 
 ADOPTING=0
 INSTALL_STARTED=0
@@ -602,6 +652,39 @@ install_trust_file() {
     fi
     chown "root:$RUNNER_USER" "$path"
     chmod 0640 "$path"
+}
+
+placeholder_job_image() {
+    case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+        "$PLACEHOLDER_JOB_IMAGE_REGISTRY"*) return 0 ;;
+    esac
+    return 1
+}
+
+apply_job_image() {
+    path="$CONFIG_DIR/config.yaml"
+    current=$(yaml_value job_image "$path")
+    if ! placeholder_job_image "$current"; then
+        if [ "$JOB_IMAGE_FLAG_SET" -eq 1 ] && [ "$current" != "$JOB_IMAGE_FLAG" ]; then
+            echo "warning: --job-image was not applied: /etc/meltora-runner/config.yaml does not hold the registry.example.com placeholder, and the installer never changes a job_image an operator set; edit job_image there to change it" >&2
+        fi
+        return 0
+    fi
+    if [ -z "$JOB_IMAGE" ]; then
+        echo "warning: /etc/meltora-runner/config.yaml still holds the placeholder job_image $current, so the runner cannot start jobs; rerun this installer with --job-image <ref>, or set job_image to the reference in the job-image.txt asset of this release" >&2
+        return 0
+    fi
+    if [ "$(grep -c '^job_image:' "$path")" -ne 1 ]; then
+        echo "warning: /etc/meltora-runner/config.yaml holds the placeholder job_image on more than one line, so it was not changed; set job_image to $JOB_IMAGE by hand" >&2
+        return 0
+    fi
+    [ "$CREATED_CONFIG" -eq 1 ] || back_up_update_file config.yaml "runner configuration"
+    sed "s|^job_image:.*\$|job_image: $JOB_IMAGE|" "$path" | replace_update_file config.yaml
+    if [ "$CREATED_CONFIG" -eq 1 ]; then
+        echo "set job_image in /etc/meltora-runner/config.yaml to $JOB_IMAGE"
+    else
+        echo "replaced the placeholder job_image in /etc/meltora-runner/config.yaml with $JOB_IMAGE"
+    fi
 }
 
 restore_update_files() {
@@ -1339,6 +1422,7 @@ install_runner() {
     fi
     chown "root:$RUNNER_USER" "$CONFIG_DIR/config.yaml"
     chmod 0640 "$CONFIG_DIR/config.yaml"
+    apply_job_image
 
     install_updater_config
     install_trust_file

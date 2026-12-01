@@ -65,7 +65,7 @@ for required in meltora-runner packaging/launchd/dev.meltora.runner.plist README
     archive_contains "$darwin_archive" "$required" || fail "Darwin archive is missing $required"
 done
 
-for forbidden in meltora-runner-updater packaging/install.sh packaging/systemd/meltora-runner.service packaging/systemd/meltora-runner-updater.service packaging/systemd/meltora-runner-updater.socket packaging/updater.yaml packaging/update-trust.json config.example.yaml; do
+for forbidden in meltora-runner-updater packaging/install.sh packaging/systemd/meltora-runner.service packaging/systemd/meltora-runner-updater.service packaging/systemd/meltora-runner-updater.socket packaging/updater.yaml packaging/update-trust.json packaging/job-image.txt config.example.yaml; do
     if archive_contains "$darwin_archive" "$forbidden"; then
         fail "Darwin archive unexpectedly contains $forbidden"
     fi
@@ -78,11 +78,9 @@ for minimal_archive in "$update_archive" "$update_archive_arm64"; do
         fail "minimal update archive must contain exactly meltora-runner and meltora-runner-updater: $minimal_archive"
 done
 
-for forbidden in agentpack; do
-    if archive_contains "$linux_archive" "$forbidden"; then
-        fail "Linux archive unexpectedly contains $forbidden"
-    fi
-done
+if archive_contains "$linux_archive" agentpack; then
+    fail "Linux archive unexpectedly contains agentpack"
+fi
 
 [ -f "$DIST_DIR/checksums.txt" ] || fail "checksums.txt was not produced"
 
@@ -124,5 +122,15 @@ else
     shasum -a 256 .release/job-image.txt | awk '{print $1}'
 fi)
 [ "$actual" = "$expected" ] || fail "job-image.txt checksum does not match the signed manifest input"
+
+for linux_install_archive in "$linux_archive" "$(find_archive 'meltora-runner_[0-9]*_linux_arm64.tar.gz')"; do
+    archive_name=$(basename "$linux_install_archive")
+    archive_contains "$linux_install_archive" packaging/job-image.txt || fail "packaging/job-image.txt is missing from $archive_name"
+    tar -xzOf "$linux_install_archive" packaging/job-image.txt > "$WORK/archived-job-image.txt" 2>/dev/null || \
+        tar -xzOf "$linux_install_archive" ./packaging/job-image.txt > "$WORK/archived-job-image.txt" || \
+        fail "cannot read packaging/job-image.txt from $archive_name"
+    cmp -s "$WORK/archived-job-image.txt" .release/job-image.txt || \
+        fail "packaging/job-image.txt in $archive_name is not the released .release/job-image.txt"
+done
 
 printf 'release artifact tests passed\n'

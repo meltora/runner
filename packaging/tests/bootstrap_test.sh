@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd)
 BOOTSTRAP=${BOOTSTRAP_UNDER_TEST:-"$REPO_ROOT/packaging/bootstrap.sh"}
 TEST_ROOT=$(mktemp -d)
 trap 'rm -rf "$TEST_ROOT"' EXIT HUP INT TERM
@@ -156,7 +156,7 @@ bootstrap() {
     env -u MELTORA_RUNNER_VERSION -u OUR_RUNNER_VERSION \
         -u MELTORA_RUNNER_RELEASE_REPOSITORY -u OUR_RUNNER_RELEASE_REPOSITORY \
         -u MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER -u OUR_RUNNER_SETUP_ROOTLESS_DOCKER -u DESTDIR \
-        -u MELTORA_RUNNER_AUTO_UPDATE -u OUR_RUNNER_AUTO_UPDATE \
+        -u MELTORA_RUNNER_AUTO_UPDATE -u OUR_RUNNER_AUTO_UPDATE -u MELTORA_RUNNER_JOB_IMAGE \
         PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
         HOME="$TEST_HOME" \
         BOOTSTRAP_TEST_FIXTURES="$FIXTURES" \
@@ -223,6 +223,17 @@ expect_no_warning "Linux install"
 if grep -q -- '--no-auto-update' "$MARKER"; then
     fail "Linux install: automatic updates turned off by default"
 fi
+if grep -q -- '--job-image' "$MARKER"; then
+    fail "Linux install: --job-image was passed without MELTORA_RUNNER_JOB_IMAGE"
+fi
+
+CHOSEN_JOB_IMAGE=registry.mirror.test/team/runner-job@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+expect_success "chosen job image" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_JOB_IMAGE="$CHOSEN_JOB_IMAGE"
+grep -Fq -- "--job-image $CHOSEN_JOB_IMAGE --version 0.5.0 " "$MARKER" || fail "chosen job image: --job-image not passed: $(cat "$MARKER")"
+expect_success "chosen job image with automatic updates off" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_AUTO_UPDATE=off \
+    MELTORA_RUNNER_JOB_IMAGE="$CHOSEN_JOB_IMAGE"
+grep -Fq -- "--no-auto-update --job-image $CHOSEN_JOB_IMAGE --version 0.5.0 " "$MARKER" || \
+    fail "chosen job image with automatic updates off: flags not passed: $(cat "$MARKER")"
 
 expect_success "automatic updates on" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_AUTO_UPDATE=on
 if grep -q -- '--no-auto-update' "$MARKER"; then
@@ -232,8 +243,9 @@ expect_success "automatic updates off" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUN
 grep -q -- '^--no-auto-update --version 0.5.0 ' "$MARKER" || fail "automatic updates off: --no-auto-update not passed: $(cat "$MARKER")"
 expect_no_warning "automatic updates off"
 expect_success "automatic updates off with rootless Docker" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_AUTO_UPDATE=off MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER=1
-grep -q -- '--setup-rootless-docker' "$MARKER" && grep -q -- '--no-auto-update' "$MARKER" || \
+if ! grep -q -- '--setup-rootless-docker' "$MARKER" || ! grep -q -- '--no-auto-update' "$MARKER"; then
     fail "automatic updates off with rootless Docker: flags not passed: $(cat "$MARKER")"
+fi
 for value in maybe OFF 0 false ''; do
     [ -n "$value" ] || continue
     expect_refusal "automatic updates $value" 'MELTORA_RUNNER_AUTO_UPDATE must be on or off' \

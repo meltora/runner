@@ -357,6 +357,7 @@ fake_package() {
     package=$1
     channel=${2:-production}
     enabled=${3:-true}
+    job_image=${4:-}
     repo=$REPO_ROOT
     rm -rf "$package"
     mkdir -p "$package/packaging"
@@ -367,6 +368,10 @@ fake_package() {
     sh "$repo/packaging/scripts/render-updater-config.sh" "$repo/packaging/updater.yaml.tmpl" \
         "$channel" "$enabled" https://updates.meltora.dev > "$package/packaging/updater.yaml"
     chmod 0644 "$package/packaging/updater.yaml"
+    if [ -n "$job_image" ]; then
+        printf '%s\n' "$job_image" > "$package/packaging/job-image.txt"
+        chmod 0644 "$package/packaging/job-image.txt"
+    fi
 }
 
 fake_host_root() {

@@ -19,9 +19,31 @@ make_archive() {
     mkdir -p "$stage"
     for entry in "$@"; do
         mkdir -p "$stage/$(dirname "$entry")"
-        printf '%s\n' "$entry" > "$stage/$entry"
+        case "$entry" in
+            packaging/job-image.txt) cp "${ARCHIVED_JOB_IMAGE:-$fixture/.release/job-image.txt}" "$stage/$entry" ;;
+            *) printf '%s\n' "$entry" > "$stage/$entry" ;;
+        esac
     done
     (cd "$stage" && tar -czf "$archive" "$@")
+}
+
+linux_archive_without() {
+    target=$1
+    left_out=$2
+    shift 2
+    for linux_entry in meltora-runner meltora-runner-updater packaging/install.sh packaging/systemd/meltora-runner.service \
+        packaging/systemd/meltora-runner-updater.service packaging/systemd/meltora-runner-updater.socket \
+        packaging/tmpfiles/meltora-runner-updater.conf packaging/updater.yaml packaging/update-trust.json packaging/job-image.txt \
+        config.example.yaml README.md; do
+        [ "$linux_entry" = "$left_out" ] || set -- "$@" "$linux_entry"
+    done
+    make_archive "$target" "$@"
+}
+
+linux_archive() {
+    linux_target=$1
+    shift
+    linux_archive_without "$linux_target" '' "$@"
 }
 
 sha() {
@@ -39,12 +61,9 @@ build_fixture() {
     mkdir -p "$dist" "$fixture/.release"
     printf '#!/bin/sh\n' > "$fixture/.release/install.sh"
     printf '%s\n' packaging/updater.yaml > "$fixture/.release/updater.yaml"
+    printf '%s\n' "${FIXTURE_JOB_IMAGE-ghcr.io/acme/runner-job@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}" > "$fixture/.release/job-image.txt"
     for arch in amd64 arm64; do
-        make_archive "$dist/meltora-runner_1.2.3_linux_$arch.tar.gz" \
-            meltora-runner meltora-runner-updater packaging/install.sh \
-            packaging/systemd/meltora-runner.service packaging/systemd/meltora-runner-updater.service \
-            packaging/systemd/meltora-runner-updater.socket packaging/tmpfiles/meltora-runner-updater.conf \
-            packaging/updater.yaml packaging/update-trust.json config.example.yaml README.md
+        linux_archive "$dist/meltora-runner_1.2.3_linux_$arch.tar.gz"
         make_archive "$dist/meltora-runner_1.2.3_darwin_$arch.tar.gz" meltora-runner packaging/launchd/dev.meltora.runner.plist README.md
         make_archive "$dist/meltora-runner-update_1.2.3_linux_$arch.tar.gz" meltora-runner meltora-runner-updater
     done
@@ -56,7 +75,6 @@ build_fixture() {
         printf '%s  %s\n' "$(sha "$archive")" "$(basename "$archive")" >> "$dist/checksums.txt"
     done
     printf '%s  install.sh\n' "$(sha "$fixture/.release/install.sh")" >> "$dist/checksums.txt"
-    printf '%s\n' "${FIXTURE_JOB_IMAGE-ghcr.io/acme/runner-job@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}" > "$fixture/.release/job-image.txt"
     printf '%s  job-image.txt\n' "$(sha "$fixture/.release/job-image.txt")" >> "$dist/checksums.txt"
 }
 
@@ -96,11 +114,7 @@ cp "$WORK/checksums.txt" "$fixture/dist/checksums.txt"
 expect_fail "$fixture" "agentpack archive outside checksums" "checksums.txt does not list agentpack_1.2.3_darwin_arm64.tar.gz"
 
 build_fixture "$fixture"
-make_archive "$fixture/dist/meltora-runner_1.2.3_linux_amd64.tar.gz" \
-    meltora-runner meltora-runner-updater agentpack packaging/install.sh \
-    packaging/systemd/meltora-runner.service packaging/systemd/meltora-runner-updater.service \
-    packaging/systemd/meltora-runner-updater.socket packaging/tmpfiles/meltora-runner-updater.conf \
-    packaging/updater.yaml packaging/update-trust.json config.example.yaml README.md
+linux_archive "$fixture/dist/meltora-runner_1.2.3_linux_amd64.tar.gz" agentpack
 expect_fail "$fixture" "agentpack inside the runner install archive" "Linux archive unexpectedly contains agentpack"
 
 build_fixture "$fixture"
@@ -138,6 +152,31 @@ build_fixture "$fixture"
 printf '%s\n' 'ghcr.io/acme/runner-job@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210' > "$fixture/.release/job-image.txt"
 expect_fail "$fixture" "job image changed after checksumming" "job-image.txt checksum does not match the signed manifest input"
 
+for install_arch in amd64 arm64; do
+    install_archive="meltora-runner_1.2.3_linux_$install_arch.tar.gz"
+    build_fixture "$fixture"
+    linux_archive_without "$fixture/dist/$install_archive" packaging/job-image.txt
+    expect_fail "$fixture" "linux $install_arch archive without the job image default" \
+        "packaging/job-image.txt is missing from $install_archive"
+
+    printf '%s\n' 'ghcr.io/acme/runner-job@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210' > "$WORK/other-job-image.txt"
+    build_fixture "$fixture"
+    ARCHIVED_JOB_IMAGE="$WORK/other-job-image.txt" linux_archive "$fixture/dist/$install_archive"
+    expect_fail "$fixture" "linux $install_arch archive with a different job image default" \
+        "packaging/job-image.txt in $install_archive is not the released .release/job-image.txt"
+
+    printf '%s\n' 'ghcr.io/acme/runner-job@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' '' > "$WORK/padded-job-image.txt"
+    build_fixture "$fixture"
+    ARCHIVED_JOB_IMAGE="$WORK/padded-job-image.txt" linux_archive "$fixture/dist/$install_archive"
+    expect_fail "$fixture" "linux $install_arch archive with a padded job image default" \
+        "packaging/job-image.txt in $install_archive is not the released .release/job-image.txt"
+done
+
+build_fixture "$fixture"
+make_archive "$fixture/dist/meltora-runner_1.2.3_darwin_amd64.tar.gz" meltora-runner packaging/launchd/dev.meltora.runner.plist README.md \
+    packaging/job-image.txt
+expect_fail "$fixture" "job image default in the darwin archive" "Darwin archive unexpectedly contains packaging/job-image.txt"
+
 GORELEASER="$ROOT/.goreleaser.yml"
 grep -qx 'project_name: meltora-runner' "$GORELEASER" || fail "goreleaser project_name is not meltora-runner"
 for main in ./cmd/meltora-runner ./cmd/meltora-runner-updater; do
@@ -166,13 +205,28 @@ updater_entry=$(awk '
 [ "$updater_entry" = "$(printf '%s\n' '      - src: .release/updater.yaml' '        dst: packaging' '        strip_parent: true')" ] || \
     fail "goreleaser does not archive the rendered .release/updater.yaml as packaging/updater.yaml: $updater_entry"
 [ "$(grep -c 'src: .release/updater.yaml' "$GORELEASER")" -eq 1 ] || fail "goreleaser archives the rendered updater config more than once"
+job_image_entry=$(awk '
+    $0 == "      - src: .release/job-image.txt" { found = 1; print; next }
+    found && /^        / { print; next }
+    { found = 0 }
+' "$GORELEASER")
+[ "$job_image_entry" = "$(printf '%s\n' '      - src: .release/job-image.txt' '        dst: packaging' '        strip_parent: true')" ] || \
+    fail "goreleaser does not archive the released .release/job-image.txt as packaging/job-image.txt: $job_image_entry"
+[ "$(grep -c 'src: .release/job-image.txt' "$GORELEASER")" -eq 1 ] || fail "goreleaser archives the job image reference more than once"
+linux_archive_block=$(awk '
+    $0 == "  - id: linux" { found = 1; next }
+    found && /^  - id: / { found = 0 }
+    found { print }
+' "$GORELEASER")
+printf '%s\n' "$linux_archive_block" | grep -Fqx '      - src: .release/job-image.txt' || \
+    fail "the job image reference is not in the linux install archive"
 if grep -n 'updates\.ourplatform\.com' "$ROOT/packaging/updater.yaml.tmpl" "$GORELEASER"; then
     fail "the shipped updater config names the legacy placeholder origin"
 fi
 
 JOB_BUILD="$ROOT/packaging/job-image/build.sh"
 JOB_DOCKERFILE="$ROOT/packaging/job-image/Dockerfile"
-grep -Fq 'go build -trimpath -o "$CONTEXT/bin/meltora-runner-linux" ./cmd/meltora-runner' "$JOB_BUILD" || \
+grep -Fq "go build -trimpath -o \"\$CONTEXT/bin/meltora-runner-linux\" ./cmd/meltora-runner" "$JOB_BUILD" || \
     fail "the job image build does not compile ./cmd/meltora-runner into bin/meltora-runner-linux"
 grep -qx 'COPY --chown=root:root --chmod=0755 bin/meltora-runner-linux /usr/local/bin/our-runner' "$JOB_DOCKERFILE" || \
     fail "the job image must copy bin/meltora-runner-linux to the unchanged in-image path /usr/local/bin/our-runner"

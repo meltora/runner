@@ -2,15 +2,16 @@
 set -eu
 umask 022
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd)
 TEST_ROOT=$(mktemp -d)
 trap 'rm -rf "$TEST_ROOT"' EXIT HUP INT TERM
 
 . "$SCRIPT_DIR/install_fakes.sh"
 
 PACKAGE="$TEST_ROOT/package"
-fake_package "$PACKAGE" production true
+RELEASED_JOB_IMAGE=ghcr.io/acme/runner-job@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+fake_package "$PACKAGE" production true "$RELEASED_JOB_IMAGE"
 INSTALLER="$PACKAGE/packaging/install.sh"
 
 FAKE_BIN="$TEST_ROOT/bin"
@@ -129,9 +130,12 @@ EOF
 }
 
 run_installer() {
+    set -- --version 0.5.0 "$PAYLOAD/meltora-runner" "$PAYLOAD/meltora-runner-updater"
+    [ -z "${INSTALL_JOB_IMAGE:-}" ] || set -- --job-image "$INSTALL_JOB_IMAGE" "$@"
+    [ -z "${INSTALL_FLAGS:-}" ] || set -- "$INSTALL_FLAGS" "$@"
     PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
     DESTDIR="$TARGET" \
-    sh "$INSTALLER" ${INSTALL_FLAGS:-} --version 0.5.0 "$PAYLOAD/meltora-runner" "$PAYLOAD/meltora-runner-updater"
+    sh "$INSTALLER" "$@"
 }
 
 state_listing() {
@@ -409,7 +413,7 @@ for hook in step-4-partial step-5-partial step-8-docker-host; do
     fails_restored "$hook"
 done
 
-fails_restored step-8-docker-host ab 'chmod 0750 "$TARGET/etc/tmpfiles.d" "$TARGET/etc/systemd/system"'
+fails_restored step-8-docker-host ab "chmod 0750 \"\$TARGET/etc/tmpfiles.d\" \"\$TARGET/etc/systemd/system\""
 
 legacy_host custom-state-dir-failure
 printf '%s\n' 'control_plane_url: https://app.example.test' 'state_dir: /srv/runner-state' > "$TARGET/etc/our-runner/config.yaml"
@@ -564,6 +568,53 @@ run_installer >/dev/null 2>&1 || fail 'adoption of a pre-A/B host failed'
 [ -e "$TARGET/etc/systemd/system/.enabled/meltora-runner.service" ] || fail 'runner unit was not enabled to mirror the legacy state'
 [ ! -e "$TARGET/etc/systemd/system/.enabled/meltora-runner-updater.service" ] || fail 'updater unit was enabled although the legacy one was not'
 [ ! -e "$TARGET/var/lib/systemd/linger/meltora-runner" ] || fail 'linger was enabled although it was off'
+
+LEGACY_PLACEHOLDER='job_image: registry.example.com/our-runner/job@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+OPERATOR_JOB_IMAGE='job_image: registry.operator.test/jobs/runner@sha256:1111111111111111111111111111111111111111111111111111111111111111'
+CHOSEN_JOB_IMAGE=registry.mirror.test/team/runner-job@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+
+legacy_job_image() {
+    printf '%s\n' 'isolation: docker' "$1" 'job_cpus: 4' >> "$TARGET/etc/our-runner/config.yaml"
+}
+
+adopted_job_image_lines() {
+    grep -E '^(isolation|job_image|job_cpus):' "$TARGET/etc/meltora-runner/config.yaml"
+}
+
+legacy_host adopt-operator-job-image
+legacy_job_image "$OPERATOR_JOB_IMAGE"
+OUTPUT=$(run_installer 2>&1) || fail "adoption with an operator job_image failed: $OUTPUT"
+[ "$(adopted_job_image_lines)" = "$(printf '%s\n' 'isolation: docker' "$OPERATOR_JOB_IMAGE" 'job_cpus: 4')" ] || \
+    fail "adoption changed the operator's job_image: $(cat "$TARGET/etc/meltora-runner/config.yaml")"
+if printf '%s\n' "$OUTPUT" | grep -q 'job_image'; then
+    fail "adoption with an operator job_image reported a job_image change: $OUTPUT"
+fi
+
+legacy_host adopt-operator-job-image-flag
+legacy_job_image "$OPERATOR_JOB_IMAGE"
+OUTPUT=$(INSTALL_JOB_IMAGE="$CHOSEN_JOB_IMAGE" run_installer 2>&1) || fail "adoption with --job-image failed: $OUTPUT"
+[ "$(adopted_job_image_lines)" = "$(printf '%s\n' 'isolation: docker' "$OPERATOR_JOB_IMAGE" 'job_cpus: 4')" ] || \
+    fail "adoption with --job-image changed the operator's job_image: $(cat "$TARGET/etc/meltora-runner/config.yaml")"
+printf '%s\n' "$OUTPUT" | grep -Fq 'warning: --job-image was not applied' || fail "adoption with --job-image did not warn: $OUTPUT"
+
+legacy_host adopt-placeholder-job-image
+legacy_job_image "$LEGACY_PLACEHOLDER"
+OUTPUT=$(run_installer 2>&1) || fail "adoption with the placeholder job_image failed: $OUTPUT"
+[ "$(adopted_job_image_lines)" = "$(printf '%s\n' 'isolation: docker' "job_image: $RELEASED_JOB_IMAGE" 'job_cpus: 4')" ] || \
+    fail "adoption did not replace the placeholder job_image: $(cat "$TARGET/etc/meltora-runner/config.yaml")"
+grep -Fqx 'state_dir: /var/lib/meltora-runner/state' "$TARGET/etc/meltora-runner/config.yaml" || fail 'adoption lost the rewritten state_dir'
+grep -Fqx "$LEGACY_PLACEHOLDER" "$TARGET/etc/meltora-runner/config.yaml.pre-meltora" || fail 'the adoption backup does not hold the legacy job_image'
+[ ! -e "$TARGET/etc/meltora-runner/config.yaml.pre-install" ] || fail 'adoption left the config.yaml install backup'
+printf '%s\n' "$OUTPUT" | grep -Fq "replaced the placeholder job_image in /etc/meltora-runner/config.yaml with $RELEASED_JOB_IMAGE" || \
+    fail "adoption did not report the replaced job_image: $OUTPUT"
+
+legacy_host fail-placeholder-job-image
+legacy_job_image "$LEGACY_PLACEHOLDER"
+LEGACY=$(fake_snapshot "$TARGET")
+if FAKE_FAIL='systemctl+daemon-reload' run_installer >/dev/null 2>&1; then
+    fail 'adoption failure after the job_image replacement was ignored'
+fi
+[ "$(fake_snapshot "$TARGET")" = "$LEGACY" ] || fail 'a failed adoption did not restore the legacy config.yaml with its placeholder job_image'
 
 for point in 1-recorded 1-done 2-recorded 2-done 3-recorded 3-done 4-recorded 4-partial 4-done 5-recorded 5-partial 5-done 6-recorded 6-done 7-recorded 7-done \
     8-recorded 8-docker-host 8-done; do

@@ -108,6 +108,7 @@ jobs:
           sh packaging/tests/bootstrap_test.sh
           sh packaging/tests/systemd_test.sh
           sh packaging/tests/install_test.sh
+          sh packaging/tests/install_job_image_test.sh
           sh packaging/tests/legacy_adoption_test.sh
           sh packaging/tests/release_artifacts_fixture_test.sh
           sh packaging/tests/fresh_host_doctor_test.sh
