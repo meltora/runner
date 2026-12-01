@@ -34,6 +34,12 @@ Coordinator decisions applied: the app wizard shows the one-liner (Q1 b, app sid
 | `8de7746` | Task R follow-up: expired pending update without `target_version` is discarded at start            |
 | `f64058c` | `browser_starter_test.go` expects `/var/lib/meltora-runner/state`                                  |
 | `ef57b12` | Task R review verdict and follow-ups; `docs/TESTING.md` lists the new tests                        |
+| `9b1459a` | Doctor fails a placeholder `job_image` with the fix command                                         |
+| `c8f71a3` | Option A: release stamps `packaging/job-image.txt`, `install.sh` writes it over a placeholder only, `--job-image` |
+| `8372549` | `docs/configuration.md`, `docs/TESTING.md`, this record: the job_image decision and README block      |
+| `c67bf41` | Adoption journal written with `version=2` in one atomic step; an empty journal is removed             |
+| `fb2b078` | Fresh-host doctor creates the enrollment code exclusively; a planted link is never followed           |
+| `0e7914a` | A pending update without `target_version` is bounded by the maximum drain window                     |
 
 The bug fixes `ae69e93`, `ec66500` and `5951b3c` are below these commits and unchanged.
 
@@ -229,6 +235,14 @@ Regression guards that cannot fail against the old installer, because the old in
 `postinstall.sh` does not write `config.yaml`, so the rule does not apply to it; it was not changed, and the drop-in copies stay identical.
 
 Conflict to note: a tag-only `--job-image` is accepted with a warning as the condition requires, but `internal/config` refuses a non-digest `job_image` under Docker isolation (`job_image must be pinned by sha256 digest for docker isolation`), so such a runner does not start with `isolation: docker`. The warning says so.
+
+## Low findings fixed after the job_image work (1 December 2026)
+
+| Finding | Change | Tests (failure before the change) |
+| --- | --- | --- |
+| `install.sh` created the adoption journal empty and appended `version=2` afterwards; a kill in between left a journal the next run refused as "written by an older installer" | The journal is staged as `.new` with `version=2`, owner root, mode 0600, synced and moved into place. A journal with no `key=` line and no `committed` line is removed with a message, because no step had started (`c67bf41`) | `legacy_adoption_test.sh`: an empty journal ("was refused ... written by an older installer"), kills at `journal-staged` and `journal-created` ("reported success") |
+| `fresh-host-doctor.sh` ran `tee` and `chmod` as the runner on an existing `enrollment-code`, following a planted link before `stat` refused it | The runner removes the path, then creates the file with `sh -c "set -C; umask 077; cat > \"\$1\""`; a failed create stops before enrollment (`fb2b078`) | `fresh_host_doctor_test.sh` now runs the runner's file commands against a real directory: a pre-planted link to an existing file and to a missing file ("the link target outside state/ was written: one-time-code", "a file was created outside state/"), and a link planted right after the removal ("enrollment ran after a link ... was planted") |
+| `restorePendingUpdate` skipped `maximumUpdateDrain` for records without `target_version` | The same bound applies; the error names the file to remove (`0e7914a`) | `TestPendingUpdateWithoutTargetVersionBeyondTheMaximumDrainIsRefused` (draining and preparing) |
 
 ## README: Job image on packaged hosts
 

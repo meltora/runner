@@ -302,8 +302,14 @@ version from command to Prepare;
 `TestDuplicateUpdateCoalescesBeforeTheAutoUpdateGate`,
 `TestUpdateCommandBoundaryAndDuplicateCoalescing` and
 `TestConcurrentDuplicateUpdateIDsCoalesceRaceFree` cover duplicate coalescing;
-and `TestPendingUpdateWithoutTargetVersionIsDiscardedOnceItsDrainExpired`
-covers a pending update written by an older runner without a target version.
+and `TestPendingUpdateWithoutTargetVersionIsDiscardedOnceItsDrainExpired` and
+`TestPendingUpdateWithoutTargetVersionBeyondTheMaximumDrainIsRefused` cover a
+pending update written by an older runner without a target version.
+`packaging/tests/fresh_host_doctor_test.sh` runs the runner's enrollment-code
+commands against a real directory: a link planted before or right after the
+runner clears the path never sends the code outside the state directory.
+`legacy_adoption_test.sh` kills the adoption before and after the journal is
+moved into place and accepts an empty journal left by an interrupted run.
 `packaging/tests/postinstall_test.sh` runs the package `postinstall.sh` against
 the install fakes: it creates the state directory as `meltora-runner`, writes
 the exact `docker-host.conf` drop-in, leaves log files untouched, is idempotent,
