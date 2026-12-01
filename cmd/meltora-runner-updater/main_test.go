@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/example/app-runner/internal/updatecatalog"
 	"github.com/example/app-runner/internal/updater"
+	"github.com/example/app-runner/internal/updaterconfig"
 	"gopkg.in/yaml.v3"
 	"io"
 	"net"
@@ -18,7 +19,7 @@ import (
 
 func TestDisabledConfigIsValidAndVersionCommandSucceeds(t *testing.T) {
 	t.Parallel()
-	if err := validateConfig(fileConfig{}); err != nil {
+	if err := validateConfig(fileConfig{}, "production"); err != nil {
 		t.Fatal(err)
 	}
 	if code := run([]string{"version"}); code != 0 {
@@ -31,11 +32,11 @@ func TestLoadEnabledConfigStrictly(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "updater.yaml")
 	raw := []byte(`enabled: true
-manifest_url: https://releases.example.test/stable.json
-channel: stable
+manifest_url: https://updates.meltora.dev/updates/production/manifest.json
+channel: production
 trust_file: /etc/meltora-runner/update-trust.json
 allowed_origins:
-  - https://releases.example.test
+  - https://updates.meltora.dev
 expected_runner_user: meltora-runner
 prepare_timeout: 15m
 preflight_timeout: 30s
@@ -48,17 +49,17 @@ retain_versions: 3
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := loadConfig(path, false)
+	cfg, err := loadConfig(path, false, "production")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Enabled || cfg.Channel != "stable" {
+	if !cfg.Enabled || cfg.Channel != "production" {
 		t.Fatalf("config=%+v", cfg)
 	}
 	if err := os.WriteFile(path, append(raw, []byte("unknown_field: true\n")...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadConfig(path, false); err == nil {
+	if _, err := loadConfig(path, false, "production"); err == nil {
 		t.Fatal("unknown config field accepted")
 	}
 }
@@ -66,7 +67,7 @@ retain_versions: 3
 func TestEnabledConfigFailsClosedWithoutTrustOrOrigin(t *testing.T) {
 	t.Parallel()
 	cfg := fileConfig{Enabled: true, ManifestURL: "https://example.test/x", Channel: "stable", ExpectedRunnerUser: "meltora-runner"}
-	if err := validateConfig(cfg); err == nil {
+	if err := validateConfig(cfg, "production"); err == nil {
 		t.Fatal("incomplete enabled config accepted")
 	}
 }
@@ -77,17 +78,17 @@ func TestEnabledConfigRequiresTheMeltoraTrustFileAndRunnerUser(t *testing.T) {
 	if valid.TrustFile != "/etc/meltora-runner/update-trust.json" || valid.ExpectedRunnerUser != "meltora-runner" {
 		t.Fatalf("valid config = %+v", valid)
 	}
-	if err := validateConfig(valid); err != nil {
+	if err := validateConfig(valid, "production"); err != nil {
 		t.Fatalf("valid config refused: %v", err)
 	}
 	legacyTrust := valid
 	legacyTrust.TrustFile = "/etc/our-runner/update-trust.json"
-	if err := validateConfig(legacyTrust); err == nil {
+	if err := validateConfig(legacyTrust, "production"); err == nil {
 		t.Fatal("legacy trust_file accepted")
 	}
 	legacyUser := valid
 	legacyUser.ExpectedRunnerUser = "our-runner"
-	if err := validateConfig(legacyUser); err == nil {
+	if err := validateConfig(legacyUser, "production"); err == nil {
 		t.Fatal("legacy expected_runner_user accepted")
 	}
 }
@@ -164,7 +165,7 @@ func TestServeWiresEnabledRootConfiguration(t *testing.T) {
 		runUpdaterServer = oldRun
 	})
 	cfg := validEnabledConfig()
-	loadConfigCommand = func(string, bool) (fileConfig, error) { return cfg, nil }
+	loadConfigCommand = func(string, bool, string) (fileConfig, error) { return cfg, nil }
 	lookupUserCommand = func(string) (*user.User, error) { return &user.User{Uid: "123", Gid: "456"}, nil }
 	loadTrustCommand = func(string, bool) (updatecatalog.TrustPolicy, error) { return updatecatalog.TrustPolicy{}, nil }
 	core := &updater.Coordinator{}
@@ -201,15 +202,15 @@ func TestServeWiresEnabledRootConfiguration(t *testing.T) {
 func TestServeDependencyFailuresAndDisabled(t *testing.T) {
 	oldLoad, oldLookup, oldTrust := loadConfigCommand, lookupUserCommand, loadTrustCommand
 	t.Cleanup(func() { loadConfigCommand = oldLoad; lookupUserCommand = oldLookup; loadTrustCommand = oldTrust })
-	loadConfigCommand = func(string, bool) (fileConfig, error) { return fileConfig{}, errors.New("config") }
+	loadConfigCommand = func(string, bool, string) (fileConfig, error) { return fileConfig{}, errors.New("config") }
 	if err := serve("/x"); err == nil {
 		t.Fatal("config error ignored")
 	}
-	loadConfigCommand = func(string, bool) (fileConfig, error) { return fileConfig{}, nil }
+	loadConfigCommand = func(string, bool, string) (fileConfig, error) { return fileConfig{}, nil }
 	if err := serve("/x"); err != nil {
 		t.Fatal(err)
 	}
-	loadConfigCommand = func(string, bool) (fileConfig, error) { return validEnabledConfig(), nil }
+	loadConfigCommand = func(string, bool, string) (fileConfig, error) { return validEnabledConfig(), nil }
 	lookupUserCommand = func(string) (*user.User, error) { return nil, errors.New("lookup") }
 	if err := serve("/x"); err == nil {
 		t.Fatal("lookup error ignored")
@@ -236,7 +237,7 @@ func TestServeCoordinatorAndListenerFailures(t *testing.T) {
 		newCoordinatorCommand = oldNew
 		activationListenerCommand = oldActivation
 	})
-	loadConfigCommand = func(string, bool) (fileConfig, error) { return validEnabledConfig(), nil }
+	loadConfigCommand = func(string, bool, string) (fileConfig, error) { return validEnabledConfig(), nil }
 	loadTrustCommand = func(string, bool) (updatecatalog.TrustPolicy, error) { return updatecatalog.TrustPolicy{}, nil }
 	lookupUserCommand = func(string) (*user.User, error) { return &user.User{Uid: "1", Gid: "bad"}, nil }
 	if err := serve("/x"); err == nil {
@@ -261,7 +262,7 @@ func TestServeCoordinatorAndListenerFailures(t *testing.T) {
 }
 
 func validEnabledConfig() fileConfig {
-	return fileConfig{Enabled: true, ManifestURL: "https://release.test/manifest", Channel: "stable", TrustFile: updater.DefaultTrustFile, AllowedOrigins: []string{"https://release.test"}, ExpectedRunnerUser: "meltora-runner", PrepareTimeout: duration{time.Minute}, PreflightTimeout: duration{time.Second}, HealthTimeout: duration{time.Minute}, ServiceTimeout: duration{time.Second}, MaxArchiveBytes: 1 << 20, MaxFileBytes: 1 << 19, RetainVersions: 3}
+	return fileConfig{Enabled: true, ManifestURL: "https://updates.meltora.dev/updates/production/manifest.json", Channel: "production", TrustFile: updater.DefaultTrustFile, AllowedOrigins: []string{"https://updates.meltora.dev"}, ExpectedRunnerUser: "meltora-runner", PrepareTimeout: updaterconfig.Duration{Duration: time.Minute}, PreflightTimeout: updaterconfig.Duration{Duration: time.Second}, HealthTimeout: updaterconfig.Duration{Duration: time.Minute}, ServiceTimeout: updaterconfig.Duration{Duration: time.Second}, MaxArchiveBytes: 1 << 20, MaxFileBytes: 1 << 19, RetainVersions: 3}
 }
 
 type cliCatalog struct{}
@@ -288,7 +289,7 @@ func (cliPreflight) Check(context.Context, string) error { return nil }
 
 func TestProductionRunServerAndClock(t *testing.T) {
 	dir := t.TempDir()
-	core, err := updater.New(updater.Config{Channel: "stable", VersionsDir: filepath.Join(dir, "versions"), StateDir: filepath.Join(dir, "state"), CurrentLink: filepath.Join(dir, "current"), PreviousLink: filepath.Join(dir, "previous"), UpdaterCurrentLink: filepath.Join(dir, "updater"), RunnerService: updater.DefaultRunnerService}, updater.Dependencies{Catalog: cliCatalog{}, Artifacts: cliArtifact{}, Service: cliService{}, Preflight: cliPreflight{}})
+	core, err := updater.New(updater.Config{Channel: "production", VersionsDir: filepath.Join(dir, "versions"), StateDir: filepath.Join(dir, "state"), CurrentLink: filepath.Join(dir, "current"), PreviousLink: filepath.Join(dir, "previous"), UpdaterCurrentLink: filepath.Join(dir, "updater"), RunnerService: updater.DefaultRunnerService}, updater.Dependencies{Catalog: cliCatalog{}, Artifacts: cliArtifact{}, Service: cliService{}, Preflight: cliPreflight{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +304,7 @@ func TestProductionRunServerAndClock(t *testing.T) {
 
 func TestConfigBoundaryFailures(t *testing.T) {
 	t.Parallel()
-	if _, err := loadConfig("relative", false); err == nil {
+	if _, err := loadConfig("relative", false, "production"); err == nil {
 		t.Fatal("relative config accepted")
 	}
 	dir := t.TempDir()
@@ -311,26 +312,26 @@ func TestConfigBoundaryFailures(t *testing.T) {
 	if err := os.WriteFile(path, []byte("enabled: false\n---\nenabled: false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadConfig(path, false); err == nil {
+	if _, err := loadConfig(path, false, "production"); err == nil {
 		t.Fatal("multiple documents accepted")
 	}
 	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadConfig(path, false); err == nil {
+	if _, err := loadConfig(path, false, "production"); err == nil {
 		t.Fatal("public config accepted")
 	}
 	invalid := validEnabledConfig()
 	invalid.AllowedOrigins = []string{"http://example.test"}
-	if err := validateConfig(invalid); err == nil {
+	if err := validateConfig(invalid, "production"); err == nil {
 		t.Fatal("HTTP origin accepted")
 	}
 	invalid = validEnabledConfig()
 	invalid.MaxArchiveBytes = 0
-	if err := validateConfig(invalid); err == nil {
+	if err := validateConfig(invalid, "production"); err == nil {
 		t.Fatal("invalid sizes accepted")
 	}
-	var d duration
+	var d updaterconfig.Duration
 	if err := d.UnmarshalYAML(&yaml.Node{Kind: yaml.MappingNode}); err == nil {
 		t.Fatal("mapping duration accepted")
 	}
@@ -341,5 +342,32 @@ func TestConfigBoundaryFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = rootOwned(info)
+	_ = updaterconfig.RootOwned(info)
+}
+
+func TestServeRefusesAnEnabledConfigForAnotherBuildChannel(t *testing.T) {
+	oldLoad, oldChannel := loadConfigCommand, channel
+	t.Cleanup(func() { loadConfigCommand = oldLoad; channel = oldChannel })
+	var seen []string
+	loadConfigCommand = func(_ string, _ bool, buildChannel string) (fileConfig, error) {
+		seen = append(seen, buildChannel)
+		return fileConfig{}, validateConfig(validEnabledConfig(), buildChannel)
+	}
+	for _, build := range []string{"", "staging"} {
+		channel = build
+		if err := serve("/x"); err == nil {
+			t.Fatalf("build channel %q accepted a production config", build)
+		}
+	}
+	if len(seen) != 2 || seen[0] != "" || seen[1] != "staging" {
+		t.Fatalf("build channels passed = %v", seen)
+	}
+}
+
+func TestEnabledConfigOnASourceBuildIsRefused(t *testing.T) {
+	t.Parallel()
+	err := validateConfig(validEnabledConfig(), "")
+	if err == nil || err.Error() != "this source build cannot install signed updates; set enabled: false" {
+		t.Fatalf("err=%v", err)
+	}
 }

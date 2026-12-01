@@ -2,14 +2,12 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
-	"net/url"
 	"os"
 	"os/signal"
 	"os/user"
@@ -19,10 +17,11 @@ import (
 	"time"
 
 	"github.com/example/app-runner/internal/updater"
-	"gopkg.in/yaml.v3"
+	"github.com/example/app-runner/internal/updaterconfig"
 )
 
 var version = "0.1.0"
+var channel = ""
 var getEUID = os.Geteuid
 var serveCommand = serve
 var loadConfigCommand = loadConfig
@@ -32,35 +31,7 @@ var newCoordinatorCommand = updater.New
 var activationListenerCommand = activationListener
 var runUpdaterServer = productionRunServer
 
-type duration struct{ time.Duration }
-
-func (d *duration) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind != yaml.ScalarNode {
-		return fmt.Errorf("duration must be a string")
-	}
-	parsed, err := time.ParseDuration(n.Value)
-	if err != nil || parsed <= 0 {
-		return fmt.Errorf("invalid duration %q", n.Value)
-	}
-	d.Duration = parsed
-	return nil
-}
-
-type fileConfig struct {
-	Enabled            bool     `yaml:"enabled"`
-	ManifestURL        string   `yaml:"manifest_url"`
-	Channel            string   `yaml:"channel"`
-	TrustFile          string   `yaml:"trust_file"`
-	AllowedOrigins     []string `yaml:"allowed_origins"`
-	ExpectedRunnerUser string   `yaml:"expected_runner_user"`
-	PrepareTimeout     duration `yaml:"prepare_timeout"`
-	PreflightTimeout   duration `yaml:"preflight_timeout"`
-	HealthTimeout      duration `yaml:"health_timeout"`
-	ServiceTimeout     duration `yaml:"service_timeout"`
-	MaxArchiveBytes    int64    `yaml:"max_archive_bytes"`
-	MaxFileBytes       int64    `yaml:"max_file_bytes"`
-	RetainVersions     int      `yaml:"retain_versions"`
-}
+type fileConfig = updaterconfig.Config
 
 const legacyUpdaterName = "our-runner-updater"
 
@@ -97,7 +68,7 @@ func run(args []string) int {
 }
 
 func serve(configPath string) error {
-	cfg, err := loadConfigCommand(configPath, true)
+	cfg, err := loadConfigCommand(configPath, true, channel)
 	if err != nil {
 		return err
 	}
@@ -161,71 +132,12 @@ type structClock struct{}
 
 func (structClock) Now() time.Time { return time.Now() }
 
-func loadConfig(path string, requireRoot bool) (fileConfig, error) {
-	var cfg fileConfig
-	if !filepath.IsAbs(path) {
-		return cfg, fmt.Errorf("config path must be absolute")
-	}
-	// #nosec G703 -- this privileged CLI intentionally accepts an absolute
-	// operator-selected config path, then validates type, mode, size, and root
-	// ownership before reading it.
-	info, err := os.Lstat(path)
-	if err != nil {
-		return cfg, err
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o137 != 0 || info.Size() <= 0 || info.Size() > 256<<10 {
-		return cfg, fmt.Errorf("config must be a private bounded regular file")
-	}
-	if requireRoot && !rootOwned(info) {
-		return cfg, fmt.Errorf("config must be owned by root")
-	}
-	// #nosec G304,G703 -- the absolute path was lstat-checked as a private,
-	// root-owned, bounded regular file immediately above.
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return cfg, err
-	}
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	dec.KnownFields(true)
-	if err := dec.Decode(&cfg); err != nil {
-		return cfg, err
-	}
-	var extra any
-	if dec.Decode(&extra) != io.EOF {
-		return cfg, fmt.Errorf("config has trailing YAML documents")
-	}
-	if err := validateConfig(cfg); err != nil {
-		return cfg, err
-	}
-	return cfg, nil
+func loadConfig(path string, requireRoot bool, buildChannel string) (fileConfig, error) {
+	return updaterconfig.Load(path, updaterconfig.LoadOptions{RequireRoot: requireRoot, BuildChannel: buildChannel})
 }
-func validateConfig(c fileConfig) error {
-	if !c.Enabled {
-		return nil
-	}
-	if c.ManifestURL == "" || c.Channel == "" || c.TrustFile != updater.DefaultTrustFile || c.ExpectedRunnerUser != updater.DefaultRunnerUser || len(c.AllowedOrigins) == 0 {
-		return fmt.Errorf("enabled updater requires manifest_url, channel, fixed trust_file, allowed_origins, and expected_runner_user")
-	}
-	if u, err := url.Parse(c.ManifestURL); err != nil || u.Scheme != "https" || u.Host == "" {
-		return fmt.Errorf("manifest_url must use HTTPS")
-	}
-	for _, origin := range c.AllowedOrigins {
-		u, err := url.Parse(origin)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-			return fmt.Errorf("allowed_origins must contain HTTPS origins")
-		}
-	}
-	if c.PrepareTimeout.Duration <= 0 || c.PreflightTimeout.Duration <= 0 || c.HealthTimeout.Duration <= 0 || c.ServiceTimeout.Duration <= 0 {
-		return fmt.Errorf("all updater timeouts are required")
-	}
-	if c.MaxArchiveBytes <= 0 || c.MaxArchiveBytes > 1<<30 || c.MaxFileBytes <= 0 || c.MaxFileBytes > c.MaxArchiveBytes || c.RetainVersions < 2 || c.RetainVersions > 20 {
-		return fmt.Errorf("invalid updater size or retention policy")
-	}
-	return nil
-}
-func rootOwned(info os.FileInfo) bool {
-	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && st.Uid == 0
+
+func validateConfig(c fileConfig, buildChannel string) error {
+	return updaterconfig.Validate(c, buildChannel)
 }
 
 func activationListener(getenv func(string) string, pid int, fileAt func(uintptr, string) *os.File) (net.Listener, bool, error) {
