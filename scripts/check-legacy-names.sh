@@ -17,6 +17,7 @@ compat-state legacy state directory fallback until 0.6.0 (REQ-06)
 compat-unit systemd alias that keeps our-runner.service working until 0.6.0 (REQ-05)
 compat-install installer code that detects, adopts or rolls back a legacy our-runner host (REQ-12 to REQ-17)
 compat-test test that builds a legacy fixture or asserts that the legacy name is handled or absent
+compat-docs operator upgrade path from a legacy our-runner host, which the installer error messages point to (REQ-19)
 fixture test fixture value (an operator-chosen image, network or path, or rejected input), not a runner name an operator sees
 EOF
 }
@@ -90,6 +91,11 @@ compat-test internal/doctor/state_dir_check_test.go:"our-runner"
 compat-test internal/updater/coordinator_test.go:our-runner
 compat-test internal/updater/refusal_regression_test.go:our-runner
 compat-test internal/remoteconfig/command_hints_test.go:our-runner
+compat-docs README.md:Upgrade from our-runner
+compat-docs README.md:#upgrade-from-our-runner
+compat-docs README.md:called `our-runner`
+compat-docs README.md:sudo systemctl stop our-runner our-runner-updater our-runner-updater.socket
+compat-docs README.md:`our-runner.service is active`
 fixture internal/doctor/doctor_test.go:our-runner-jobs-dev
 fixture internal/isolation/isolation_test.go:our-runner-jobs-dev
 fixture internal/isolation/isolation_test.go:/var/lib/our-runner
