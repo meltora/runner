@@ -20,7 +20,7 @@ if [ "$#" -eq 2 ]; then
 fi
 [ "$(printf '%s' "$IMAGE" | wc -l | tr -d '[:space:]')" -eq 0 ] || fail "IMAGE_TAG must be a single line"
 printf '%s\n' "$IMAGE" | grep -Eqx '[a-z0-9]([a-z0-9._/-]*[a-z0-9])?(:[0-9]+)?(/[a-z0-9]([a-z0-9._/-]*[a-z0-9])?)*:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}' || \
-    fail "IMAGE_TAG must be a lowercase repository with an explicit tag, for example our-runner-check-go:v1"
+    fail "IMAGE_TAG must be a lowercase repository with an explicit tag, for example meltora-runner-check-go:v1"
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
@@ -31,7 +31,7 @@ case "$ARCH" in
     *) fail "unsupported Docker server architecture: $ARCH" ;;
 esac
 
-CONTEXT=$(mktemp -d "${TMPDIR:-/tmp}/our-runner-check-image-go.XXXXXX")
+CONTEXT=$(mktemp -d "${TMPDIR:-/tmp}/meltora-runner-check-image-go.XXXXXX")
 trap 'rm -rf "$CONTEXT"' EXIT HUP INT TERM
 
 docker build --file "$SCRIPT_DIR/Dockerfile" --iidfile "$CONTEXT/image-id" --tag "$IMAGE" "$CONTEXT"

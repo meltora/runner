@@ -93,7 +93,7 @@ REPO_DIGEST=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 OTHER_DIGEST=sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 NL='
 '
-CLASSIC_MESSAGE="Go check image build failed: this Docker host's image store does not resolve a locally built image by digest (classic image store); rerun with --push to push our-runner-check-go:v1 to its registry and print a repository digest, or use a Docker host with the containerd image store"
+CLASSIC_MESSAGE="Go check image build failed: this Docker host's image store does not resolve a locally built image by digest (classic image store); rerun with --push to push meltora-runner-check-go:v1 to its registry and print a repository digest, or use a Docker host with the containerd image store"
 
 run_build() {
     want=$1
@@ -101,7 +101,7 @@ run_build() {
     : > "$LOG"
     set +e
     env -i PATH="$FAKE_BIN:$SYS_BIN" TMPDIR="$TMP_DIR" FAKE_LOG="$LOG" FAKE_STORE="$STORE" \
-        FAKE_IMAGE="${IMAGE:-our-runner-check-go:v1}" FAKE_IMAGE_ID="$ID" FAKE_REPO_DIGESTS="${DIGESTS:-}" \
+        FAKE_IMAGE="${IMAGE:-meltora-runner-check-go:v1}" FAKE_IMAGE_ID="$ID" FAKE_REPO_DIGESTS="${DIGESTS:-}" \
         FAKE_DIGEST_ID="${DIGEST_ID:-}" FAKE_PUSH_STATUS="${PUSH_STATUS:-0}" \
         sh "$BUILD" "$@" > "$OUT" 2>&1
     status=$?
@@ -145,33 +145,33 @@ expect_usage() {
 }
 
 STORE=containerd
-run_build 0 our-runner-check-go:v1
+run_build 0 meltora-runner-check-go:v1
 expect_output "local image ID: $ID"
-expect_last_line "pinned reference: our-runner-check-go:v1@$ID"
+expect_last_line "pinned reference: meltora-runner-check-go:v1@$ID"
 expect_no_push
-grep -Fqx -- "image inspect --format {{.Id}} -- our-runner-check-go:v1@$ID" "$LOG" || fail 'the containerd reference was not proven'
+grep -Fqx -- "image inspect --format {{.Id}} -- meltora-runner-check-go:v1@$ID" "$LOG" || fail 'the containerd reference was not proven'
 
 STORE=classic
-run_build 1 our-runner-check-go:v1
+run_build 1 meltora-runner-check-go:v1
 expect_output "local image ID: $ID"
 expect_output "$CLASSIC_MESSAGE"
 expect_no_pinned_reference
 expect_no_push
 
-STORE=classic DIGESTS="our-runner-check-go@$REPO_DIGEST"
-run_build 0 our-runner-check-go:v1 --push
-grep -Fqx 'push our-runner-check-go:v1' "$LOG" || fail '--push did not push the tag'
-expect_last_line "pinned reference: our-runner-check-go@$REPO_DIGEST"
-grep -Fqx -- "image inspect --format {{.Id}} -- our-runner-check-go@$REPO_DIGEST" "$LOG" || fail 'the repository digest was not proven'
+STORE=classic DIGESTS="meltora-runner-check-go@$REPO_DIGEST"
+run_build 0 meltora-runner-check-go:v1 --push
+grep -Fqx 'push meltora-runner-check-go:v1' "$LOG" || fail '--push did not push the tag'
+expect_last_line "pinned reference: meltora-runner-check-go@$REPO_DIGEST"
+grep -Fqx -- "image inspect --format {{.Id}} -- meltora-runner-check-go@$REPO_DIGEST" "$LOG" || fail 'the repository digest was not proven'
 
-STORE=containerd DIGESTS="our-runner-check-go@$REPO_DIGEST"
-run_build 0 our-runner-check-go:v1 --push
-grep -Fqx 'push our-runner-check-go:v1' "$LOG" || fail '--push did not push on the containerd store'
-expect_last_line "pinned reference: our-runner-check-go@$REPO_DIGEST"
+STORE=containerd DIGESTS="meltora-runner-check-go@$REPO_DIGEST"
+run_build 0 meltora-runner-check-go:v1 --push
+grep -Fqx 'push meltora-runner-check-go:v1' "$LOG" || fail '--push did not push on the containerd store'
+expect_last_line "pinned reference: meltora-runner-check-go@$REPO_DIGEST"
 
-STORE=classic DIGESTS="mirror.example/our-runner-check-go@$OTHER_DIGEST${NL}other/repo@$OTHER_DIGEST${NL}our-runner-check-go@$REPO_DIGEST${NL}our-runner-check-go@$OTHER_DIGEST"
-run_build 0 our-runner-check-go:v1 --push
-expect_last_line "pinned reference: our-runner-check-go@$REPO_DIGEST"
+STORE=classic DIGESTS="mirror.example/meltora-runner-check-go@$OTHER_DIGEST${NL}other/repo@$OTHER_DIGEST${NL}meltora-runner-check-go@$REPO_DIGEST${NL}meltora-runner-check-go@$OTHER_DIGEST"
+run_build 0 meltora-runner-check-go:v1 --push
+expect_last_line "pinned reference: meltora-runner-check-go@$REPO_DIGEST"
 
 STORE=classic IMAGE=localhost:5000/tools/check-go:v1
 DIGESTS="localhost:5000/other@$OTHER_DIGEST${NL}localhost:5000/tools/check-go@$REPO_DIGEST"
@@ -180,39 +180,39 @@ grep -Fqx 'push localhost:5000/tools/check-go:v1' "$LOG" || fail '--push did not
 expect_last_line "pinned reference: localhost:5000/tools/check-go@$REPO_DIGEST"
 IMAGE=
 
-STORE=classic DIGESTS="our-runner-check-go@$REPO_DIGEST" PUSH_STATUS=1
-run_build 1 our-runner-check-go:v1 --push
+STORE=classic DIGESTS="meltora-runner-check-go@$REPO_DIGEST" PUSH_STATUS=1
+run_build 1 meltora-runner-check-go:v1 --push
 expect_no_pinned_reference
 PUSH_STATUS=0
 
-STORE=classic DIGESTS="other/repo@$REPO_DIGEST${NL}mirror.example/our-runner-check-go@$REPO_DIGEST"
-run_build 1 our-runner-check-go:v1 --push
-expect_output 'Go check image build failed: the pushed image has no repository digest for our-runner-check-go'
+STORE=classic DIGESTS="other/repo@$REPO_DIGEST${NL}mirror.example/meltora-runner-check-go@$REPO_DIGEST"
+run_build 1 meltora-runner-check-go:v1 --push
+expect_output 'Go check image build failed: the pushed image has no repository digest for meltora-runner-check-go'
 expect_no_pinned_reference
 
 STORE=classic DIGESTS=
-run_build 1 our-runner-check-go:v1 --push
-expect_output 'Go check image build failed: the pushed image has no repository digest for our-runner-check-go'
+run_build 1 meltora-runner-check-go:v1 --push
+expect_output 'Go check image build failed: the pushed image has no repository digest for meltora-runner-check-go'
 expect_no_pinned_reference
 
-STORE=classic DIGESTS="our-runner-check-go@$REPO_DIGEST" DIGEST_ID="$OTHER_DIGEST"
-run_build 1 our-runner-check-go:v1 --push
-expect_output "Go check image build failed: the repository digest our-runner-check-go@$REPO_DIGEST resolves to $OTHER_DIGEST, not the built image $ID"
+STORE=classic DIGESTS="meltora-runner-check-go@$REPO_DIGEST" DIGEST_ID="$OTHER_DIGEST"
+run_build 1 meltora-runner-check-go:v1 --push
+expect_output "Go check image build failed: the repository digest meltora-runner-check-go@$REPO_DIGEST resolves to $OTHER_DIGEST, not the built image $ID"
 expect_no_pinned_reference
 DIGEST_ID=
 
 UPPER=sha256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
-STORE=classic DIGESTS="our-runner-check-go@$UPPER"
-run_build 1 our-runner-check-go:v1 --push
-expect_output "Go check image build failed: the repository digest our-runner-check-go@$UPPER is not name@sha256:<64 lowercase hex>"
+STORE=classic DIGESTS="meltora-runner-check-go@$UPPER"
+run_build 1 meltora-runner-check-go:v1 --push
+expect_output "Go check image build failed: the repository digest meltora-runner-check-go@$UPPER is not name@sha256:<64 lowercase hex>"
 expect_no_pinned_reference
 
 STORE=containerd DIGESTS=
-run_build 2 our-runner-check-go:v1 --pull
+run_build 2 meltora-runner-check-go:v1 --pull
 expect_usage
-run_build 2 our-runner-check-go:v1 --push extra
+run_build 2 meltora-runner-check-go:v1 --push extra
 expect_usage
-run_build 2 --push our-runner-check-go:v1
+run_build 2 --push meltora-runner-check-go:v1
 expect_usage
 run_build 2
 expect_usage

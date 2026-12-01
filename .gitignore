@@ -1,7 +1,8 @@
 bin/
 dist/
 .release/
-/our-runner
+/meltora-runner
+/meltora-runner-updater
 /mock-cp
 *.db
 *.db-wal

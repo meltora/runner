@@ -27,18 +27,18 @@ stub() {
     chmod 0755 "$FAKE_BIN/$1"
 }
 
-stub id 'case "$*" in "-u") printf "%s\n" "${FRESH_TEST_EUID:-0}" ;; "-u our-runner") printf "%s\n" 991 ;; *) exit 1 ;; esac'
+stub id 'case "$*" in "-u") printf "%s\n" "${FRESH_TEST_EUID:-0}" ;; "-u meltora-runner") printf "%s\n" 991 ;; *) exit 1 ;; esac'
 stub install 'printf "install %s\n" "$*" >> "$FRESH_TEST_LOG"'
-stub systemctl 'case "$*" in "is-enabled our-runner.service") printf "%s\n" "${FRESH_TEST_SERVICE_STATE:-enabled}" ;; "is-active our-runner-updater.socket") printf "%s\n" "${FRESH_TEST_SOCKET_STATE:-active}" ;; *) exit 1 ;; esac'
+stub systemctl 'case "$*" in "is-enabled meltora-runner.service") printf "%s\n" "${FRESH_TEST_SERVICE_STATE:-enabled}" ;; "is-active meltora-runner-updater.socket") printf "%s\n" "${FRESH_TEST_SOCKET_STATE:-active}" ;; *) exit 1 ;; esac'
 for tool in curl tar machinectl loginctl dockerd-rootless-setuptool.sh newuidmap newgidmap docker; do
     stub "$tool" 'exit 0'
 done
 cat > "$FAKE_BIN/runuser" <<'EOF'
 #!/bin/sh
 printf 'runuser %s\n' "$*" >> "$FRESH_TEST_LOG"
-[ "$1" = -u ] && [ "$2" = our-runner ] && [ "$3" = -- ] || exit 97
+[ "$1" = -u ] && [ "$2" = meltora-runner ] && [ "$3" = -- ] || exit 97
 case "$*" in
-    *" version") printf 'our-runner %s\nchannel: %s\n' "${FRESH_TEST_INSTALLED_VERSION:-1.2.3}" "${FRESH_TEST_CHANNEL:-production}" ;;
+    *" version") printf 'meltora-runner %s\nchannel: %s\n' "${FRESH_TEST_INSTALLED_VERSION:-1.2.3}" "${FRESH_TEST_CHANNEL:-production}" ;;
     *" enroll "*) if [ "${FRESH_TEST_INTERRUPT_ENROLL:-0}" = 1 ]; then kill -TERM "$PPID"; fi; exit 0 ;;
     *" doctor "*) cat "$FRESH_TEST_DOCTOR_OUTPUT"; exit "${FRESH_TEST_DOCTOR_STATUS:-0}" ;;
     *) exit 0 ;;
@@ -49,7 +49,7 @@ chmod 0755 "$FAKE_BIN/runuser"
 INSTALLER="$TEST_ROOT/install.sh"
 cat > "$INSTALLER" <<'EOF'
 #!/bin/sh
-printf 'installer version=%s rootless=%s\n' "$OUR_RUNNER_VERSION" "$OUR_RUNNER_SETUP_ROOTLESS_DOCKER" >> "$FRESH_TEST_LOG"
+printf 'installer version=%s rootless=%s\n' "$MELTORA_RUNNER_VERSION" "$MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER" >> "$FRESH_TEST_LOG"
 printf 'installer path=%s\n' "$0" >> "$FRESH_TEST_LOG"
 EOF
 INSTALLER_SHA=$(sha256sum "$INSTALLER" | awk '{print $1}')
@@ -67,7 +67,7 @@ green_doctor() {
 [OK  ] docker: /usr/bin/docker
 [OK  ] docker-mode: rootless docker 28.0.1
 [WARN] restricted-egress: labels are not proof that egress is enforced on this host
-[OK  ] disk: /var/lib/our-runner writable
+[OK  ] disk: /var/lib/meltora-runner writable
 EOF
 }
 
@@ -104,14 +104,14 @@ reset() {
 
 reset
 run_check || fail "green host refused: $(cat "$TEST_ROOT/out")"
-grep -Fq 'fresh-host doctor: green for our-runner 1.2.3' "$TEST_ROOT/out" || fail "green verdict missing: $(cat "$TEST_ROOT/out")"
+grep -Fq 'fresh-host doctor: green for meltora-runner 1.2.3' "$TEST_ROOT/out" || fail "green verdict missing: $(cat "$TEST_ROOT/out")"
 grep -Fq 'restricted-egress' "$TEST_ROOT/out" || fail "warnings are not reported"
 grep -Fqx 'installer version=v1.2.3 rootless=1' "$LOG" || fail "installer did not run pinned with rootless Docker setup: $(cat "$LOG")"
-grep -Fq 'enroll --state-dir /var/lib/our-runner --code-file /var/lib/our-runner/enrollment-code --url https://control.example.test' "$LOG" || \
-    fail "enrollment did not run as our-runner with the code file: $(cat "$LOG")"
-grep -Fq 'XDG_RUNTIME_DIR=/run/user/991 DOCKER_HOST=unix:///run/user/991/docker.sock /opt/our-runner/current/our-runner doctor --state-dir /var/lib/our-runner' "$LOG" || \
+grep -Fq 'enroll --state-dir /var/lib/meltora-runner --code-file /var/lib/meltora-runner/enrollment-code --url https://control.example.test' "$LOG" || \
+    fail "enrollment did not run as meltora-runner with the code file: $(cat "$LOG")"
+grep -Fq 'XDG_RUNTIME_DIR=/run/user/991 DOCKER_HOST=unix:///run/user/991/docker.sock /opt/meltora-runner/current/meltora-runner doctor --state-dir /var/lib/meltora-runner' "$LOG" || \
     fail "doctor did not use the runner user's rootless Docker socket: $(cat "$LOG")"
-grep -Fq 'rm -f /var/lib/our-runner/enrollment-code' "$LOG" || fail "the enrollment code was not removed"
+grep -Fq 'rm -f /var/lib/meltora-runner/enrollment-code' "$LOG" || fail "the enrollment code was not removed"
 installer_line=$(grep -n '^installer version=' "$LOG" | cut -d: -f1)
 doctor_line=$(grep -n ' doctor ' "$LOG" | cut -d: -f1)
 [ "$installer_line" -lt "$doctor_line" ] || fail "doctor ran before the installer"
@@ -120,25 +120,25 @@ executed=$(sed -n 's/^installer path=//p' "$LOG")
 [ ! -e "$executed" ] || fail "the private installer copy was left behind: $executed"
 
 reset
-SERVICE_STATE=disabled expect_refused "a service that the installer did not enable" "our-runner.service is not enabled"
+SERVICE_STATE=disabled expect_refused "a service that the installer did not enable" "meltora-runner.service is not enabled"
 grep -q ' enroll ' "$LOG" && fail "enrollment ran although the service is not enabled"
 
 reset
-SOCKET_STATE=inactive expect_refused "an updater socket that is not active" "our-runner-updater.socket is not active"
+SOCKET_STATE=inactive expect_refused "an updater socket that is not active" "meltora-runner-updater.socket is not active"
 grep -q ' enroll ' "$LOG" && fail "enrollment ran although the updater socket is not active"
 
 reset
 if INTERRUPT_ENROLL=1 run_check; then
     fail "an interrupted enrollment was reported green"
 fi
-grep -Fq 'rm -f /var/lib/our-runner/enrollment-code' "$LOG" || fail "an interrupted run left the enrollment code copy: $(cat "$LOG")"
+grep -Fq 'rm -f /var/lib/meltora-runner/enrollment-code' "$LOG" || fail "an interrupted run left the enrollment code copy: $(cat "$LOG")"
 grep -q ' doctor ' "$LOG" && fail "doctor ran after an interrupted enrollment"
 interrupted=$(sed -n 's/^installer path=//p' "$LOG")
 [ ! -e "$interrupted" ] || fail "an interrupted run left the private installer copy: $interrupted"
 
 reset
-run_check --config /etc/our-runner/config.yaml || fail "--config run refused: $(cat "$TEST_ROOT/out")"
-grep -Fq 'our-runner doctor --config /etc/our-runner/config.yaml' "$LOG" || fail "--config was not passed to doctor"
+run_check --config /etc/meltora-runner/config.yaml || fail "--config run refused: $(cat "$TEST_ROOT/out")"
+grep -Fq 'meltora-runner doctor --config /etc/meltora-runner/config.yaml' "$LOG" || fail "--config was not passed to doctor"
 
 reset
 cat >> "$DOCTOR_OUTPUT" <<'EOF'
@@ -171,10 +171,10 @@ expect_refused "a host without rootless prerequisites" "missing commands: machin
 grep -q '^installer ' "$LOG" && fail "the installer ran without rootless prerequisites"
 
 reset
-INSTALLED_VERSION=1.2.2 expect_refused "an installed version that differs" "installed our-runner reports 1.2.2, expected 1.2.3"
+INSTALLED_VERSION=1.2.2 expect_refused "an installed version that differs" "installed meltora-runner reports 1.2.2, expected 1.2.3"
 
 reset
-INSTALLED_CHANNEL=source expect_refused "a source build" "installed our-runner is not a release build"
+INSTALLED_CHANNEL=source expect_refused "a source build" "installed meltora-runner is not a release build"
 
 reset
 EUID_OVERRIDE=1000 expect_refused "a non-root run" "run as root"

@@ -146,4 +146,11 @@ while IFS= read -r listed; do
 done < "$WORK/goreleaser-files"
 grep -qx 'packaging/launchd/dev.meltora.runner.plist' "$WORK/goreleaser-files" || fail "goreleaser does not ship the launchd plist"
 
+JOB_BUILD="$ROOT/packaging/job-image/build.sh"
+JOB_DOCKERFILE="$ROOT/packaging/job-image/Dockerfile"
+grep -Fq 'go build -trimpath -o "$CONTEXT/bin/meltora-runner-linux" ./cmd/meltora-runner' "$JOB_BUILD" || \
+    fail "the job image build does not compile ./cmd/meltora-runner into bin/meltora-runner-linux"
+grep -qx 'COPY --chown=root:root --chmod=0755 bin/meltora-runner-linux /usr/local/bin/our-runner' "$JOB_DOCKERFILE" || \
+    fail "the job image must copy bin/meltora-runner-linux to the unchanged in-image path /usr/local/bin/our-runner"
+
 printf 'release artifact fixture tests passed\n'

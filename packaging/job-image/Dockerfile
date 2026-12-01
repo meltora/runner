@@ -52,7 +52,7 @@ RUN npm ci --omit=dev --prefix /opt/agent-tools \
     && rm -f /opt/agent-tools/package-lock.json
 
 RUN useradd --create-home --uid 10001 runner
-COPY --chown=root:root --chmod=0755 bin/our-runner-linux /usr/local/bin/our-runner
+COPY --chown=root:root --chmod=0755 bin/meltora-runner-linux /usr/local/bin/our-runner
 
 # The runner bind-mounts a private, per-job Codex requirements file over this
 # root-owned placeholder. Creating the exact target at image build time avoids

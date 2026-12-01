@@ -33,13 +33,13 @@ case "$ARCH" in
     *) fail "unsupported Docker server architecture: $ARCH" ;;
 esac
 
-CONTEXT=$(mktemp -d "${TMPDIR:-/tmp}/our-runner-job-image.XXXXXX")
+CONTEXT=$(mktemp -d "${TMPDIR:-/tmp}/meltora-runner-job-image.XXXXXX")
 trap 'rm -rf "$CONTEXT"' EXIT HUP INT TERM
 mkdir -p "$CONTEXT/bin" "$CONTEXT/packaging/job-image"
 cp "$SCRIPT_DIR/package.json" "$SCRIPT_DIR/package-lock.json" "$CONTEXT/packaging/job-image/"
 (
     cd "$REPO_ROOT"
-    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -o "$CONTEXT/bin/our-runner-linux" ./cmd/our-runner
+    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -o "$CONTEXT/bin/meltora-runner-linux" ./cmd/meltora-runner
 )
 
 docker build --file "$SCRIPT_DIR/Dockerfile" --iidfile "$CONTEXT/image-id" --tag "$IMAGE" "$CONTEXT"
