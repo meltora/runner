@@ -42,7 +42,7 @@ expected_dropin() {
         'Environment=XDG_RUNTIME_DIR=/run/user/991' \
         'Environment=DOCKER_HOST=unix:///run/user/991/docker.sock' \
         'BindPaths=-/run/user/991' 'TimeoutStartSec=120' \
-        "ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until test -S /run/user/991/docker.sock; do sleep 1; done'"
+        "ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until /usr/bin/timeout 10 docker --host unix:///run/user/991/docker.sock version >/dev/null 2>&1; do sleep 2; done'"
 }
 
 new_host fresh

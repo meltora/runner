@@ -140,7 +140,12 @@ func installMappingDocker(t *testing.T, mapOutput string) string {
 set -eu
 echo "$1" >> '` + logPath + `'
 case "$1" in
-  info) echo '{"ServerVersion":"test","Driver":"overlay2","SecurityOptions":["name=rootless"]}' ;;
+  info)
+    if [ "$(grep -cx info '` + logPath + `')" -le "${FAKE_DOCKER_INFO_FAILURES:-0}" ]; then
+      echo 'Cannot connect to the Docker daemon' >&2
+      exit 1
+    fi
+    echo '{"ServerVersion":"test","Driver":"overlay2","SecurityOptions":["name=rootless"]}' ;;
   network) echo '` + restrictedNetworkJSON("bridge", "local", "true", "local-dev-egress-not-enforced") + `' ;;
   ps) exit 0 ;;
   rm) exit 0 ;;
@@ -183,6 +188,23 @@ func TestNewResolvesTheRootlessJobUserAfterContainerCleanupAndReclaimsLeftovers(
 	}
 	if _, err := os.Stat(leftover); !os.IsNotExist(err) {
 		t.Fatalf("leftover check home survived start: %v", err)
+	}
+}
+
+func TestNewWaitsForARootlessDockerDaemonThatIsStillStarting(t *testing.T) {
+	logPath := installMappingDocker(t, rootlessMapOutput())
+	t.Setenv("FAKE_DOCKER_INFO_FAILURES", "2")
+	d, err := New(enrolledRestrictedDockerConfig(t), nil)
+	if err != nil {
+		t.Fatalf("start refused while the Docker API was still starting: %v", err)
+	}
+	defer closeConstructedDaemon(d)
+	calls, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(calls), "info\n"); got != 3 {
+		t.Fatalf("docker info ran %d times, want 3: %q", got, calls)
 	}
 }
 

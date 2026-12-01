@@ -111,7 +111,7 @@ printf '%s\n' '[Unit]' "Wants=user@$runner_uid.service" "After=user@$runner_uid.
     "Environment=DOCKER_HOST=unix:///run/user/$runner_uid/docker.sock" \
     "BindPaths=-/run/user/$runner_uid" \
     'TimeoutStartSec=120' \
-    "ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until test -S /run/user/$runner_uid/docker.sock; do sleep 1; done'" > "$staged"
+    "ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until /usr/bin/timeout 10 docker --host unix:///run/user/$runner_uid/docker.sock version >/dev/null 2>&1; do sleep 2; done'" > "$staged"
 chown root:root "$staged"
 chmod 0644 "$staged"
 mv -f "$staged" "$DROPIN"

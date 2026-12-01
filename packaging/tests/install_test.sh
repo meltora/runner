@@ -124,8 +124,8 @@ assert_dropin() {
     [ "$(cat "$dropin")" = "$(printf '%s\n' '[Unit]' 'Wants=user@991.service' 'After=user@991.service' '' '[Service]' \
         'Environment=XDG_RUNTIME_DIR=/run/user/991' 'Environment=DOCKER_HOST=unix:///run/user/991/docker.sock' \
         'BindPaths=-/run/user/991' 'TimeoutStartSec=120' \
-        "ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until test -S /run/user/991/docker.sock; do sleep 1; done'")" ] || \
-        fail "$1: docker-host.conf does not name the runner UID or wait for its Docker socket: $(cat "$dropin")"
+        "ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until /usr/bin/timeout 10 docker --host unix:///run/user/991/docker.sock version >/dev/null 2>&1; do sleep 2; done'")" ] || \
+        fail "$1: docker-host.conf does not name the runner UID or wait for a Docker API answer: $(cat "$dropin")"
 }
 assert_dropin 'fresh install'
 [ "$(file_mode "$TARGET/var/lib/meltora-runner-updater")" = 700 ] || fail 'updater state directory is not mode 0700'

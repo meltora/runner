@@ -289,8 +289,10 @@ func NewWithExternalOperationDependencies(
 	var ownership isolation.Ownership
 	var verifiedProviderCLIs map[providerCLIKey]string
 	if cfg.Isolation == "docker" {
+		info := isolation.WaitForDocker(context.Background(), func(delay time.Duration) {
+			logger.Info("waiting for the Docker daemon to answer", "retry_in", delay.String())
+		})
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
-		info := isolation.ProbeDocker(cleanupCtx)
 		if refusal := dockerDaemonRefusal(info, runtime.GOOS); refusal != nil {
 			cleanupCancel()
 			_ = j.Close()
