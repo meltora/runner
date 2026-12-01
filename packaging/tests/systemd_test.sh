@@ -2,10 +2,14 @@
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-SYSTEMD_DIR="$SCRIPT_DIR/../systemd"
-RUNNER="$SYSTEMD_DIR/our-runner.service"
-UPDATER="$SYSTEMD_DIR/our-runner-updater.service"
-SOCKET="$SYSTEMD_DIR/our-runner-updater.socket"
+PACKAGING_DIR="$SCRIPT_DIR/.."
+SYSTEMD_DIR="$PACKAGING_DIR/systemd"
+RUNNER="$SYSTEMD_DIR/meltora-runner.service"
+UPDATER="$SYSTEMD_DIR/meltora-runner-updater.service"
+SOCKET="$SYSTEMD_DIR/meltora-runner-updater.socket"
+TMPFILES="$PACKAGING_DIR/tmpfiles/meltora-runner-updater.conf"
+LAUNCHD="$PACKAGING_DIR/launchd/dev.meltora.runner.plist"
+UPDATER_CONFIG="$PACKAGING_DIR/updater.yaml"
 
 fail() {
     printf 'systemd boundary test failed: %s\n' "$*" >&2
@@ -13,37 +17,57 @@ fail() {
 }
 
 expect_line() {
+    [ -f "$1" ] || fail "$(basename "$1") does not exist"
     grep -Fqx "$2" "$1" || fail "$(basename "$1") is missing: $2"
 }
 
-expect_line "$RUNNER" 'User=our-runner'
-expect_line "$RUNNER" 'Group=our-runner'
-expect_line "$RUNNER" 'ExecStart=/opt/our-runner/current/our-runner start --config /etc/our-runner/config.yaml'
+expect_only() {
+    [ -f "$1" ] || fail "$(basename "$1") does not exist"
+    actual=$(grep -E "^$2=" "$1" || true)
+    [ "$actual" = "$2=$3" ] || fail "$(basename "$1") must have exactly $2=$3, found: $actual"
+}
+
+for legacy in our-runner.service our-runner-updater.service our-runner-updater.socket; do
+    [ ! -e "$SYSTEMD_DIR/$legacy" ] || fail "legacy unit $legacy is still shipped"
+done
+[ ! -e "$PACKAGING_DIR/tmpfiles/our-runner-updater.conf" ] || fail 'legacy tmpfiles entry is still shipped'
+[ ! -e "$PACKAGING_DIR/launchd/com.ourplatform.our-runner.plist" ] || fail 'legacy launchd property list is still shipped'
+
+expect_only "$RUNNER" User meltora-runner
+expect_only "$RUNNER" Group meltora-runner
+expect_only "$RUNNER" ExecStart '/opt/meltora-runner/current/meltora-runner start --config /etc/meltora-runner/config.yaml'
+expect_only "$RUNNER" StateDirectory meltora-runner
+expect_only "$RUNNER" ReadWritePaths /var/lib/meltora-runner
+expect_only "$RUNNER" ReadOnlyPaths '/opt/meltora-runner /etc/meltora-runner'
+expect_line "$RUNNER" 'Wants=network-online.target meltora-runner-updater.socket'
 expect_line "$RUNNER" 'ProtectSystem=strict'
-expect_line "$RUNNER" 'ReadOnlyPaths=/opt/our-runner /etc/our-runner'
-expect_line "$RUNNER" 'ReadWritePaths=/var/lib/our-runner'
+[ "$(sed -n '/^\[Install\]$/,$p' "$RUNNER" | grep -c '^Alias=our-runner.service$')" = 1 ] || \
+    fail 'meltora-runner.service must declare Alias=our-runner.service under [Install]'
 if grep -Eq '^ConfigurationDirectory=' "$RUNNER"; then
     fail 'systemd must not transfer ownership of the root-controlled configuration directory to the runner'
 fi
-if grep -Eq '^ReadWritePaths=.*(/opt/our-runner|/etc/our-runner|/usr/bin)' "$RUNNER"; then
+if grep -Eq '^ReadWritePaths=.*(/opt/meltora-runner|/etc/meltora-runner|/usr/bin)' "$RUNNER"; then
     fail 'unprivileged runner can write an installation or configuration boundary'
 fi
 
-expect_line "$SOCKET" 'ListenStream=/run/our-runner-updater/control.sock'
+expect_only "$SOCKET" ListenStream /run/meltora-runner-updater/control.sock
 expect_line "$SOCKET" 'SocketUser=root'
-expect_line "$SOCKET" 'SocketGroup=our-runner'
+expect_line "$SOCKET" 'SocketGroup=meltora-runner'
 expect_line "$SOCKET" 'SocketMode=0660'
 expect_line "$SOCKET" 'FileDescriptorName=control'
 
-expect_line "$UPDATER" 'User=root'
-expect_line "$UPDATER" 'Group=root'
-expect_line "$UPDATER" 'ExecStart=/opt/our-runner/updater-current serve --config /etc/our-runner/updater.yaml'
-if grep -Fq '/current/our-runner-updater' "$UPDATER"; then
+expect_only "$UPDATER" User root
+expect_only "$UPDATER" Group root
+expect_only "$UPDATER" ExecStart '/opt/meltora-runner/updater-current serve --config /etc/meltora-runner/updater.yaml'
+expect_only "$UPDATER" StateDirectory meltora-runner-updater
+expect_only "$UPDATER" ReadWritePaths '/opt/meltora-runner /var/lib/meltora-runner-updater'
+expect_line "$UPDATER" 'Requires=meltora-runner-updater.socket'
+expect_line "$UPDATER" 'After=network-online.target meltora-runner-updater.socket'
+if grep -Fq '/current/meltora-runner-updater' "$UPDATER"; then
     fail 'recovery service executes the updater from the unproven runner slot'
 fi
-expect_line "$UPDATER" 'Sockets=our-runner-updater.socket'
+expect_line "$UPDATER" 'Sockets=meltora-runner-updater.socket'
 expect_line "$UPDATER" 'ProtectSystem=strict'
-expect_line "$UPDATER" 'ReadWritePaths=/opt/our-runner /var/lib/our-runner-updater'
 expect_line "$UPDATER" 'NoNewPrivileges=true'
 expect_line "$UPDATER" 'CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL'
 expect_line "$UPDATER" 'AmbientCapabilities='
@@ -57,9 +81,26 @@ expect_line "$UPDATER" 'LimitNOFILE=1024'
 if grep -Eq '^RuntimeMaxSec=' "$UPDATER"; then
     fail 'updater runtime is capped before health and recovery deadlines can complete'
 fi
-
-if grep -Eq '^ReadWritePaths=.*(/etc/our-runner|/var/lib/our-runner([[:space:]]|$)|/usr/bin)' "$UPDATER"; then
+if grep -Eq '^ReadWritePaths=.*(/etc/meltora-runner|/var/lib/meltora-runner([[:space:]]|$)|/usr/bin)' "$UPDATER"; then
     fail 'updater can write runner identity/configuration or the compatibility link'
 fi
+
+expect_line "$TMPFILES" 'd /run/meltora-runner-updater 0750 root meltora-runner -'
+
+expect_line "$UPDATER_CONFIG" 'trust_file: /etc/meltora-runner/update-trust.json'
+expect_line "$UPDATER_CONFIG" 'expected_runner_user: meltora-runner'
+
+expect_line "$LAUNCHD" '    <string>dev.meltora.runner</string>'
+expect_line "$LAUNCHD" '        <string>/usr/local/bin/meltora-runner</string>'
+expect_line "$LAUNCHD" '        <string>/etc/meltora-runner/config.yaml</string>'
+expect_line "$LAUNCHD" '    <string>/var/lib/meltora-runner</string>'
+expect_line "$LAUNCHD" '    <string>/var/log/meltora-runner/stdout.log</string>'
+expect_line "$LAUNCHD" '    <string>/var/log/meltora-runner/stderr.log</string>'
+
+for file in "$RUNNER" "$UPDATER" "$SOCKET" "$TMPFILES" "$LAUNCHD" "$UPDATER_CONFIG"; do
+    if grep -v '^Alias=our-runner.service$' "$file" | grep -q 'our-runner'; then
+        fail "$(basename "$file") still references a legacy our-runner name"
+    fi
+done
 
 printf 'systemd boundary tests passed\n'

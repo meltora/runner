@@ -14,7 +14,7 @@ RUNNER_SRC=
 UPDATER_SRC=
 
 usage() {
-    echo "usage: $0 [--setup-rootless-docker] [--version VERSION] <our-runner> <our-runner-updater>" >&2
+    echo "usage: $0 [--setup-rootless-docker] [--version VERSION] <meltora-runner> <meltora-runner-updater>" >&2
 }
 
 fail() {
@@ -57,7 +57,7 @@ printf '%s\n' "$SLOT" | grep -Eq '^(initial|[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-
     fail "version contains unsafe characters"
 
 if [ "$(id -u)" != 0 ]; then
-    fail "run as root (sudo $0 [--version VERSION] <our-runner> <our-runner-updater>)"
+    fail "run as root (sudo $0 [--version VERSION] <meltora-runner> <meltora-runner-updater>)"
 fi
 
 case "$(uname -s)" in
@@ -85,20 +85,41 @@ root_path() {
     printf '%s%s\n' "$DESTDIR" "$1"
 }
 
-INSTALL_ROOT=$(root_path /opt/our-runner)
+RUNNER_USER=meltora-runner
+LEGACY_USER=our-runner
+INSTALL_ROOT=$(root_path /opt/meltora-runner)
 VERSIONS_DIR="$INSTALL_ROOT/versions"
 CURRENT_LINK="$INSTALL_ROOT/current"
 UPDATER_LINK="$INSTALL_ROOT/updater-current"
 MIGRATION_DIR="$INSTALL_ROOT/migration"
-BIN_LINK=$(root_path /usr/bin/our-runner)
-CONFIG_DIR=$(root_path /etc/our-runner)
-RUNNER_STATE=$(root_path /var/lib/our-runner)
-UPDATER_STATE=$(root_path /var/lib/our-runner-updater)
-LOG_DIR=$(root_path /var/log/our-runner)
+LEGACY_BACKUP_DIR="$MIGRATION_DIR/legacy"
+BIN_LINK=$(root_path /usr/bin/meltora-runner)
+BIN_TARGET=/opt/meltora-runner/current/meltora-runner
+COMPAT_LINK=$(root_path /usr/bin/our-runner)
+LEGACY_COMPAT_TARGET=/opt/our-runner/current/our-runner
+CONFIG_DIR=$(root_path /etc/meltora-runner)
+RUNNER_STATE=$(root_path /var/lib/meltora-runner)
+UPDATER_STATE=$(root_path /var/lib/meltora-runner-updater)
+LOG_DIR=$(root_path /var/log/meltora-runner)
 SYSTEMD_DIR=$(root_path /etc/systemd/system)
 TMPFILES_DIR=$(root_path /etc/tmpfiles.d)
+TMPFILES_NAME=meltora-runner-updater.conf
+LEGACY_TMPFILES_NAME=our-runner-updater.conf
+UNITS="meltora-runner.service meltora-runner-updater.service meltora-runner-updater.socket"
+LEGACY_UNITS="our-runner.service our-runner-updater.service our-runner-updater.socket"
+LEGACY_DIRECTORIES="etc:/etc/our-runner:/etc/meltora-runner state:/var/lib/our-runner:/var/lib/meltora-runner updater_state:/var/lib/our-runner-updater:/var/lib/meltora-runner-updater log:/var/log/our-runner:/var/log/meltora-runner"
+CONFIG_FILES="config:config.yaml updater_config:updater.yaml trust:update-trust.json"
+JOURNAL=$(root_path /var/lib/meltora-runner-adoption.journal)
+LINGER_DIR=$(root_path /var/lib/systemd/linger)
+SUBID_FILES="$(root_path /etc/subuid) $(root_path /etc/subgid)"
 TARGET_SLOT="$VERSIONS_DIR/$SLOT"
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+ADOPTING=0
+INSTALL_STARTED=0
+COMMITTED=0
+ROLLBACK_DIR=
+STATE_DIR_NOTE=
 
 ensure_real_directory() {
     directory=$1
@@ -124,114 +145,446 @@ atomic_replace() {
     return 1
 }
 
-ensure_real_directory "$INSTALL_ROOT" 0755
-ensure_real_directory "$VERSIONS_DIR" 0755
-ensure_real_directory "$MIGRATION_DIR" 0700
-ensure_real_directory "$(dirname "$BIN_LINK")" 0755
-ensure_real_directory "$CONFIG_DIR" 0750
-ensure_real_directory "$RUNNER_STATE" 0700
-ensure_real_directory "$UPDATER_STATE" 0700
-ensure_real_directory "$LOG_DIR" 0700
-ensure_real_directory "$SYSTEMD_DIR" 0755
-ensure_real_directory "$TMPFILES_DIR" 0755
+copy_atomic() {
+    cp -p "$1" "$2.copy.$$" && mv -f "$2.copy.$$" "$2"
+}
 
-if ! id -u our-runner >/dev/null 2>&1; then
-    useradd --system --home-dir /var/lib/our-runner --shell /usr/sbin/nologin our-runner
-fi
-chown our-runner:our-runner "$RUNNER_STATE" "$LOG_DIR"
-chown root:our-runner "$CONFIG_DIR"
-chown root:root "$INSTALL_ROOT" "$VERSIONS_DIR" "$MIGRATION_DIR" "$UPDATER_STATE"
-chmod 0755 "$INSTALL_ROOT" "$VERSIONS_DIR"
-chmod 0700 "$MIGRATION_DIR" "$UPDATER_STATE" "$RUNNER_STATE" "$LOG_DIR"
-chmod 0750 "$CONFIG_DIR"
+sync_path() {
+    sync -f "$1" >/dev/null 2>&1 || sync
+}
 
-CREATED_CONFIG=0
-CREATED_UPDATER_CONFIG=0
-CREATED_TRUST=0
-ROLLBACK_DIR="$INSTALL_ROOT/.install-rollback.$$"
-ensure_real_directory "$ROLLBACK_DIR" 0700
-NEW_SLOT=0
-PREVIOUS_CURRENT_STATE=absent
-PREVIOUS_CURRENT_TARGET=
-PREVIOUS_CURRENT_SLOT=
-PREVIOUS_UPDATER_STATE=absent
-PREVIOUS_UPDATER_TARGET=
-PREVIOUS_UPDATER_SLOT=
-NORMALIZE_UPDATER_LINK=0
-PREVIOUS_BIN_STATE=absent
-PREVIOUS_BIN_TARGET=
-LEGACY_BACKUP="$MIGRATION_DIR/our-runner.pre-ab"
-UNITS_CHANGED=0
-TMPFILES_CHANGED=0
-COMMITTED=0
-RUNNER_WAS_ENABLED=0
-UPDATER_WAS_ENABLED=0
-SOCKET_WAS_ENABLED=0
-SOCKET_WAS_ACTIVE=0
-if systemctl is-enabled our-runner.service >/dev/null 2>&1; then RUNNER_WAS_ENABLED=1; fi
-if systemctl is-enabled our-runner-updater.service >/dev/null 2>&1; then UPDATER_WAS_ENABLED=1; fi
-if systemctl is-enabled our-runner-updater.socket >/dev/null 2>&1; then SOCKET_WAS_ENABLED=1; fi
-if systemctl is-active our-runner-updater.socket >/dev/null 2>&1; then SOCKET_WAS_ACTIVE=1; fi
+exists_path() {
+    [ -e "$1" ] || [ -L "$1" ]
+}
 
-if [ -L "$CURRENT_LINK" ]; then
-    PREVIOUS_CURRENT_STATE=symlink
-    PREVIOUS_CURRENT_TARGET=$(readlink "$CURRENT_LINK")
-    case "$PREVIOUS_CURRENT_TARGET" in
-        versions/*)
-            previous_slot=${PREVIOUS_CURRENT_TARGET#versions/}
-            ;;
-        /opt/our-runner/versions/*)
-            previous_slot=${PREVIOUS_CURRENT_TARGET#/opt/our-runner/versions/}
-            ;;
-        *) fail "existing current link must target a version slot" ;;
+user_exists() {
+    id -u "$1" >/dev/null 2>&1
+}
+
+group_exists() {
+    getent group "$1" >/dev/null 2>&1
+}
+
+device_of() {
+    stat -c %d "$1" 2>/dev/null || stat -f %d "$1"
+}
+
+test_hook() {
+    [ -n "$DESTDIR" ] || return 0
+    case "${INSTALL_TEST_HOOK:-}" in
+        "$1:fail") fail "injected failure at $1" ;;
+        "$1:kill") kill -9 "$$" ;;
     esac
-    printf '%s\n' "$previous_slot" | grep -Eq '^(initial|[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?)$' || \
-        fail "existing current link has an unsafe version target"
-    PREVIOUS_CURRENT_SLOT=$previous_slot
-elif [ -e "$CURRENT_LINK" ]; then
-    fail "current must be a symlink"
-fi
+}
 
-if [ -L "$UPDATER_LINK" ]; then
-    PREVIOUS_UPDATER_STATE=symlink
-    PREVIOUS_UPDATER_TARGET=$(readlink "$UPDATER_LINK")
-    case "$PREVIOUS_UPDATER_TARGET" in
-        versions/*/our-runner-updater)
-            previous_updater_slot=${PREVIOUS_UPDATER_TARGET#versions/}
-            previous_updater_slot=${previous_updater_slot%/our-runner-updater}
-            NORMALIZE_UPDATER_LINK=1
-            ;;
-        /opt/our-runner/versions/*/our-runner-updater)
-            previous_updater_slot=${PREVIOUS_UPDATER_TARGET#/opt/our-runner/versions/}
-            previous_updater_slot=${previous_updater_slot%/our-runner-updater}
-            ;;
-        *) fail "existing updater-current link must target a versioned updater binary" ;;
+unit_key() {
+    case "$1" in
+        *-updater.service) printf '%s\n' updater ;;
+        *-updater.socket) printf '%s\n' socket ;;
+        *) printf '%s\n' runner ;;
     esac
-    printf '%s\n' "$previous_updater_slot" | grep -Eq '^(initial|[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?)$' || \
-        fail "existing updater-current link has an unsafe version target"
-    [ -f "$VERSIONS_DIR/$previous_updater_slot/our-runner-updater" ] && \
-        [ ! -L "$VERSIONS_DIR/$previous_updater_slot/our-runner-updater" ] || \
-        fail "existing updater-current link does not resolve to a regular updater binary"
-    PREVIOUS_UPDATER_SLOT=$previous_updater_slot
-elif [ -e "$UPDATER_LINK" ]; then
-    fail "updater-current must be a symlink"
-fi
+}
 
-if [ -L "$BIN_LINK" ]; then
-    PREVIOUS_BIN_STATE=symlink
-    PREVIOUS_BIN_TARGET=$(readlink "$BIN_LINK")
-    [ "$PREVIOUS_BIN_TARGET" = /opt/our-runner/current/our-runner ] || \
-        fail "existing /usr/bin/our-runner symlink has an unexpected target"
-elif [ -e "$BIN_LINK" ]; then
-    [ -f "$BIN_LINK" ] || fail "legacy /usr/bin/our-runner is not a regular file"
-    PREVIOUS_BIN_STATE=regular
-    install -m 0755 "$BIN_LINK" "$ROLLBACK_DIR/legacy-current"
-    if [ ! -e "$LEGACY_BACKUP" ]; then
-        install -m 0755 "$BIN_LINK" "$LEGACY_BACKUP"
-    elif [ -L "$LEGACY_BACKUP" ] || [ ! -f "$LEGACY_BACKUP" ]; then
-        fail "legacy backup path is unsafe"
+journal_record() {
+    printf '%s\n' "$1" >> "$JOURNAL"
+    sync_path "$JOURNAL"
+}
+
+journal_value() {
+    sed -n "s/^$1=//p" "$JOURNAL" | tail -n 1
+}
+
+rename_subids() {
+    from=$1
+    to=$2
+    for subid_file in $SUBID_FILES; do
+        [ -f "$subid_file" ] && [ ! -L "$subid_file" ] || continue
+        grep -q "^$from:" "$subid_file" || continue
+        cp -p "$subid_file" "$subid_file.meltora.$$"
+        sed "s/^$from:/$to:/" "$subid_file" > "$subid_file.meltora.$$"
+        mv -f "$subid_file.meltora.$$" "$subid_file"
+        sync_path "$subid_file"
+    done
+}
+
+is_alias_link() {
+    [ -L "$1" ] || return 1
+    case "$(readlink "$1")" in
+        meltora-runner.service|*/meltora-runner.service) return 0 ;;
+    esac
+    return 1
+}
+
+legacy_paths_present() {
+    include_opt=$1
+    found=
+    for path in /etc/our-runner /var/lib/our-runner /var/lib/our-runner-updater /var/log/our-runner; do
+        if exists_path "$(root_path "$path")"; then found="$found $path"; fi
+    done
+    if [ "$include_opt" -eq 1 ] && exists_path "$(root_path /opt/our-runner)"; then
+        found="$found /opt/our-runner"
     fi
-fi
+    for unit in $LEGACY_UNITS; do
+        unit_path="$SYSTEMD_DIR/$unit"
+        if exists_path "$unit_path" && ! is_alias_link "$unit_path"; then
+            found="$found /etc/systemd/system/$unit"
+        fi
+    done
+    if exists_path "$TMPFILES_DIR/$LEGACY_TMPFILES_NAME"; then
+        found="$found /etc/tmpfiles.d/$LEGACY_TMPFILES_NAME"
+    fi
+    if user_exists "$LEGACY_USER"; then found="$found user:$LEGACY_USER"; fi
+    printf '%s\n' "${found# }"
+}
+
+fail_unexplained() {
+    fail "cannot adopt the legacy our-runner install: $1, and no adoption journal explains it; manual recovery: move every meltora-runner path, user and unit aside (or restore the host from backup) so that only the legacy our-runner install remains, then rerun this installer"
+}
+
+yaml_value() {
+    sed -n "s/^$1:[[:space:]]*//p" "$2" | tail -n 1 | sed -e 's/[[:space:]]*#.*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\\(.*\\)'\$/\\1/"
+}
+
+adoption_preconditions() {
+    for unit in $LEGACY_UNITS; do
+        if systemctl is-active "$unit" >/dev/null 2>&1; then
+            fail "$unit is active. To move this host to meltora-runner, drain the runner in the dashboard, then run: sudo systemctl stop our-runner our-runner-updater our-runner-updater.socket, then rerun this installer"
+        fi
+    done
+    if ! user_exists "$LEGACY_USER" || ! group_exists "$LEGACY_USER"; then
+        fail_unexplained "legacy our-runner paths exist but the user or group our-runner is missing"
+    fi
+    for path in /etc/meltora-runner /var/lib/meltora-runner /var/lib/meltora-runner-updater /var/log/meltora-runner \
+        /opt/meltora-runner /usr/bin/meltora-runner "/etc/tmpfiles.d/$TMPFILES_NAME" \
+        /etc/systemd/system/meltora-runner.service /etc/systemd/system/meltora-runner-updater.service \
+        /etc/systemd/system/meltora-runner-updater.socket; do
+        if exists_path "$(root_path "$path")"; then
+            fail_unexplained "$path already exists while legacy our-runner paths remain"
+        fi
+    done
+    if user_exists "$RUNNER_USER"; then fail_unexplained "the user $RUNNER_USER already exists"; fi
+    if group_exists "$RUNNER_USER"; then fail_unexplained "the group $RUNNER_USER already exists"; fi
+    for subid_file in $SUBID_FILES; do
+        if [ -f "$subid_file" ] && grep -q "^$RUNNER_USER:" "$subid_file"; then
+            fail_unexplained "$(basename "$subid_file") already has a $RUNNER_USER entry"
+        fi
+    done
+    for entry in $LEGACY_DIRECTORIES; do
+        rest=${entry#*:}
+        old=${rest%%:*}
+        new=${rest#*:}
+        source_path=$(root_path "$old")
+        exists_path "$source_path" || continue
+        [ ! -L "$source_path" ] || fail "cannot adopt the legacy install: $old is a symlink; replace it with the real directory and rerun"
+        [ -d "$source_path" ] || fail "cannot adopt the legacy install: $old is not a directory"
+        parent=$(dirname "$new")
+        [ "$(device_of "$source_path")" = "$(device_of "$(root_path "$parent")")" ] || \
+            fail "cannot adopt the legacy install: $old is not on the same filesystem as $parent, so it cannot be renamed atomically; move it to $new by hand only after reading the README upgrade section"
+    done
+    for unit in $LEGACY_UNITS; do
+        unit_path="$SYSTEMD_DIR/$unit"
+        if exists_path "$unit_path"; then
+            [ -f "$unit_path" ] && [ ! -L "$unit_path" ] || fail "cannot adopt the legacy install: /etc/systemd/system/$unit is not a regular file"
+        fi
+    done
+    legacy_tmpfiles="$TMPFILES_DIR/$LEGACY_TMPFILES_NAME"
+    if exists_path "$legacy_tmpfiles"; then
+        [ -f "$legacy_tmpfiles" ] && [ ! -L "$legacy_tmpfiles" ] || fail "cannot adopt the legacy install: /etc/tmpfiles.d/$LEGACY_TMPFILES_NAME is not a regular file"
+    fi
+    if [ -L "$COMPAT_LINK" ]; then
+        [ "$(readlink "$COMPAT_LINK")" = "$LEGACY_COMPAT_TARGET" ] || fail "cannot adopt the legacy install: /usr/bin/our-runner links somewhere unexpected"
+    elif [ -e "$COMPAT_LINK" ]; then
+        [ -f "$COMPAT_LINK" ] || fail "cannot adopt the legacy install: /usr/bin/our-runner is not a regular file"
+    fi
+    legacy_config=$(root_path /etc/our-runner)
+    for name in config.yaml updater.yaml update-trust.json; do
+        if exists_path "$legacy_config/$name"; then
+            [ -f "$legacy_config/$name" ] && [ ! -L "$legacy_config/$name" ] || fail "cannot adopt the legacy install: /etc/our-runner/$name is not a regular file"
+        fi
+        if exists_path "$legacy_config/$name.pre-meltora"; then
+            fail_unexplained "/etc/our-runner/$name.pre-meltora already exists"
+        fi
+    done
+    if [ -f "$legacy_config/config.yaml" ]; then
+        state_dir=$(yaml_value state_dir "$legacy_config/config.yaml")
+        if [ -n "$state_dir" ] && [ "$state_dir" != /var/lib/our-runner ] && [ "$state_dir" != /var/lib/our-runner/ ]; then
+            STATE_DIR_NOTE="state_dir is $state_dir, not /var/lib/our-runner; it was kept as-is, so check that the $RUNNER_USER user can still use it"
+        fi
+    fi
+    if [ -f "$legacy_config/updater.yaml" ]; then
+        trust_file=$(yaml_value trust_file "$legacy_config/updater.yaml")
+        if [ -n "$trust_file" ] && [ "$trust_file" != /etc/our-runner/update-trust.json ]; then
+            fail "cannot adopt the legacy install: updater.yaml trust_file is $trust_file, not the legacy default /etc/our-runner/update-trust.json; set it to /etc/meltora-runner/update-trust.json after the move by hand, or reset it, then rerun"
+        fi
+        runner_user=$(yaml_value expected_runner_user "$legacy_config/updater.yaml")
+        if [ -n "$runner_user" ] && [ "$runner_user" != "$LEGACY_USER" ]; then
+            fail "cannot adopt the legacy install: updater.yaml expected_runner_user is $runner_user, not the legacy default $LEGACY_USER; reset it, then rerun"
+        fi
+    fi
+}
+
+adoption_begin() {
+    legacy_uid=$(id -u "$LEGACY_USER")
+    legacy_gid=$(getent group "$LEGACY_USER" | cut -d: -f3)
+    legacy_home=$(getent passwd "$LEGACY_USER" | cut -d: -f6)
+    printf '%s\n' "$legacy_uid" | grep -Eq '^[0-9]+$' || fail "cannot read the UID of $LEGACY_USER"
+    printf '%s\n' "$legacy_gid" | grep -Eq '^[0-9]+$' || fail "cannot read the GID of $LEGACY_USER"
+    printf '%s\n' "$legacy_home" | grep -Eq '^/[A-Za-z0-9._/-]*$' || fail "the home directory of $LEGACY_USER is unsafe"
+    (umask 077 && : > "$JOURNAL")
+    chown root:root "$JOURNAL"
+    chmod 0600 "$JOURNAL"
+    journal_record "version=1"
+    journal_record "uid=$legacy_uid"
+    journal_record "gid=$legacy_gid"
+    journal_record "home=$legacy_home"
+    for unit in $LEGACY_UNITS; do
+        state=0
+        if systemctl is-enabled "$unit" >/dev/null 2>&1; then state=1; fi
+        journal_record "enabled_$(unit_key "$unit")=$state"
+    done
+    linger=0
+    if [ -e "$LINGER_DIR/$LEGACY_USER" ]; then linger=1; fi
+    journal_record "linger=$linger"
+    for entry in $LEGACY_DIRECTORIES; do
+        key=${entry%%:*}
+        rest=${entry#*:}
+        had=0
+        if [ -d "$(root_path "${rest%%:*}")" ]; then had=1; fi
+        journal_record "had_$key=$had"
+    done
+    for entry in $CONFIG_FILES; do
+        had=0
+        if [ -f "$(root_path /etc/our-runner)/${entry#*:}" ]; then had=1; fi
+        journal_record "had_${entry%%:*}=$had"
+    done
+    compat=absent
+    if [ -L "$COMPAT_LINK" ]; then
+        compat=symlink
+    elif [ -f "$COMPAT_LINK" ]; then
+        compat=regular
+    fi
+    journal_record "compat=$compat"
+}
+
+adoption_step_1() {
+    journal_record step=1
+    test_hook step-1-recorded
+    ensure_real_directory "$INSTALL_ROOT" 0755
+    ensure_real_directory "$MIGRATION_DIR" 0700
+    ensure_real_directory "$LEGACY_BACKUP_DIR" 0700
+    for unit in $LEGACY_UNITS; do
+        if [ -f "$SYSTEMD_DIR/$unit" ]; then copy_atomic "$SYSTEMD_DIR/$unit" "$LEGACY_BACKUP_DIR/$unit"; fi
+    done
+    if [ -f "$TMPFILES_DIR/$LEGACY_TMPFILES_NAME" ]; then
+        copy_atomic "$TMPFILES_DIR/$LEGACY_TMPFILES_NAME" "$LEGACY_BACKUP_DIR/$LEGACY_TMPFILES_NAME"
+    fi
+    if [ "$(journal_value compat)" = regular ]; then
+        copy_atomic "$COMPAT_LINK" "$LEGACY_BACKUP_DIR/usr-bin-our-runner"
+    fi
+    sync_path "$LEGACY_BACKUP_DIR"
+    for unit in $LEGACY_UNITS; do
+        if [ "$(journal_value "enabled_$(unit_key "$unit")")" = 1 ]; then systemctl disable "$unit"; fi
+    done
+    for unit in $LEGACY_UNITS; do
+        rm -f "$SYSTEMD_DIR/$unit"
+    done
+    rm -f "$TMPFILES_DIR/$LEGACY_TMPFILES_NAME"
+    systemctl daemon-reload
+    test_hook step-1-done
+}
+
+adoption_step_2() {
+    journal_record step=2
+    test_hook step-2-recorded
+    if [ "$(journal_value linger)" = 1 ]; then loginctl disable-linger "$LEGACY_USER"; fi
+    systemctl stop "user@$(journal_value uid).service"
+    test_hook step-2-done
+}
+
+adoption_step_3() {
+    journal_record step=3
+    test_hook step-3-recorded
+    usermod -l "$RUNNER_USER" -d /var/lib/meltora-runner "$LEGACY_USER"
+    groupmod -n "$RUNNER_USER" "$LEGACY_USER"
+    rename_subids "$LEGACY_USER" "$RUNNER_USER"
+    test_hook step-3-done
+}
+
+adoption_step_4() {
+    journal_record step=4
+    test_hook step-4-recorded
+    moved=0
+    for entry in $LEGACY_DIRECTORIES; do
+        key=${entry%%:*}
+        rest=${entry#*:}
+        [ "$(journal_value "had_$key")" = 1 ] || continue
+        old=$(root_path "${rest%%:*}")
+        new=$(root_path "${rest#*:}")
+        ! exists_path "$new" || fail "$new appeared during the adoption"
+        mv "$old" "$new"
+        sync_path "$(dirname "$new")"
+        moved=$((moved + 1))
+        [ "$moved" -ne 1 ] || test_hook step-4-partial
+    done
+    test_hook step-4-done
+}
+
+adoption_step_5() {
+    journal_record step=5
+    test_hook step-5-recorded
+    if [ -f "$CONFIG_DIR/config.yaml" ]; then
+        copy_atomic "$CONFIG_DIR/config.yaml" "$CONFIG_DIR/config.yaml.pre-meltora"
+        cp -p "$CONFIG_DIR/config.yaml" "$CONFIG_DIR/config.yaml.meltora.$$"
+        sed -e 's|/var/lib/our-runner|/var/lib/meltora-runner|g' -e 's|/etc/our-runner/|/etc/meltora-runner/|g' \
+            "$CONFIG_DIR/config.yaml" > "$CONFIG_DIR/config.yaml.meltora.$$"
+        mv -f "$CONFIG_DIR/config.yaml.meltora.$$" "$CONFIG_DIR/config.yaml"
+    fi
+    if [ -f "$CONFIG_DIR/updater.yaml" ]; then
+        copy_atomic "$CONFIG_DIR/updater.yaml" "$CONFIG_DIR/updater.yaml.pre-meltora"
+        cp -p "$CONFIG_DIR/updater.yaml" "$CONFIG_DIR/updater.yaml.meltora.$$"
+        sed -e 's|^trust_file:[[:space:]]*/etc/our-runner/update-trust.json[[:space:]]*$|trust_file: /etc/meltora-runner/update-trust.json|' \
+            -e 's|^expected_runner_user:[[:space:]]*our-runner[[:space:]]*$|expected_runner_user: meltora-runner|' \
+            "$CONFIG_DIR/updater.yaml" > "$CONFIG_DIR/updater.yaml.meltora.$$"
+        mv -f "$CONFIG_DIR/updater.yaml.meltora.$$" "$CONFIG_DIR/updater.yaml"
+    fi
+    sync_path "$CONFIG_DIR"
+    test_hook step-5-done
+}
+
+adoption_step_6() {
+    journal_record step=6
+    test_hook step-6-recorded
+    if [ "$(journal_value linger)" = 1 ]; then loginctl enable-linger "$RUNNER_USER"; fi
+    test_hook step-6-done
+}
+
+undo() {
+    "$@" || ROLLBACK_FAILED=1
+}
+
+undo_step_7() {
+    for unit in $UNITS; do
+        systemctl disable "$unit" >/dev/null 2>&1 || true
+        undo rm -f "$SYSTEMD_DIR/$unit"
+    done
+    if is_alias_link "$SYSTEMD_DIR/our-runner.service"; then undo rm -f "$SYSTEMD_DIR/our-runner.service"; fi
+    undo rm -f "$TMPFILES_DIR/$TMPFILES_NAME"
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    undo rm -f "$BIN_LINK"
+    rm -f "$BIN_LINK".install.* "$COMPAT_LINK".install.* "$COMPAT_LINK".rollback.* 2>/dev/null || true
+    case "$(journal_value compat)" in
+        regular)
+            undo copy_atomic "$LEGACY_BACKUP_DIR/usr-bin-our-runner" "$COMPAT_LINK.rollback.$$"
+            undo atomic_replace "$COMPAT_LINK.rollback.$$" "$COMPAT_LINK"
+            ;;
+        symlink)
+            rm -f "$COMPAT_LINK.rollback.$$"
+            undo ln -s "$LEGACY_COMPAT_TARGET" "$COMPAT_LINK.rollback.$$"
+            undo atomic_replace "$COMPAT_LINK.rollback.$$" "$COMPAT_LINK"
+            ;;
+        *)
+            undo rm -f "$COMPAT_LINK"
+            ;;
+    esac
+    for entry in $CONFIG_FILES; do
+        if [ "$(journal_value "had_${entry%%:*}")" != 1 ]; then undo rm -f "$CONFIG_DIR/${entry#*:}"; fi
+    done
+    for entry in $LEGACY_DIRECTORIES; do
+        key=${entry%%:*}
+        rest=${entry#*:}
+        if [ "$(journal_value "had_$key")" != 1 ]; then undo rm -rf "$(root_path "${rest#*:}")"; fi
+    done
+}
+
+undo_step_6() {
+    if [ "$(journal_value linger)" = 1 ] && [ -e "$LINGER_DIR/$RUNNER_USER" ]; then
+        undo loginctl disable-linger "$RUNNER_USER"
+    fi
+}
+
+undo_step_5() {
+    for name in config.yaml updater.yaml; do
+        rm -f "$CONFIG_DIR/$name".meltora.* 2>/dev/null || true
+        if [ -f "$CONFIG_DIR/$name.pre-meltora" ]; then
+            undo mv -f "$CONFIG_DIR/$name.pre-meltora" "$CONFIG_DIR/$name"
+        fi
+    done
+}
+
+undo_step_4() {
+    for entry in $LEGACY_DIRECTORIES; do
+        key=${entry%%:*}
+        rest=${entry#*:}
+        [ "$(journal_value "had_$key")" = 1 ] || continue
+        old=$(root_path "${rest%%:*}")
+        new=$(root_path "${rest#*:}")
+        if exists_path "$new" && ! exists_path "$old"; then
+            undo mv "$new" "$old"
+        fi
+    done
+}
+
+undo_step_3() {
+    if user_exists "$RUNNER_USER" && ! user_exists "$LEGACY_USER"; then
+        undo usermod -l "$LEGACY_USER" -d "$(journal_value home)" "$RUNNER_USER"
+    fi
+    if group_exists "$RUNNER_USER" && ! group_exists "$LEGACY_USER"; then
+        undo groupmod -n "$LEGACY_USER" "$RUNNER_USER"
+    fi
+    for subid_file in $SUBID_FILES; do
+        rm -f "$subid_file".meltora.* 2>/dev/null || true
+    done
+    undo rename_subids "$RUNNER_USER" "$LEGACY_USER"
+}
+
+undo_step_2() {
+    if [ "$(journal_value linger)" = 1 ] && [ ! -e "$LINGER_DIR/$LEGACY_USER" ]; then
+        undo loginctl enable-linger "$LEGACY_USER"
+    fi
+}
+
+undo_step_1() {
+    for unit in $LEGACY_UNITS; do
+        if is_alias_link "$SYSTEMD_DIR/$unit"; then undo rm -f "$SYSTEMD_DIR/$unit"; fi
+        if ! exists_path "$SYSTEMD_DIR/$unit" && [ -f "$LEGACY_BACKUP_DIR/$unit" ]; then
+            undo copy_atomic "$LEGACY_BACKUP_DIR/$unit" "$SYSTEMD_DIR/$unit"
+        fi
+    done
+    if ! exists_path "$TMPFILES_DIR/$LEGACY_TMPFILES_NAME" && [ -f "$LEGACY_BACKUP_DIR/$LEGACY_TMPFILES_NAME" ]; then
+        undo copy_atomic "$LEGACY_BACKUP_DIR/$LEGACY_TMPFILES_NAME" "$TMPFILES_DIR/$LEGACY_TMPFILES_NAME"
+    fi
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    for unit in $LEGACY_UNITS; do
+        if [ "$(journal_value "enabled_$(unit_key "$unit")")" = 1 ]; then undo systemctl enable "$unit"; fi
+    done
+}
+
+adoption_rollback() {
+    set +e
+    ROLLBACK_FAILED=0
+    last=$(sed -n 's/^step=//p' "$JOURNAL" | tail -n 1)
+    case "$last" in
+        [1-7]) ;;
+        "") last=0 ;;
+        *) set -e; return 1 ;;
+    esac
+    step=7
+    while [ "$step" -ge 1 ]; do
+        if [ "$last" -ge "$step" ]; then "undo_step_$step"; fi
+        step=$((step - 1))
+    done
+    if [ "$ROLLBACK_FAILED" -eq 0 ]; then
+        rm -rf "$INSTALL_ROOT" || ROLLBACK_FAILED=1
+    fi
+    if [ "$ROLLBACK_FAILED" -eq 0 ]; then
+        rm -f "$JOURNAL"
+        sync
+        set -e
+        return 0
+    fi
+    set -e
+    return 1
+}
 
 restore_link() {
     path=$1
@@ -250,178 +603,348 @@ restore_link() {
     esac
 }
 
-rollback() {
+install_rollback() {
+    restore_link "$CURRENT_LINK" "$PREVIOUS_CURRENT_STATE" "$PREVIOUS_CURRENT_TARGET" || true
+    restore_link "$UPDATER_LINK" "$PREVIOUS_UPDATER_STATE" "$PREVIOUS_UPDATER_TARGET" || true
+    restore_link "$BIN_LINK" "$PREVIOUS_BIN_STATE" "$BIN_TARGET" || true
+    if [ "$UNITS_CHANGED" -eq 1 ]; then
+        for unit in $UNITS; do
+            if [ -f "$ROLLBACK_DIR/$unit" ]; then
+                install -m 0644 "$ROLLBACK_DIR/$unit" "$SYSTEMD_DIR/$unit" || true
+            else
+                rm -f "$SYSTEMD_DIR/$unit" || true
+            fi
+        done
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        if [ "$SOCKET_WAS_ACTIVE" -eq 0 ]; then systemctl stop meltora-runner-updater.socket >/dev/null 2>&1 || true; fi
+        if [ "$SOCKET_WAS_ENABLED" -eq 0 ]; then systemctl disable meltora-runner-updater.socket >/dev/null 2>&1 || true; fi
+        if [ "$UPDATER_WAS_ENABLED" -eq 0 ]; then systemctl disable meltora-runner-updater.service >/dev/null 2>&1 || true; fi
+        if [ "$RUNNER_WAS_ENABLED" -eq 0 ]; then systemctl disable meltora-runner.service >/dev/null 2>&1 || true; fi
+    fi
+    if [ "$TMPFILES_CHANGED" -eq 1 ]; then
+        if [ -f "$ROLLBACK_DIR/$TMPFILES_NAME" ]; then
+            install -m 0644 "$ROLLBACK_DIR/$TMPFILES_NAME" "$TMPFILES_DIR/$TMPFILES_NAME" || true
+        else
+            rm -f "$TMPFILES_DIR/$TMPFILES_NAME" || true
+        fi
+    fi
+    [ "$NEW_SLOT" -eq 0 ] || rm -rf "$TARGET_SLOT"
+    [ "$CREATED_CONFIG" -eq 0 ] || rm -f "$CONFIG_DIR/config.yaml"
+    [ "$CREATED_UPDATER_CONFIG" -eq 0 ] || rm -f "$CONFIG_DIR/updater.yaml"
+    [ "$CREATED_TRUST" -eq 0 ] || rm -f "$CONFIG_DIR/update-trust.json"
+    sync -f "$INSTALL_ROOT" >/dev/null 2>&1 || true
+    sync -f "$(dirname "$BIN_LINK")" >/dev/null 2>&1 || true
+}
+
+on_exit() {
     status=$?
     trap - EXIT HUP INT TERM
+    set +e
     if [ "$COMMITTED" -ne 1 ]; then
-        restore_link "$CURRENT_LINK" "$PREVIOUS_CURRENT_STATE" "$PREVIOUS_CURRENT_TARGET" || true
-        restore_link "$UPDATER_LINK" "$PREVIOUS_UPDATER_STATE" "$PREVIOUS_UPDATER_TARGET" || true
-        case "$PREVIOUS_BIN_STATE" in
-            regular)
-                legacy_tmp="$BIN_LINK.rollback.$$"
-                rm -f "$legacy_tmp"
-                install -m 0755 "$ROLLBACK_DIR/legacy-current" "$legacy_tmp" || true
-                atomic_replace "$legacy_tmp" "$BIN_LINK" || true
-                ;;
-            *)
-                restore_link "$BIN_LINK" "$PREVIOUS_BIN_STATE" "$PREVIOUS_BIN_TARGET" || true
-                ;;
-        esac
-        if [ "$UNITS_CHANGED" -eq 1 ]; then
-            for unit in our-runner.service our-runner-updater.service our-runner-updater.socket; do
-                if [ -f "$ROLLBACK_DIR/$unit" ]; then
-                    install -m 0644 "$ROLLBACK_DIR/$unit" "$SYSTEMD_DIR/$unit" || true
-                else
-                    rm -f "$SYSTEMD_DIR/$unit" || true
-                fi
-            done
-            systemctl daemon-reload >/dev/null 2>&1 || true
-            if [ "$SOCKET_WAS_ACTIVE" -eq 0 ]; then systemctl stop our-runner-updater.socket >/dev/null 2>&1 || true; fi
-            if [ "$SOCKET_WAS_ENABLED" -eq 0 ]; then systemctl disable our-runner-updater.socket >/dev/null 2>&1 || true; fi
-            if [ "$UPDATER_WAS_ENABLED" -eq 0 ]; then systemctl disable our-runner-updater.service >/dev/null 2>&1 || true; fi
-            if [ "$RUNNER_WAS_ENABLED" -eq 0 ]; then systemctl disable our-runner.service >/dev/null 2>&1 || true; fi
-        fi
-        if [ "$TMPFILES_CHANGED" -eq 1 ]; then
-            if [ -f "$ROLLBACK_DIR/our-runner-updater.conf" ]; then
-                install -m 0644 "$ROLLBACK_DIR/our-runner-updater.conf" "$TMPFILES_DIR/our-runner-updater.conf" || true
+        [ "$status" -ne 0 ] || status=1
+        if [ "$ADOPTING" -eq 1 ]; then
+            if adoption_rollback; then
+                printf 'rolled back the adoption; the legacy our-runner install is unchanged\n' >&2
             else
-                rm -f "$TMPFILES_DIR/our-runner-updater.conf" || true
+                printf 'error: the adoption could not be rolled back completely; %s is kept, rerun this installer to retry the rollback\n' "/var/lib/meltora-runner-adoption.journal" >&2
             fi
+        elif [ "$INSTALL_STARTED" -eq 1 ]; then
+            install_rollback
         fi
-        [ "$NEW_SLOT" -eq 0 ] || rm -rf "$TARGET_SLOT"
-        [ "$CREATED_CONFIG" -eq 0 ] || rm -f "$CONFIG_DIR/config.yaml"
-        [ "$CREATED_UPDATER_CONFIG" -eq 0 ] || rm -f "$CONFIG_DIR/updater.yaml"
-        [ "$CREATED_TRUST" -eq 0 ] || rm -f "$CONFIG_DIR/update-trust.json"
-        sync -f "$INSTALL_ROOT" >/dev/null 2>&1 || true
-        sync -f "$(dirname "$BIN_LINK")" >/dev/null 2>&1 || true
     fi
-    rm -rf "$ROLLBACK_DIR"
+    [ -z "$ROLLBACK_DIR" ] || rm -rf "$ROLLBACK_DIR"
     exit "$status"
 }
-trap rollback EXIT HUP INT TERM
 
-if [ ! -e "$CONFIG_DIR/config.yaml" ]; then
-    install -m 0640 "$SCRIPT_DIR/../config.example.yaml" "$CONFIG_DIR/config.yaml"
-    CREATED_CONFIG=1
-    echo "created /etc/our-runner/config.yaml — edit control_plane_url before enrolling"
-elif [ -L "$CONFIG_DIR/config.yaml" ] || [ ! -f "$CONFIG_DIR/config.yaml" ]; then
-    fail "runner configuration must be a regular file"
-fi
-chown root:our-runner "$CONFIG_DIR/config.yaml"
-chmod 0640 "$CONFIG_DIR/config.yaml"
+install_runner() {
+    ensure_real_directory "$INSTALL_ROOT" 0755
+    ensure_real_directory "$VERSIONS_DIR" 0755
+    ensure_real_directory "$MIGRATION_DIR" 0700
+    ensure_real_directory "$(dirname "$BIN_LINK")" 0755
+    ensure_real_directory "$CONFIG_DIR" 0750
+    ensure_real_directory "$RUNNER_STATE" 0700
+    ensure_real_directory "$UPDATER_STATE" 0700
+    ensure_real_directory "$LOG_DIR" 0700
+    ensure_real_directory "$SYSTEMD_DIR" 0755
+    ensure_real_directory "$TMPFILES_DIR" 0755
 
-if [ ! -e "$CONFIG_DIR/updater.yaml" ]; then
-    install -m 0600 "$SCRIPT_DIR/updater.yaml" "$CONFIG_DIR/updater.yaml"
-    CREATED_UPDATER_CONFIG=1
-elif [ -L "$CONFIG_DIR/updater.yaml" ] || [ ! -f "$CONFIG_DIR/updater.yaml" ]; then
-    fail "updater configuration must be a regular file"
-fi
-chown root:root "$CONFIG_DIR/updater.yaml"
-chmod 0600 "$CONFIG_DIR/updater.yaml"
-
-if [ ! -e "$CONFIG_DIR/update-trust.json" ]; then
-    install -m 0600 "$SCRIPT_DIR/update-trust.json" "$CONFIG_DIR/update-trust.json"
-    CREATED_TRUST=1
-elif [ -L "$CONFIG_DIR/update-trust.json" ] || [ ! -f "$CONFIG_DIR/update-trust.json" ]; then
-    fail "update trust store must be a regular file"
-fi
-chown root:root "$CONFIG_DIR/update-trust.json"
-chmod 0600 "$CONFIG_DIR/update-trust.json"
-
-if [ -e "$TARGET_SLOT" ]; then
-    [ -d "$TARGET_SLOT" ] && [ ! -L "$TARGET_SLOT" ] || fail "version slot is not a real directory"
-    for binary in our-runner our-runner-updater; do
-        [ -f "$TARGET_SLOT/$binary" ] && [ ! -L "$TARGET_SLOT/$binary" ] || fail "version slot is incomplete"
-    done
-    cmp -s "$RUNNER_SRC" "$TARGET_SLOT/our-runner" || fail "version slot already exists with a different runner binary"
-    cmp -s "$UPDATER_SRC" "$TARGET_SLOT/our-runner-updater" || fail "version slot already exists with a different updater binary"
-else
-    STAGED_SLOT="$VERSIONS_DIR/.install-$SLOT.$$"
-    ensure_real_directory "$STAGED_SLOT" 0755
-    install -m 0755 "$RUNNER_SRC" "$STAGED_SLOT/our-runner"
-    install -m 0755 "$UPDATER_SRC" "$STAGED_SLOT/our-runner-updater"
-    chown root:root "$STAGED_SLOT/our-runner" "$STAGED_SLOT/our-runner-updater"
-    mv "$STAGED_SLOT" "$TARGET_SLOT"
-    NEW_SLOT=1
-fi
-sync -f "$VERSIONS_DIR"
-
-CURRENT_TMP="$INSTALL_ROOT/.current.$$"
-rm -f "$CURRENT_TMP"
-ln -s "/opt/our-runner/versions/$SLOT" "$CURRENT_TMP"
-atomic_replace "$CURRENT_TMP" "$CURRENT_LINK" || fail "platform mv cannot atomically replace current"
-sync -f "$INSTALL_ROOT"
-
-if [ "$PREVIOUS_UPDATER_STATE" = absent ] || [ "$NORMALIZE_UPDATER_LINK" -eq 1 ]; then
-    INITIAL_UPDATER_SLOT=$SLOT
-    if [ "$PREVIOUS_CURRENT_STATE" = symlink ] && \
-        [ -f "$VERSIONS_DIR/$PREVIOUS_CURRENT_SLOT/our-runner-updater" ] && \
-        [ ! -L "$VERSIONS_DIR/$PREVIOUS_CURRENT_SLOT/our-runner-updater" ]; then
-        INITIAL_UPDATER_SLOT=$PREVIOUS_CURRENT_SLOT
+    if ! user_exists "$RUNNER_USER"; then
+        useradd --system --home-dir /var/lib/meltora-runner --shell /usr/sbin/nologin "$RUNNER_USER"
     fi
-    if [ "$PREVIOUS_UPDATER_STATE" = symlink ]; then
-        INITIAL_UPDATER_SLOT=$PREVIOUS_UPDATER_SLOT
+    chown "$RUNNER_USER:$RUNNER_USER" "$RUNNER_STATE" "$LOG_DIR"
+    chown "root:$RUNNER_USER" "$CONFIG_DIR"
+    chown root:root "$INSTALL_ROOT" "$VERSIONS_DIR" "$MIGRATION_DIR" "$UPDATER_STATE"
+    chmod 0755 "$INSTALL_ROOT" "$VERSIONS_DIR"
+    chmod 0700 "$MIGRATION_DIR" "$UPDATER_STATE" "$RUNNER_STATE" "$LOG_DIR"
+    chmod 0750 "$CONFIG_DIR"
+
+    CREATED_CONFIG=0
+    CREATED_UPDATER_CONFIG=0
+    CREATED_TRUST=0
+    ROLLBACK_DIR="$INSTALL_ROOT/.install-rollback.$$"
+    ensure_real_directory "$ROLLBACK_DIR" 0700
+    NEW_SLOT=0
+    PREVIOUS_CURRENT_STATE=absent
+    PREVIOUS_CURRENT_TARGET=
+    PREVIOUS_CURRENT_SLOT=
+    PREVIOUS_UPDATER_STATE=absent
+    PREVIOUS_UPDATER_TARGET=
+    PREVIOUS_UPDATER_SLOT=
+    NORMALIZE_UPDATER_LINK=0
+    PREVIOUS_BIN_STATE=absent
+    UNITS_CHANGED=0
+    TMPFILES_CHANGED=0
+    RUNNER_WAS_ENABLED=0
+    UPDATER_WAS_ENABLED=0
+    SOCKET_WAS_ENABLED=0
+    SOCKET_WAS_ACTIVE=0
+    if systemctl is-enabled meltora-runner.service >/dev/null 2>&1; then RUNNER_WAS_ENABLED=1; fi
+    if systemctl is-enabled meltora-runner-updater.service >/dev/null 2>&1; then UPDATER_WAS_ENABLED=1; fi
+    if systemctl is-enabled meltora-runner-updater.socket >/dev/null 2>&1; then SOCKET_WAS_ENABLED=1; fi
+    if systemctl is-active meltora-runner-updater.socket >/dev/null 2>&1; then SOCKET_WAS_ACTIVE=1; fi
+
+    if [ -L "$CURRENT_LINK" ]; then
+        PREVIOUS_CURRENT_STATE=symlink
+        PREVIOUS_CURRENT_TARGET=$(readlink "$CURRENT_LINK")
+        case "$PREVIOUS_CURRENT_TARGET" in
+            versions/*)
+                previous_slot=${PREVIOUS_CURRENT_TARGET#versions/}
+                ;;
+            /opt/meltora-runner/versions/*)
+                previous_slot=${PREVIOUS_CURRENT_TARGET#/opt/meltora-runner/versions/}
+                ;;
+            *) fail "existing current link must target a version slot" ;;
+        esac
+        printf '%s\n' "$previous_slot" | grep -Eq '^(initial|[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?)$' || \
+            fail "existing current link has an unsafe version target"
+        PREVIOUS_CURRENT_SLOT=$previous_slot
+    elif [ -e "$CURRENT_LINK" ]; then
+        fail "current must be a symlink"
     fi
-    INITIAL_UPDATER_TARGET="/opt/our-runner/versions/$INITIAL_UPDATER_SLOT/our-runner-updater"
-    UPDATER_TMP="$INSTALL_ROOT/.updater-current.$$"
-    rm -f "$UPDATER_TMP"
-    ln -s "$INITIAL_UPDATER_TARGET" "$UPDATER_TMP"
-    atomic_replace "$UPDATER_TMP" "$UPDATER_LINK" || fail "platform mv cannot atomically replace updater-current"
+
+    if [ -L "$UPDATER_LINK" ]; then
+        PREVIOUS_UPDATER_STATE=symlink
+        PREVIOUS_UPDATER_TARGET=$(readlink "$UPDATER_LINK")
+        case "$PREVIOUS_UPDATER_TARGET" in
+            versions/*/meltora-runner-updater)
+                previous_updater_slot=${PREVIOUS_UPDATER_TARGET#versions/}
+                previous_updater_slot=${previous_updater_slot%/meltora-runner-updater}
+                NORMALIZE_UPDATER_LINK=1
+                ;;
+            /opt/meltora-runner/versions/*/meltora-runner-updater)
+                previous_updater_slot=${PREVIOUS_UPDATER_TARGET#/opt/meltora-runner/versions/}
+                previous_updater_slot=${previous_updater_slot%/meltora-runner-updater}
+                ;;
+            *) fail "existing updater-current link must target a versioned updater binary" ;;
+        esac
+        printf '%s\n' "$previous_updater_slot" | grep -Eq '^(initial|[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?)$' || \
+            fail "existing updater-current link has an unsafe version target"
+        [ -f "$VERSIONS_DIR/$previous_updater_slot/meltora-runner-updater" ] && \
+            [ ! -L "$VERSIONS_DIR/$previous_updater_slot/meltora-runner-updater" ] || \
+            fail "existing updater-current link does not resolve to a regular updater binary"
+        PREVIOUS_UPDATER_SLOT=$previous_updater_slot
+    elif [ -e "$UPDATER_LINK" ]; then
+        fail "updater-current must be a symlink"
+    fi
+
+    if [ -L "$BIN_LINK" ]; then
+        PREVIOUS_BIN_STATE=symlink
+        [ "$(readlink "$BIN_LINK")" = "$BIN_TARGET" ] || \
+            fail "existing /usr/bin/meltora-runner symlink has an unexpected target"
+    elif [ -e "$BIN_LINK" ]; then
+        fail "/usr/bin/meltora-runner exists and is not the installer's symlink"
+    fi
+
+    INSTALL_STARTED=1
+
+    if [ ! -e "$CONFIG_DIR/config.yaml" ]; then
+        install -m 0640 "$SCRIPT_DIR/../config.example.yaml" "$CONFIG_DIR/config.yaml"
+        CREATED_CONFIG=1
+        echo "created /etc/meltora-runner/config.yaml — edit control_plane_url before enrolling"
+    elif [ -L "$CONFIG_DIR/config.yaml" ] || [ ! -f "$CONFIG_DIR/config.yaml" ]; then
+        fail "runner configuration must be a regular file"
+    fi
+    chown "root:$RUNNER_USER" "$CONFIG_DIR/config.yaml"
+    chmod 0640 "$CONFIG_DIR/config.yaml"
+
+    if [ ! -e "$CONFIG_DIR/updater.yaml" ]; then
+        install -m 0600 "$SCRIPT_DIR/updater.yaml" "$CONFIG_DIR/updater.yaml"
+        CREATED_UPDATER_CONFIG=1
+    elif [ -L "$CONFIG_DIR/updater.yaml" ] || [ ! -f "$CONFIG_DIR/updater.yaml" ]; then
+        fail "updater configuration must be a regular file"
+    fi
+    chown root:root "$CONFIG_DIR/updater.yaml"
+    chmod 0600 "$CONFIG_DIR/updater.yaml"
+
+    if [ ! -e "$CONFIG_DIR/update-trust.json" ]; then
+        install -m 0600 "$SCRIPT_DIR/update-trust.json" "$CONFIG_DIR/update-trust.json"
+        CREATED_TRUST=1
+    elif [ -L "$CONFIG_DIR/update-trust.json" ] || [ ! -f "$CONFIG_DIR/update-trust.json" ]; then
+        fail "update trust store must be a regular file"
+    fi
+    chown root:root "$CONFIG_DIR/update-trust.json"
+    chmod 0600 "$CONFIG_DIR/update-trust.json"
+
+    if [ -e "$TARGET_SLOT" ]; then
+        [ -d "$TARGET_SLOT" ] && [ ! -L "$TARGET_SLOT" ] || fail "version slot is not a real directory"
+        for binary in meltora-runner meltora-runner-updater; do
+            [ -f "$TARGET_SLOT/$binary" ] && [ ! -L "$TARGET_SLOT/$binary" ] || fail "version slot is incomplete"
+        done
+        cmp -s "$RUNNER_SRC" "$TARGET_SLOT/meltora-runner" || fail "version slot already exists with a different runner binary"
+        cmp -s "$UPDATER_SRC" "$TARGET_SLOT/meltora-runner-updater" || fail "version slot already exists with a different updater binary"
+    else
+        STAGED_SLOT="$VERSIONS_DIR/.install-$SLOT.$$"
+        ensure_real_directory "$STAGED_SLOT" 0755
+        install -m 0755 "$RUNNER_SRC" "$STAGED_SLOT/meltora-runner"
+        install -m 0755 "$UPDATER_SRC" "$STAGED_SLOT/meltora-runner-updater"
+        chown root:root "$STAGED_SLOT/meltora-runner" "$STAGED_SLOT/meltora-runner-updater"
+        mv "$STAGED_SLOT" "$TARGET_SLOT"
+        NEW_SLOT=1
+    fi
+    sync -f "$VERSIONS_DIR"
+
+    CURRENT_TMP="$INSTALL_ROOT/.current.$$"
+    rm -f "$CURRENT_TMP"
+    ln -s "/opt/meltora-runner/versions/$SLOT" "$CURRENT_TMP"
+    atomic_replace "$CURRENT_TMP" "$CURRENT_LINK" || fail "platform mv cannot atomically replace current"
     sync -f "$INSTALL_ROOT"
-fi
 
-BIN_TMP="$BIN_LINK.install.$$"
-rm -f "$BIN_TMP"
-ln -s /opt/our-runner/current/our-runner "$BIN_TMP"
-atomic_replace "$BIN_TMP" "$BIN_LINK" || fail "platform mv cannot atomically replace /usr/bin/our-runner"
-sync -f "$(dirname "$BIN_LINK")"
-
-for unit in our-runner.service our-runner-updater.service our-runner-updater.socket; do
-    if [ -f "$SYSTEMD_DIR/$unit" ] && [ ! -L "$SYSTEMD_DIR/$unit" ]; then
-        install -m 0600 "$SYSTEMD_DIR/$unit" "$ROLLBACK_DIR/$unit"
-    elif [ -e "$SYSTEMD_DIR/$unit" ] || [ -L "$SYSTEMD_DIR/$unit" ]; then
-        fail "systemd unit path is not a regular file: $unit"
+    if [ "$PREVIOUS_UPDATER_STATE" = absent ] || [ "$NORMALIZE_UPDATER_LINK" -eq 1 ]; then
+        INITIAL_UPDATER_SLOT=$SLOT
+        if [ "$PREVIOUS_CURRENT_STATE" = symlink ] && \
+            [ -f "$VERSIONS_DIR/$PREVIOUS_CURRENT_SLOT/meltora-runner-updater" ] && \
+            [ ! -L "$VERSIONS_DIR/$PREVIOUS_CURRENT_SLOT/meltora-runner-updater" ]; then
+            INITIAL_UPDATER_SLOT=$PREVIOUS_CURRENT_SLOT
+        fi
+        if [ "$PREVIOUS_UPDATER_STATE" = symlink ]; then
+            INITIAL_UPDATER_SLOT=$PREVIOUS_UPDATER_SLOT
+        fi
+        INITIAL_UPDATER_TARGET="/opt/meltora-runner/versions/$INITIAL_UPDATER_SLOT/meltora-runner-updater"
+        UPDATER_TMP="$INSTALL_ROOT/.updater-current.$$"
+        rm -f "$UPDATER_TMP"
+        ln -s "$INITIAL_UPDATER_TARGET" "$UPDATER_TMP"
+        atomic_replace "$UPDATER_TMP" "$UPDATER_LINK" || fail "platform mv cannot atomically replace updater-current"
+        sync -f "$INSTALL_ROOT"
     fi
-    install -m 0644 "$SCRIPT_DIR/systemd/$unit" "$SYSTEMD_DIR/$unit"
-    chown root:root "$SYSTEMD_DIR/$unit"
-done
-UNITS_CHANGED=1
 
-if [ -f "$TMPFILES_DIR/our-runner-updater.conf" ] && [ ! -L "$TMPFILES_DIR/our-runner-updater.conf" ]; then
-    install -m 0600 "$TMPFILES_DIR/our-runner-updater.conf" "$ROLLBACK_DIR/our-runner-updater.conf"
-elif [ -e "$TMPFILES_DIR/our-runner-updater.conf" ] || [ -L "$TMPFILES_DIR/our-runner-updater.conf" ]; then
-    fail "tmpfiles configuration path is not a regular file"
+    BIN_TMP="$BIN_LINK.install.$$"
+    rm -f "$BIN_TMP"
+    ln -s "$BIN_TARGET" "$BIN_TMP"
+    atomic_replace "$BIN_TMP" "$BIN_LINK" || fail "platform mv cannot atomically replace /usr/bin/meltora-runner"
+    if [ "$ADOPTING" -eq 1 ] && [ "$(journal_value compat)" != absent ]; then
+        COMPAT_TMP="$COMPAT_LINK.install.$$"
+        rm -f "$COMPAT_TMP"
+        ln -s "$BIN_TARGET" "$COMPAT_TMP"
+        atomic_replace "$COMPAT_TMP" "$COMPAT_LINK" || fail "platform mv cannot atomically replace /usr/bin/our-runner"
+    fi
+    sync -f "$(dirname "$BIN_LINK")"
+
+    for unit in $UNITS; do
+        if [ -f "$SYSTEMD_DIR/$unit" ] && [ ! -L "$SYSTEMD_DIR/$unit" ]; then
+            install -m 0600 "$SYSTEMD_DIR/$unit" "$ROLLBACK_DIR/$unit"
+        elif [ -e "$SYSTEMD_DIR/$unit" ] || [ -L "$SYSTEMD_DIR/$unit" ]; then
+            fail "systemd unit path is not a regular file: $unit"
+        fi
+        install -m 0644 "$SCRIPT_DIR/systemd/$unit" "$SYSTEMD_DIR/$unit"
+        chown root:root "$SYSTEMD_DIR/$unit"
+    done
+    UNITS_CHANGED=1
+
+    if [ -f "$TMPFILES_DIR/$TMPFILES_NAME" ] && [ ! -L "$TMPFILES_DIR/$TMPFILES_NAME" ]; then
+        install -m 0600 "$TMPFILES_DIR/$TMPFILES_NAME" "$ROLLBACK_DIR/$TMPFILES_NAME"
+    elif [ -e "$TMPFILES_DIR/$TMPFILES_NAME" ] || [ -L "$TMPFILES_DIR/$TMPFILES_NAME" ]; then
+        fail "tmpfiles configuration path is not a regular file"
+    fi
+    install -m 0644 "$SCRIPT_DIR/tmpfiles/$TMPFILES_NAME" "$TMPFILES_DIR/$TMPFILES_NAME"
+    chown root:root "$TMPFILES_DIR/$TMPFILES_NAME"
+    TMPFILES_CHANGED=1
+    sync -f "$CONFIG_DIR"
+    sync -f "$SYSTEMD_DIR"
+    sync -f "$TMPFILES_DIR"
+
+    if [ "$SETUP_ROOTLESS" -eq 1 ]; then
+        command -v dockerd-rootless-setuptool.sh >/dev/null 2>&1 || fail "dockerd-rootless-setuptool.sh not found; install Docker rootless mode first"
+        command -v machinectl >/dev/null 2>&1 || fail "machinectl is required for unattended rootless Docker setup"
+        loginctl enable-linger "$RUNNER_USER" || true
+        machinectl shell "$RUNNER_USER@" /usr/bin/dockerd-rootless-setuptool.sh install
+    fi
+
+    systemctl daemon-reload
+    if [ -z "$DESTDIR" ]; then
+        systemd-tmpfiles --create "$TMPFILES_NAME"
+    fi
+    if [ "$ADOPTING" -eq 1 ]; then
+        for unit in $UNITS; do
+            if [ "$(journal_value "enabled_$(unit_key "$unit")")" = 1 ]; then systemctl enable "$unit"; fi
+        done
+    else
+        systemctl enable meltora-runner.service
+        systemctl enable meltora-runner-updater.service
+        systemctl enable --now meltora-runner-updater.socket
+    fi
+}
+
+trap on_exit EXIT HUP INT TERM
+
+if exists_path "$JOURNAL"; then
+    [ -f "$JOURNAL" ] && [ ! -L "$JOURNAL" ] || fail "/var/lib/meltora-runner-adoption.journal is not a regular file"
+    if ! grep -Fqx committed "$JOURNAL"; then
+        echo "found an unfinished adoption of the legacy our-runner install; rolling it back first"
+        adoption_rollback || fail "the unfinished adoption could not be rolled back completely; /var/lib/meltora-runner-adoption.journal is kept, fix the reported problem and rerun this installer"
+        echo "rolled back the unfinished adoption; the legacy our-runner install is restored"
+    fi
 fi
-install -m 0644 "$SCRIPT_DIR/tmpfiles/our-runner-updater.conf" "$TMPFILES_DIR/our-runner-updater.conf"
-chown root:root "$TMPFILES_DIR/our-runner-updater.conf"
-TMPFILES_CHANGED=1
-sync -f "$CONFIG_DIR"
-sync -f "$SYSTEMD_DIR"
-sync -f "$TMPFILES_DIR"
 
-if [ "$SETUP_ROOTLESS" -eq 1 ]; then
-    command -v dockerd-rootless-setuptool.sh >/dev/null 2>&1 || fail "dockerd-rootless-setuptool.sh not found; install Docker rootless mode first"
-    command -v machinectl >/dev/null 2>&1 || fail "machinectl is required for unattended rootless Docker setup"
-    loginctl enable-linger our-runner || true
-    machinectl shell our-runner@ /usr/bin/dockerd-rootless-setuptool.sh install
+if [ -f "$JOURNAL" ]; then
+    recreated=$(legacy_paths_present 0)
+    if [ -n "$recreated" ]; then
+        fail "this host was adopted as meltora-runner, but an older our-runner installer recreated legacy paths ($recreated). The 0.4.x installer is not supported after the adoption. Remove the recreated our-runner paths (the adopted install lives in /etc/meltora-runner, /var/lib/meltora-runner and /opt/meltora-runner), then rerun this installer"
+    fi
+elif [ -n "$(legacy_paths_present 1)" ]; then
+    adoption_preconditions
+    adoption_begin
+    ADOPTING=1
+    adoption_step_1
+    adoption_step_2
+    adoption_step_3
+    adoption_step_4
+    adoption_step_5
+    adoption_step_6
+    journal_record step=7
+    test_hook step-7-recorded
 fi
 
-systemctl daemon-reload
-if [ -z "$DESTDIR" ]; then
-    systemd-tmpfiles --create our-runner-updater.conf
-fi
-systemctl enable our-runner.service
-systemctl enable our-runner-updater.service
-systemctl enable --now our-runner-updater.socket
+install_runner
 
+if [ "$ADOPTING" -eq 1 ]; then
+    test_hook step-7-done
+    journal_record committed
+fi
 COMMITTED=1
-rm -rf "$ROLLBACK_DIR"
+[ -z "$ROLLBACK_DIR" ] || rm -rf "$ROLLBACK_DIR"
 trap - EXIT HUP INT TERM
 
-echo "installed our-runner in /opt/our-runner/versions/$SLOT"
-echo "automatic updates are fail-closed until /etc/our-runner/update-trust.json is provisioned and enabled is set in updater.yaml"
+echo "installed meltora-runner in /opt/meltora-runner/versions/$SLOT"
+if [ "$ADOPTING" -eq 1 ]; then
+    uid=$(journal_value uid)
+    echo "adopted the legacy our-runner install:"
+    echo "  renamed the user and group $LEGACY_USER to $RUNNER_USER (UID $uid and GID $(journal_value gid) unchanged)"
+    for entry in $LEGACY_DIRECTORIES; do
+        key=${entry%%:*}
+        rest=${entry#*:}
+        if [ "$(journal_value "had_$key")" = 1 ]; then echo "  moved ${rest%%:*} to ${rest#*:}"; fi
+    done
+    echo "  replaced the legacy units with $UNITS; our-runner.service stays an alias until the next minor release"
+    echo "  /usr/bin/our-runner now runs meltora-runner; /opt/our-runner is kept unchanged as the rollback source"
+    if [ -n "$STATE_DIR_NOTE" ]; then echo "  $STATE_DIR_NOTE"; fi
+    echo "next steps:"
+    echo "  1. check the moved install: sudo -u $RUNNER_USER XDG_RUNTIME_DIR=/run/user/$uid DOCKER_HOST=unix:///run/user/$uid/docker.sock meltora-runner doctor --config /etc/meltora-runner/config.yaml"
+    echo "  2. start the runner: sudo systemctl start meltora-runner"
+    exit 0
+fi
+echo "automatic updates are fail-closed until /etc/meltora-runner/update-trust.json is provisioned and enabled is set in updater.yaml"
 echo "next steps:"
-echo "  1. edit /etc/our-runner/config.yaml and enroll the runner"
+echo "  1. edit /etc/meltora-runner/config.yaml and enroll the runner"
 echo "  2. provision the update trust policy, then enable updates"
-echo "  3. restart our-runner-updater.service after enabling updates"
-echo "  4. run doctor and start our-runner.service"
+echo "  3. restart meltora-runner-updater.service after enabling updates"
+echo "  4. run doctor and start meltora-runner.service"

@@ -1,37 +1,40 @@
 [Unit]
-Description=Autonomous Delivery Platform Runner
+Description=Autonomous Delivery Platform Runner Updater
 Documentation=https://github.com/example/app-runner
-After=network-online.target
-Wants=network-online.target our-runner-updater.socket
+Requires=meltora-runner-updater.socket
+After=network-online.target meltora-runner-updater.socket
+Wants=network-online.target
 StartLimitIntervalSec=300
 StartLimitBurst=5
 
 [Service]
 Type=simple
-User=our-runner
-Group=our-runner
-ExecStart=/opt/our-runner/current/our-runner start --config /etc/our-runner/config.yaml
-Restart=always
+User=root
+Group=root
+ExecStart=/opt/meltora-runner/updater-current serve --config /etc/meltora-runner/updater.yaml
+Sockets=meltora-runner-updater.socket
+Restart=on-failure
 RestartSec=5
-Environment=DOCKER_HOST=unix:///run/user/%U/docker.sock
 UMask=0077
+StateDirectory=meltora-runner-updater
+StateDirectoryMode=0700
+MemoryMax=768M
+TasksMax=64
+LimitNOFILE=1024
 
 NoNewPrivileges=true
 ProtectSystem=strict
+ReadWritePaths=/opt/meltora-runner /var/lib/meltora-runner-updater
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
 ProtectHostname=true
+ProtectClock=true
 ProtectProc=invisible
 ProcSubset=pid
 MemoryDenyWriteExecute=true
-StateDirectory=our-runner
-ReadWritePaths=/var/lib/our-runner
-ReadOnlyPaths=/opt/our-runner /etc/our-runner
-StateDirectoryMode=0700
-
 LockPersonality=true
-CapabilityBoundingSet=
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL
 AmbientCapabilities=
 ProtectKernelTunables=true
 ProtectKernelModules=true
@@ -42,6 +45,7 @@ RestrictSUIDSGID=true
 RestrictNamespaces=true
 SystemCallArchitectures=native
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RemoveIPC=true
 
 [Install]
 WantedBy=multi-user.target

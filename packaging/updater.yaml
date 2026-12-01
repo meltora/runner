@@ -1,10 +1,10 @@
 enabled: false
 manifest_url: https://updates.ourplatform.com/updates/stable/manifest.json
 channel: stable
-trust_file: /etc/our-runner/update-trust.json
+trust_file: /etc/meltora-runner/update-trust.json
 allowed_origins:
   - https://updates.ourplatform.com
-expected_runner_user: our-runner
+expected_runner_user: meltora-runner
 prepare_timeout: 2m
 preflight_timeout: 1m
 health_timeout: 2m

@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.ourplatform.our-runner</string>
+    <string>dev.meltora.runner</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/usr/local/bin/our-runner</string>
+        <string>/usr/local/bin/meltora-runner</string>
         <string>start</string>
         <string>--config</string>
-        <string>/etc/our-runner/config.yaml</string>
+        <string>/etc/meltora-runner/config.yaml</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
@@ -21,10 +21,10 @@
     <key>ThrottleInterval</key>
     <integer>5</integer>
     <key>WorkingDirectory</key>
-    <string>/var/lib/our-runner</string>
+    <string>/var/lib/meltora-runner</string>
     <key>StandardOutPath</key>
-    <string>/var/log/our-runner/stdout.log</string>
+    <string>/var/log/meltora-runner/stdout.log</string>
     <key>StandardErrorPath</key>
-    <string>/var/log/our-runner/stderr.log</string>
+    <string>/var/log/meltora-runner/stderr.log</string>
 </dict>
 </plist>
