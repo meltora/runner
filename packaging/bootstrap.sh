@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
 
-# This token is replaced by packaging/scripts/prepare-release.sh during the release build. Source
-# checkouts can set OUR_RUNNER_RELEASE_REPOSITORY explicitly for local testing.
-DEFAULT_RELEASE_REPOSITORY=__OUR_RUNNER_RELEASE_REPOSITORY__
+DEFAULT_RELEASE_REPOSITORY=__MELTORA_RUNNER_RELEASE_REPOSITORY__
+DEFAULT_RELEASE_TAG=__MELTORA_RUNNER_RELEASE_TAG__
+FIRST_MELTORA_RELEASE=v0.5.0
 COSIGN_VERSION=v3.0.6
 COSIGN_OIDC_ISSUER=https://token.actions.githubusercontent.com
 
@@ -18,6 +18,23 @@ fail() {
 
 need_command() {
     command -v "$1" >/dev/null 2>&1 || fail "required command not found: $1"
+}
+
+renamed_setting() {
+    current_name="MELTORA_RUNNER_$1"
+    legacy_name="OUR_RUNNER_$1"
+    eval "current_value=\${$current_name:-}"
+    eval "legacy_value=\${$legacy_name:-}"
+    SETTING=
+    if [ -n "$current_value" ] && [ -n "$legacy_value" ] && [ "$current_value" != "$legacy_value" ]; then
+        fail "set only $current_name; $legacy_name is deprecated and differs"
+    fi
+    if [ -n "$current_value" ]; then
+        SETTING=$current_value
+    elif [ -n "$legacy_value" ]; then
+        printf '%s is deprecated; use %s\n' "$legacy_name" "$current_name" >&2
+        SETTING=$legacy_value
+    fi
 }
 
 file_size() {
@@ -49,12 +66,29 @@ download() {
 
 validate_repository() {
     printf '%s\n' "$1" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || \
-        fail "OUR_RUNNER_RELEASE_REPOSITORY must be in owner/repository form"
+        fail "MELTORA_RUNNER_RELEASE_REPOSITORY must be in owner/repository form"
 }
 
 validate_tag() {
     printf '%s\n' "$1" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$' || \
         fail "release version must be a v-prefixed semantic version"
+}
+
+release_core_at_least() {
+    core=${1#v}
+    major=${core%%.*}
+    rest=${core#*.}
+    minor=${rest%%.*}
+    minimum=${2#v}
+    minimum_major=${minimum%%.*}
+    minimum_rest=${minimum#*.}
+    minimum_minor=${minimum_rest%%.*}
+    [ "$major" -gt "$minimum_major" ] || { [ "$major" -eq "$minimum_major" ] && [ "$minor" -ge "$minimum_minor" ]; }
+}
+
+require_meltora_release() {
+    release_core_at_least "$1" "$FIRST_MELTORA_RELEASE" || \
+        fail "meltora-runner releases start at $FIRST_MELTORA_RELEASE; for $1 use that release's own installer: https://github.com/$RELEASE_REPOSITORY/releases/download/$1/install.sh"
 }
 
 resolve_latest_tag() {
@@ -109,11 +143,14 @@ prepare_cosign() {
     chmod 0700 "$COSIGN"
 }
 
+release_identity() {
+    printf '%s\n' "https://github.com/$RELEASE_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG"
+}
+
 verify_release() {
-    identity="https://github.com/$RELEASE_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG"
     "$COSIGN" verify-blob "$CHECKSUMS" \
         --bundle "$CHECKSUM_BUNDLE" \
-        --certificate-identity "$identity" \
+        --certificate-identity "$(release_identity)" \
         --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" >/dev/null
 
     expected=$(awk -v artifact="$ARTIFACT" '$2 == artifact { print $1 }' "$CHECKSUMS")
@@ -135,45 +172,64 @@ extract_release() {
     fi
     mkdir -p "$EXTRACT_ROOT"
     tar -xzf "$ARCHIVE" -C "$EXTRACT_ROOT"
-    [ -f "$EXTRACT_ROOT/our-runner" ] && [ ! -L "$EXTRACT_ROOT/our-runner" ] || \
-        fail "release archive does not contain a regular our-runner binary"
-    chmod 0755 "$EXTRACT_ROOT/our-runner"
+    [ -f "$EXTRACT_ROOT/meltora-runner" ] && [ ! -L "$EXTRACT_ROOT/meltora-runner" ] || \
+        fail "release archive does not contain a regular meltora-runner binary"
+    chmod 0755 "$EXTRACT_ROOT/meltora-runner"
     if [ "$OS" = linux ]; then
-        [ -f "$EXTRACT_ROOT/our-runner-updater" ] && [ ! -L "$EXTRACT_ROOT/our-runner-updater" ] || \
-            fail "Linux release does not contain a regular our-runner-updater binary"
-        chmod 0755 "$EXTRACT_ROOT/our-runner-updater"
+        [ -f "$EXTRACT_ROOT/meltora-runner-updater" ] && [ ! -L "$EXTRACT_ROOT/meltora-runner-updater" ] || \
+            fail "Linux release does not contain a regular meltora-runner-updater binary"
+        chmod 0755 "$EXTRACT_ROOT/meltora-runner-updater"
+    fi
+}
+
+as_root() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+    else
+        need_command sudo
+        sudo "$@"
     fi
 }
 
 install_linux() {
     installer="$EXTRACT_ROOT/packaging/install.sh"
     [ -f "$installer" ] && [ ! -L "$installer" ] || fail "Linux release is missing packaging/install.sh"
-    set -- --version "$VERSION" "$EXTRACT_ROOT/our-runner" "$EXTRACT_ROOT/our-runner-updater"
-    if [ "${OUR_RUNNER_SETUP_ROOTLESS_DOCKER:-0}" = 1 ]; then
+    set -- --version "$VERSION" "$EXTRACT_ROOT/meltora-runner" "$EXTRACT_ROOT/meltora-runner-updater"
+    if [ "$SETUP_ROOTLESS_DOCKER" = 1 ]; then
         set -- --setup-rootless-docker "$@"
     fi
-    if [ "$(id -u)" -eq 0 ]; then
-        sh "$installer" "$@"
-    else
-        need_command sudo
-        sudo sh "$installer" "$@"
-    fi
-    say "our-runner $TAG installed in /opt/our-runner/versions/$VERSION"
-    say "Next: enroll the runner using the one-time code from your control-plane dashboard."
+    as_root sh "$installer" "$@"
+    say "meltora-runner $TAG installed in /opt/meltora-runner/versions/$VERSION"
+    say "Next: run meltora-runner enroll with the one-time code from your control-plane dashboard, then meltora-runner doctor."
+}
+
+darwin_legacy_job_hint() {
+    for plist in "$DARWIN_ROOT/Library/LaunchDaemons/com.ourplatform.our-runner.plist" \
+        "${HOME:-/nonexistent}/Library/LaunchAgents/com.ourplatform.our-runner.plist"; do
+        [ -e "$plist" ] || continue
+        say "A launchd job for the old name is installed: $plist"
+        case "$plist" in
+            "$DARWIN_ROOT/Library/LaunchDaemons/"*) say "Unload it with: sudo launchctl bootout system $plist" ;;
+            *) say "Unload it with: launchctl bootout gui/$(id -u) $plist" ;;
+        esac
+        say "Then load packaging/launchd/dev.meltora.runner.plist from the release archive as the README describes."
+    done
 }
 
 install_darwin() {
-    destination=/usr/local/bin/our-runner
-    if [ "$(id -u)" -eq 0 ]; then
-        mkdir -p /usr/local/bin
-        install -m 0755 "$EXTRACT_ROOT/our-runner" "$destination"
-    else
-        need_command sudo
-        sudo mkdir -p /usr/local/bin
-        sudo install -m 0755 "$EXTRACT_ROOT/our-runner" "$destination"
+    bin_dir="$DARWIN_ROOT/usr/local/bin"
+    destination="$bin_dir/meltora-runner"
+    legacy="$bin_dir/our-runner"
+    as_root mkdir -p "$bin_dir"
+    as_root install -m 0755 "$EXTRACT_ROOT/meltora-runner" "$destination"
+    if [ -f "$legacy" ] && [ ! -L "$legacy" ]; then
+        as_root mv "$legacy" "$legacy.pre-meltora"
+        as_root ln -s meltora-runner "$legacy"
+        say "Moved the old binary to $legacy.pre-meltora; $legacy now points to meltora-runner."
     fi
-    say "our-runner $TAG installed at $destination"
+    say "meltora-runner $TAG installed at $destination"
     say "macOS is supported for development only; production runners require Linux."
+    darwin_legacy_job_hint
 }
 
 need_command curl
@@ -184,27 +240,38 @@ need_command wc
 need_command tr
 need_command mktemp
 
-RELEASE_REPOSITORY=${OUR_RUNNER_RELEASE_REPOSITORY:-$DEFAULT_RELEASE_REPOSITORY}
-[ "$RELEASE_REPOSITORY" != "__OUR_RUNNER_RELEASE_""REPOSITORY__" ] || \
-    fail "installer template has no release repository; set OUR_RUNNER_RELEASE_REPOSITORY"
+renamed_setting RELEASE_REPOSITORY
+RELEASE_REPOSITORY=${SETTING:-$DEFAULT_RELEASE_REPOSITORY}
+renamed_setting VERSION
+REQUESTED_TAG=$SETTING
+renamed_setting SETUP_ROOTLESS_DOCKER
+SETUP_ROOTLESS_DOCKER=${SETTING:-0}
+
+[ "$RELEASE_REPOSITORY" != "__MELTORA_RUNNER_RELEASE_""REPOSITORY__" ] || \
+    fail "installer template has no release repository; set MELTORA_RUNNER_RELEASE_REPOSITORY"
 validate_repository "$RELEASE_REPOSITORY"
+TAG=${REQUESTED_TAG:-$DEFAULT_RELEASE_TAG}
+[ "$TAG" != "__MELTORA_RUNNER_RELEASE_""TAG__" ] || \
+    fail "installer template has no release tag; set MELTORA_RUNNER_VERSION"
 
 platform
-TAG=${OUR_RUNNER_VERSION:-latest}
 if [ "$TAG" = latest ]; then
     TAG=$(resolve_latest_tag "$RELEASE_REPOSITORY")
 fi
 validate_tag "$TAG"
+require_meltora_release "$TAG"
 VERSION=${TAG#v}
-ARTIFACT="our-runner_${VERSION}_${OS}_${ARCH}.tar.gz"
+ARTIFACT="meltora-runner_${VERSION}_${OS}_${ARCH}.tar.gz"
 RELEASE_URL="https://github.com/$RELEASE_REPOSITORY/releases/download/$TAG"
+DARWIN_ROOT=${DESTDIR:-}
+DARWIN_ROOT=${DARWIN_ROOT%/}
 
 TEMP_PARENT=${TMPDIR:-/tmp}
 case "$TEMP_PARENT" in
     /*) ;;
     *) fail "TMPDIR must be absolute" ;;
 esac
-TEMP_ROOT=$(mktemp -d "$TEMP_PARENT/our-runner-install.XXXXXX")
+TEMP_ROOT=$(mktemp -d "$TEMP_PARENT/meltora-runner-install.XXXXXX")
 case "$TEMP_ROOT" in
     /*) ;;
     *) fail "mktemp did not return an absolute directory" ;;
@@ -221,7 +288,7 @@ CHECKSUMS="$TEMP_ROOT/checksums.txt"
 CHECKSUM_BUNDLE="$TEMP_ROOT/checksums.txt.sigstore.json"
 EXTRACT_ROOT="$TEMP_ROOT/release"
 
-say "Downloading our-runner $TAG for $OS/$ARCH"
+say "Downloading meltora-runner $TAG for $OS/$ARCH"
 download "$RELEASE_URL/$ARTIFACT" "$ARCHIVE" 536870912
 download "$RELEASE_URL/checksums.txt" "$CHECKSUMS" 10485760
 download "$RELEASE_URL/checksums.txt.sigstore.json" "$CHECKSUM_BUNDLE" 1048576

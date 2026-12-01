@@ -3,50 +3,81 @@ set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
-BOOTSTRAP="$REPO_ROOT/packaging/bootstrap.sh"
+BOOTSTRAP=${BOOTSTRAP_UNDER_TEST:-"$REPO_ROOT/packaging/bootstrap.sh"}
 TEST_ROOT=$(mktemp -d)
 trap 'rm -rf "$TEST_ROOT"' EXIT HUP INT TERM
 
 FIXTURES="$TEST_ROOT/fixtures"
 PAYLOAD="$TEST_ROOT/payload"
+LEGACY_PAYLOAD="$TEST_ROOT/legacy-payload"
 FAKE_BIN="$TEST_ROOT/bin"
+TEST_HOME="$TEST_ROOT/home"
 MARKER="$TEST_ROOT/installed"
 COSIGN_LOG="$TEST_ROOT/cosign.log"
-mkdir -p "$FIXTURES" "$PAYLOAD/packaging" "$FAKE_BIN"
+DOWNLOADS="$TEST_ROOT/downloads.log"
+SUDO_LOG="$TEST_ROOT/sudo.log"
+OUT="$TEST_ROOT/out"
+mkdir -p "$FIXTURES" "$PAYLOAD/packaging" "$LEGACY_PAYLOAD/packaging" "$FAKE_BIN" "$TEST_HOME"
 
-cat > "$PAYLOAD/our-runner" <<'EOF'
-#!/bin/sh
-exit 0
-EOF
-chmod 0755 "$PAYLOAD/our-runner"
+fail() {
+    printf 'bootstrap test failed: %s\n' "$*" >&2
+    if [ -f "$OUT" ]; then
+        sed 's/^/  | /' "$OUT" >&2
+    fi
+    exit 1
+}
 
-cat > "$PAYLOAD/our-runner-updater" <<'EOF'
-#!/bin/sh
-exit 0
-EOF
-chmod 0755 "$PAYLOAD/our-runner-updater"
+write_executable() {
+    printf '#!/bin/sh\nexit 0\n' > "$1"
+    chmod 0755 "$1"
+}
 
-cat > "$PAYLOAD/packaging/install.sh" <<'EOF'
+write_executable "$PAYLOAD/meltora-runner"
+write_executable "$PAYLOAD/meltora-runner-updater"
+write_executable "$LEGACY_PAYLOAD/our-runner"
+write_executable "$LEGACY_PAYLOAD/our-runner-updater"
+for payload in "$PAYLOAD" "$LEGACY_PAYLOAD"; do
+    cat > "$payload/packaging/install.sh" <<'EOF'
 #!/bin/sh
 set -eu
 printf '%s\n' "$*" > "$BOOTSTRAP_TEST_MARKER"
 EOF
-chmod 0755 "$PAYLOAD/packaging/install.sh"
+    chmod 0755 "$payload/packaging/install.sh"
+done
 
-ARTIFACT=our-runner_1.2.3_linux_amd64.tar.gz
-tar -C "$PAYLOAD" -czf "$FIXTURES/$ARTIFACT" our-runner our-runner-updater packaging/install.sh
-DARWIN_ARTIFACT=our-runner_1.2.3_darwin_arm64.tar.gz
-tar -C "$PAYLOAD" -czf "$FIXTURES/$DARWIN_ARTIFACT" our-runner
-if command -v sha256sum >/dev/null 2>&1; then
-    DIGEST=$(sha256sum "$FIXTURES/$ARTIFACT" | awk '{print $1}')
-    DARWIN_DIGEST=$(sha256sum "$FIXTURES/$DARWIN_ARTIFACT" | awk '{print $1}')
-else
-    DIGEST=$(shasum -a 256 "$FIXTURES/$ARTIFACT" | awk '{print $1}')
-    DARWIN_DIGEST=$(shasum -a 256 "$FIXTURES/$DARWIN_ARTIFACT" | awk '{print $1}')
-fi
-printf '%s  %s\n' "$DIGEST" "$ARTIFACT" > "$FIXTURES/checksums.txt"
-printf '%s  %s\n' "$DARWIN_DIGEST" "$DARWIN_ARTIFACT" >> "$FIXTURES/checksums.txt"
-printf '%s\n' '{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}' > "$FIXTURES/checksums.txt.sigstore.json"
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    else
+        shasum -a 256 "$1" | awk '{print $1}'
+    fi
+}
+
+write_checksums() {
+    directory=$1
+    : > "$directory/checksums.txt"
+    for archive in "$directory"/*.tar.gz; do
+        printf '%s  %s\n' "$(sha256_of "$archive")" "${archive##*/}" >> "$directory/checksums.txt"
+    done
+    printf '%s\n' '{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}' > "$directory/checksums.txt.sigstore.json"
+}
+
+make_release() {
+    tag=$1
+    version=${tag#v}
+    directory="$FIXTURES/$tag"
+    mkdir -p "$directory"
+    tar -C "$PAYLOAD" -czf "$directory/meltora-runner_${version}_linux_amd64.tar.gz" meltora-runner meltora-runner-updater packaging/install.sh
+    tar -C "$PAYLOAD" -czf "$directory/meltora-runner_${version}_darwin_arm64.tar.gz" meltora-runner
+    write_checksums "$directory"
+}
+
+for tag in v0.5.0 v0.5.0-develop.1 v1.0.0 v0.4.4 v0.4.4-staging.1; do
+    make_release "$tag"
+done
+mkdir -p "$FIXTURES/v0.6.0"
+tar -C "$LEGACY_PAYLOAD" -czf "$FIXTURES/v0.6.0/meltora-runner_0.6.0_linux_amd64.tar.gz" our-runner our-runner-updater packaging/install.sh
+write_checksums "$FIXTURES/v0.6.0"
 
 cat > "$FAKE_BIN/uname" <<'EOF'
 #!/bin/sh
@@ -65,13 +96,7 @@ EOF
 
 cat > "$FAKE_BIN/sudo" <<'EOF'
 #!/bin/sh
-case "${1:-}" in
-    mkdir) exit 0 ;;
-    install)
-        printf '%s\n' "$*" > "$BOOTSTRAP_TEST_MARKER"
-        exit 0
-        ;;
-esac
+printf '%s\n' "$*" >> "$BOOTSTRAP_TEST_SUDO_LOG"
 exec "$@"
 EOF
 
@@ -101,7 +126,7 @@ while [ "$#" -gt 0 ]; do
         --head)
             HEAD=1
             ;;
-        --fail|--silent|--show-error|--location)
+        --fail|--silent|--show-error|--location|--tlsv1.2)
             ;;
         *)
             URL=$1
@@ -112,135 +137,245 @@ done
 test -n "$OUTPUT"
 test -n "$URL"
 if [ "$HEAD" -eq 1 ]; then
-    printf '%s' "${BOOTSTRAP_TEST_LATEST_URL:-https://github.com/acme/app-runner/releases/tag/v1.2.3}"
+    printf '%s' "${BOOTSTRAP_TEST_LATEST_URL:-https://github.com/acme/runner/releases/tag/v0.5.0}"
     exit 0
 fi
-cp "$BOOTSTRAP_TEST_FIXTURES/${URL##*/}" "$OUTPUT"
+printf '%s\n' "$URL" >> "$BOOTSTRAP_TEST_DOWNLOADS"
+release=${URL%/*}
+cp "$BOOTSTRAP_TEST_FIXTURES/${release##*/}/${URL##*/}" "$OUTPUT"
 EOF
 chmod 0755 "$FAKE_BIN"/*
 
-run_installer() {
-    PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
-    OUR_RUNNER_RELEASE_REPOSITORY=acme/app-runner \
-    OUR_RUNNER_VERSION=v1.2.3 \
-    BOOTSTRAP_TEST_FIXTURES="$FIXTURES" \
-    BOOTSTRAP_TEST_MARKER="$MARKER" \
-    BOOTSTRAP_TEST_COSIGN_LOG="$COSIGN_LOG" \
-    sh "$BOOTSTRAP"
+reset_logs() {
+    rm -f "$MARKER" "$COSIGN_LOG" "$DOWNLOADS" "$SUDO_LOG" "$OUT"
 }
 
-run_installer
-test -s "$MARKER"
-grep -q -- '--version 1.2.3' "$MARKER"
-grep -q -- 'our-runner-updater' "$MARKER"
-grep -q -- '--bundle' "$COSIGN_LOG"
-grep -q -- 'https://github.com/acme/app-runner/.github/workflows/release.yml@refs/tags/v1.2.3' "$COSIGN_LOG"
-grep -q -- 'https://token.actions.githubusercontent.com' "$COSIGN_LOG"
+bootstrap() {
+    script=$1
+    shift
+    env -u MELTORA_RUNNER_VERSION -u OUR_RUNNER_VERSION \
+        -u MELTORA_RUNNER_RELEASE_REPOSITORY -u OUR_RUNNER_RELEASE_REPOSITORY \
+        -u MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER -u OUR_RUNNER_SETUP_ROOTLESS_DOCKER -u DESTDIR \
+        PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
+        HOME="$TEST_HOME" \
+        BOOTSTRAP_TEST_FIXTURES="$FIXTURES" \
+        BOOTSTRAP_TEST_MARKER="$MARKER" \
+        BOOTSTRAP_TEST_COSIGN_LOG="$COSIGN_LOG" \
+        BOOTSTRAP_TEST_DOWNLOADS="$DOWNLOADS" \
+        BOOTSTRAP_TEST_SUDO_LOG="$SUDO_LOG" \
+        "$@" sh "$script" >"$OUT" 2>&1
+}
 
-rm -f "$MARKER"
-(
-    unset OUR_RUNNER_VERSION
-    PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
-    OUR_RUNNER_RELEASE_REPOSITORY=acme/app-runner \
-    BOOTSTRAP_TEST_FIXTURES="$FIXTURES" \
-    BOOTSTRAP_TEST_MARKER="$MARKER" \
-    BOOTSTRAP_TEST_COSIGN_LOG="$COSIGN_LOG" \
-    sh "$BOOTSTRAP"
-)
-test -s "$MARKER"
+run_installer() {
+    bootstrap "$BOOTSTRAP" MELTORA_RUNNER_RELEASE_REPOSITORY=acme/runner "$@"
+}
 
-rm -f "$MARKER"
-PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
-OUR_RUNNER_RELEASE_REPOSITORY=acme/app-runner \
-OUR_RUNNER_VERSION=v1.2.3 \
-BOOTSTRAP_TEST_OS=Darwin \
-BOOTSTRAP_TEST_ARCH=arm64 \
-BOOTSTRAP_TEST_FIXTURES="$FIXTURES" \
-BOOTSTRAP_TEST_MARKER="$MARKER" \
-BOOTSTRAP_TEST_COSIGN_LOG="$COSIGN_LOG" \
-sh "$BOOTSTRAP"
-test -s "$MARKER"
-grep -q -- 'install -m 0755' "$MARKER"
-grep -q -- '/usr/local/bin/our-runner' "$MARKER"
+expect_success() {
+    description=$1
+    shift
+    reset_logs
+    run_installer "$@" || fail "$description: installer failed"
+}
 
-# A correctly checksummed Linux archive is still rejected when the privileged
-# updater half of the atomic release is absent.
-cp "$FIXTURES/$ARTIFACT" "$FIXTURES/$ARTIFACT.with-updater"
-cp "$FIXTURES/checksums.txt" "$FIXTURES/checksums.txt.with-updater"
-tar -C "$PAYLOAD" -czf "$FIXTURES/$ARTIFACT" our-runner packaging/install.sh
-if command -v sha256sum >/dev/null 2>&1; then
-    WITHOUT_UPDATER_DIGEST=$(sha256sum "$FIXTURES/$ARTIFACT" | awk '{print $1}')
-else
-    WITHOUT_UPDATER_DIGEST=$(shasum -a 256 "$FIXTURES/$ARTIFACT" | awk '{print $1}')
+expect_refusal() {
+    description=$1
+    message=$2
+    shift 2
+    reset_logs
+    if run_installer "$@"; then
+        fail "$description: installer succeeded"
+    fi
+    grep -Fq -- "$message" "$OUT" || fail "$description: missing message: $message"
+    [ ! -e "$MARKER" ] || fail "$description: installer ran the release installer"
+}
+
+expect_no_download() {
+    [ ! -s "$DOWNLOADS" ] || fail "$1: downloaded $(cat "$DOWNLOADS")"
+}
+
+expect_no_warning() {
+    if grep -q 'deprecated' "$OUT"; then
+        fail "$1: printed a deprecation warning"
+    fi
+}
+
+expect_success "Linux install" MELTORA_RUNNER_VERSION=v0.5.0
+grep -q -- '--version 0.5.0 ' "$MARKER" || fail "Linux install: release installer did not get the version"
+grep -q -- '/meltora-runner ' "$MARKER" || fail "Linux install: release installer did not get meltora-runner"
+grep -q -- '/meltora-runner-updater$' "$MARKER" || fail "Linux install: release installer did not get meltora-runner-updater"
+if grep -q -- '--setup-rootless-docker' "$MARKER"; then
+    fail "Linux install: rootless Docker setup requested by default"
 fi
-printf '%s  %s\n' "$WITHOUT_UPDATER_DIGEST" "$ARTIFACT" > "$FIXTURES/checksums.txt"
-printf '%s  %s\n' "$DARWIN_DIGEST" "$DARWIN_ARTIFACT" >> "$FIXTURES/checksums.txt"
-rm -f "$MARKER"
-if run_installer >/dev/null 2>&1; then
-    echo "Linux archive without updater was accepted" >&2
-    exit 1
+grep -q '^sh .*/packaging/install.sh --version 0.5.0' "$SUDO_LOG" || fail "Linux install: release installer did not run through sudo"
+[ "$(head -n 1 "$DOWNLOADS")" = https://github.com/acme/runner/releases/download/v0.5.0/meltora-runner_0.5.0_linux_amd64.tar.gz ] || \
+    fail "Linux install: downloaded $(head -n 1 "$DOWNLOADS")"
+grep -q -- '--bundle' "$COSIGN_LOG" || fail "Linux install: cosign did not verify a bundle"
+grep -q -- '--certificate-identity https://github.com/acme/runner/.github/workflows/release.yml@refs/tags/v0.5.0 ' "$COSIGN_LOG" || \
+    fail "Linux install: wrong signing identity: $(cat "$COSIGN_LOG")"
+grep -q -- '--certificate-oidc-issuer https://token.actions.githubusercontent.com' "$COSIGN_LOG" || fail "Linux install: wrong issuer"
+grep -Fq 'meltora-runner v0.5.0 installed in /opt/meltora-runner/versions/0.5.0' "$OUT" || fail "Linux install: missing installed line"
+grep -Fq 'meltora-runner enroll' "$OUT" || fail "Linux install: next steps do not name meltora-runner enroll"
+if grep -q 'our-runner' "$OUT"; then
+    fail "Linux install: output names our-runner"
 fi
-test ! -e "$MARKER"
-mv "$FIXTURES/$ARTIFACT.with-updater" "$FIXTURES/$ARTIFACT"
-mv "$FIXTURES/checksums.txt.with-updater" "$FIXTURES/checksums.txt"
+expect_no_warning "Linux install"
 
-cp "$FIXTURES/$ARTIFACT" "$FIXTURES/$ARTIFACT.valid"
-printf '%s\n' tampered >> "$FIXTURES/$ARTIFACT"
-rm -f "$MARKER"
-if run_installer >/dev/null 2>&1; then
-    echo "tampered archive was accepted" >&2
-    exit 1
-fi
-test ! -e "$MARKER"
-mv "$FIXTURES/$ARTIFACT.valid" "$FIXTURES/$ARTIFACT"
+expect_success "legacy version name alone" OUR_RUNNER_VERSION=v0.5.0
+grep -Fq 'OUR_RUNNER_VERSION is deprecated; use MELTORA_RUNNER_VERSION' "$OUT" || fail "legacy version name alone: no deprecation warning"
+[ "$(grep -c 'deprecated' "$OUT")" -eq 1 ] || fail "legacy version name alone: warned more than once"
+grep -q -- '--version 0.5.0 ' "$MARKER" || fail "legacy version name alone: version not used"
 
-rm -f "$MARKER"
-if BOOTSTRAP_TEST_COSIGN_FAIL=1 run_installer >/dev/null 2>&1; then
-    echo "invalid signature was accepted" >&2
-    exit 1
+expect_success "both version names equal" MELTORA_RUNNER_VERSION=v0.5.0 OUR_RUNNER_VERSION=v0.5.0
+expect_no_warning "both version names equal"
+
+expect_refusal "both version names differ" \
+    'set only MELTORA_RUNNER_VERSION; OUR_RUNNER_VERSION is deprecated and differs' \
+    MELTORA_RUNNER_VERSION=v0.5.0 OUR_RUNNER_VERSION=v1.0.0
+expect_no_download "both version names differ"
+
+expect_success "legacy repository name alone" MELTORA_RUNNER_VERSION=v0.5.0 OUR_RUNNER_RELEASE_REPOSITORY=acme/runner
+expect_refusal "both repository names differ" \
+    'set only MELTORA_RUNNER_RELEASE_REPOSITORY; OUR_RUNNER_RELEASE_REPOSITORY is deprecated and differs' \
+    MELTORA_RUNNER_VERSION=v0.5.0 OUR_RUNNER_RELEASE_REPOSITORY=other/runner
+expect_no_download "both repository names differ"
+
+expect_success "rootless Docker with the new name" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER=1
+grep -q -- '^--setup-rootless-docker --version 0.5.0' "$MARKER" || fail "rootless Docker with the new name: flag not passed"
+expect_no_warning "rootless Docker with the new name"
+expect_success "rootless Docker with the legacy name" MELTORA_RUNNER_VERSION=v0.5.0 OUR_RUNNER_SETUP_ROOTLESS_DOCKER=1
+grep -q -- '^--setup-rootless-docker' "$MARKER" || fail "rootless Docker with the legacy name: flag not passed"
+grep -Fq 'OUR_RUNNER_SETUP_ROOTLESS_DOCKER is deprecated; use MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER' "$OUT" || \
+    fail "rootless Docker with the legacy name: no deprecation warning"
+expect_refusal "rootless Docker names differ" \
+    'set only MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER; OUR_RUNNER_SETUP_ROOTLESS_DOCKER is deprecated and differs' \
+    MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER=1 OUR_RUNNER_SETUP_ROOTLESS_DOCKER=0
+
+for tag in v0.5.0-develop.1 v1.0.0; do
+    expect_success "release $tag" MELTORA_RUNNER_VERSION=$tag
+    grep -q -- "--version ${tag#v} " "$MARKER" || fail "release $tag: version not passed"
+done
+
+for tag in v0.4.4 v0.4.4-staging.1; do
+    expect_refusal "pre-rename release $tag" \
+        "meltora-runner releases start at v0.5.0; for $tag use that release's own installer: https://github.com/acme/runner/releases/download/$tag/install.sh" \
+        MELTORA_RUNNER_VERSION=$tag
+    expect_no_download "pre-rename release $tag"
+done
+
+expect_success "latest release" MELTORA_RUNNER_VERSION=latest
+grep -q -- '--version 0.5.0 ' "$MARKER" || fail "latest release: resolved tag not used"
+expect_refusal "latest release before the rename" "meltora-runner releases start at v0.5.0" \
+    MELTORA_RUNNER_VERSION=latest BOOTSTRAP_TEST_LATEST_URL=https://github.com/acme/runner/releases/tag/v0.4.4
+expect_no_download "latest release before the rename"
+
+expect_refusal "archive with the old binary names" "release archive does not contain a regular meltora-runner binary" \
+    MELTORA_RUNNER_VERSION=v0.6.0
+
+ARTIFACT="$FIXTURES/v0.5.0/meltora-runner_0.5.0_linux_amd64.tar.gz"
+cp "$ARTIFACT" "$ARTIFACT.valid"
+cp "$FIXTURES/v0.5.0/checksums.txt" "$FIXTURES/v0.5.0/checksums.txt.valid"
+tar -C "$PAYLOAD" -czf "$ARTIFACT" meltora-runner packaging/install.sh
+write_checksums "$FIXTURES/v0.5.0"
+expect_refusal "Linux archive without the updater" "Linux release does not contain a regular meltora-runner-updater binary" \
+    MELTORA_RUNNER_VERSION=v0.5.0
+mv "$ARTIFACT.valid" "$ARTIFACT"
+mv "$FIXTURES/v0.5.0/checksums.txt.valid" "$FIXTURES/v0.5.0/checksums.txt"
+
+cp "$ARTIFACT" "$ARTIFACT.valid"
+printf '%s\n' tampered >> "$ARTIFACT"
+expect_refusal "tampered archive" "release archive failed SHA-256 verification" MELTORA_RUNNER_VERSION=v0.5.0
+mv "$ARTIFACT.valid" "$ARTIFACT"
+
+reset_logs
+if run_installer MELTORA_RUNNER_VERSION=v0.5.0 BOOTSTRAP_TEST_COSIGN_FAIL=1; then
+    fail "invalid signature was accepted"
 fi
-test ! -e "$MARKER"
+[ ! -e "$MARKER" ] || fail "invalid signature: release installer ran"
+
+DARWIN_ROOT="$TEST_ROOT/darwin-fresh"
+mkdir -p "$DARWIN_ROOT"
+expect_success "macOS fresh install" MELTORA_RUNNER_VERSION=v0.5.0 BOOTSTRAP_TEST_OS=Darwin BOOTSTRAP_TEST_ARCH=arm64 DESTDIR="$DARWIN_ROOT"
+[ -f "$DARWIN_ROOT/usr/local/bin/meltora-runner" ] && [ -x "$DARWIN_ROOT/usr/local/bin/meltora-runner" ] || \
+    fail "macOS fresh install: meltora-runner was not installed"
+[ ! -e "$DARWIN_ROOT/usr/local/bin/our-runner" ] && [ ! -L "$DARWIN_ROOT/usr/local/bin/our-runner" ] || \
+    fail "macOS fresh install: created an our-runner path"
+grep -q 'install -m 0755 .*/meltora-runner '"$DARWIN_ROOT"'/usr/local/bin/meltora-runner$' "$SUDO_LOG" || \
+    fail "macOS fresh install: binary not installed through sudo"
+[ "$(head -n 1 "$DOWNLOADS")" = https://github.com/acme/runner/releases/download/v0.5.0/meltora-runner_0.5.0_darwin_arm64.tar.gz ] || \
+    fail "macOS fresh install: downloaded $(head -n 1 "$DOWNLOADS")"
+grep -Fq 'macOS is supported for development only' "$OUT" || fail "macOS fresh install: no development-only note"
+if grep -q 'launchd job for the old name' "$OUT"; then
+    fail "macOS fresh install: printed a legacy launchd hint"
+fi
+
+DARWIN_ROOT="$TEST_ROOT/darwin-legacy"
+mkdir -p "$DARWIN_ROOT/usr/local/bin" "$DARWIN_ROOT/Library/LaunchDaemons"
+printf 'old binary\n' > "$DARWIN_ROOT/usr/local/bin/our-runner"
+printf '<plist/>\n' > "$DARWIN_ROOT/Library/LaunchDaemons/com.ourplatform.our-runner.plist"
+expect_success "macOS over a legacy install" MELTORA_RUNNER_VERSION=v0.5.0 BOOTSTRAP_TEST_OS=Darwin BOOTSTRAP_TEST_ARCH=arm64 DESTDIR="$DARWIN_ROOT"
+[ -L "$DARWIN_ROOT/usr/local/bin/our-runner" ] && [ "$(readlink "$DARWIN_ROOT/usr/local/bin/our-runner")" = meltora-runner ] || \
+    fail "macOS over a legacy install: our-runner is not a link to meltora-runner"
+[ "$(cat "$DARWIN_ROOT/usr/local/bin/our-runner.pre-meltora")" = 'old binary' ] || \
+    fail "macOS over a legacy install: old binary was not kept"
+grep -Fq "sudo launchctl bootout system $DARWIN_ROOT/Library/LaunchDaemons/com.ourplatform.our-runner.plist" "$OUT" || \
+    fail "macOS over a legacy install: no unload hint for the system job"
+grep -Fq 'dev.meltora.runner.plist' "$OUT" || fail "macOS over a legacy install: no hint to load the new job"
+
+expect_success "macOS rerun over the compatibility link" MELTORA_RUNNER_VERSION=v0.5.0 BOOTSTRAP_TEST_OS=Darwin BOOTSTRAP_TEST_ARCH=arm64 DESTDIR="$DARWIN_ROOT"
+[ "$(readlink "$DARWIN_ROOT/usr/local/bin/our-runner")" = meltora-runner ] || fail "macOS rerun: link changed"
+[ "$(cat "$DARWIN_ROOT/usr/local/bin/our-runner.pre-meltora")" = 'old binary' ] || fail "macOS rerun: backup changed"
+
+DARWIN_ROOT="$TEST_ROOT/darwin-user-agent"
+mkdir -p "$DARWIN_ROOT" "$TEST_HOME/Library/LaunchAgents"
+printf '<plist/>\n' > "$TEST_HOME/Library/LaunchAgents/com.ourplatform.our-runner.plist"
+expect_success "macOS with a legacy user agent" MELTORA_RUNNER_VERSION=v0.5.0 BOOTSTRAP_TEST_OS=Darwin BOOTSTRAP_TEST_ARCH=arm64 DESTDIR="$DARWIN_ROOT"
+grep -Fq "launchctl bootout gui/1000 $TEST_HOME/Library/LaunchAgents/com.ourplatform.our-runner.plist" "$OUT" || \
+    fail "macOS with a legacy user agent: no unload hint"
+rm -rf "$TEST_HOME/Library"
+
+expect_refusal "unsupported operating system" "unsupported operating system: FreeBSD" MELTORA_RUNNER_VERSION=v0.5.0 BOOTSTRAP_TEST_OS=FreeBSD
+expect_no_download "unsupported operating system"
+expect_refusal "unsupported architecture" "unsupported architecture: i686" MELTORA_RUNNER_VERSION=v0.5.0 BOOTSTRAP_TEST_ARCH=i686
+expect_no_download "unsupported architecture"
+
+reset_logs
+if bootstrap "$BOOTSTRAP" MELTORA_RUNNER_VERSION=v0.5.0; then
+    fail "raw template ran without a release repository"
+fi
+grep -Fq 'installer template has no release repository; set MELTORA_RUNNER_RELEASE_REPOSITORY' "$OUT" || \
+    fail "raw template without a repository: wrong message"
+expect_no_download "raw template without a repository"
+
+reset_logs
+if bootstrap "$BOOTSTRAP" MELTORA_RUNNER_RELEASE_REPOSITORY=acme/runner; then
+    fail "raw template ran without a release tag"
+fi
+grep -Fq 'installer template has no release tag; set MELTORA_RUNNER_VERSION' "$OUT" || \
+    fail "raw template without a tag: wrong message"
+expect_no_download "raw template without a tag"
 
 RELEASE_WORK="$TEST_ROOT/release-work"
 mkdir -p "$RELEASE_WORK/packaging"
 cp "$BOOTSTRAP" "$RELEASE_WORK/packaging/bootstrap.sh"
 (
     cd "$RELEASE_WORK"
-    OUR_RUNNER_RELEASE_REPOSITORY=acme/app-runner \
-    OUR_RUNNER_CHANNEL=develop \
-    OUR_RUNNER_CONTROL_PLANE_URL= \
-    sh "$REPO_ROOT/packaging/scripts/prepare-release.sh" v0.0.0 true
+    env -u OUR_RUNNER_RELEASE_REPOSITORY -u OUR_RUNNER_CHANNEL -u OUR_RUNNER_CONTROL_PLANE_URL \
+        MELTORA_RUNNER_RELEASE_REPOSITORY=acme/runner \
+        MELTORA_RUNNER_CHANNEL=develop \
+        MELTORA_RUNNER_CONTROL_PLANE_URL= \
+        sh "$REPO_ROOT/packaging/scripts/prepare-release.sh" v0.5.0 true
 ) >/dev/null
 GENERATED="$RELEASE_WORK/.release/install.sh"
-test -x "$GENERATED"
+[ -x "$GENERATED" ] || fail "prepare-release did not write an executable installer"
 
-run_without_repository() {
-    (
-        unset OUR_RUNNER_RELEASE_REPOSITORY
-        PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
-        OUR_RUNNER_VERSION=v1.2.3 \
-        BOOTSTRAP_TEST_FIXTURES="$FIXTURES" \
-        BOOTSTRAP_TEST_MARKER="$MARKER" \
-        BOOTSTRAP_TEST_COSIGN_LOG="$COSIGN_LOG" \
-        sh "$1"
-    )
-}
+reset_logs
+bootstrap "$GENERATED" || fail "generated installer failed without any setting"
+grep -q -- '--version 0.5.0 ' "$MARKER" || fail "generated installer did not install its stamped tag"
+grep -q -- 'https://github.com/acme/runner/.github/workflows/release.yml@refs/tags/v0.5.0 ' "$COSIGN_LOG" || \
+    fail "generated installer used the wrong signing identity"
 
-rm -f "$MARKER" "$COSIGN_LOG"
-if ! run_without_repository "$GENERATED" >"$TEST_ROOT/generated.out" 2>&1; then
-    cat "$TEST_ROOT/generated.out" >&2
-    echo "generated installer refused to run without OUR_RUNNER_RELEASE_REPOSITORY" >&2
-    exit 1
-fi
-test -s "$MARKER"
-grep -q -- 'https://github.com/acme/app-runner/.github/workflows/release.yml@refs/tags/v1.2.3' "$COSIGN_LOG"
-
-rm -f "$MARKER"
-if run_without_repository "$BOOTSTRAP" >"$TEST_ROOT/template.out" 2>&1; then
-    echo "raw installer template ran without a release repository" >&2
-    exit 1
-fi
-grep -q 'installer template has no release repository' "$TEST_ROOT/template.out"
-test ! -e "$MARKER"
+reset_logs
+bootstrap "$GENERATED" MELTORA_RUNNER_VERSION=v1.0.0 || fail "generated installer refused a requested version"
+grep -q -- '--version 1.0.0 ' "$MARKER" || fail "generated installer ignored MELTORA_RUNNER_VERSION"
 
 echo "bootstrap installer tests passed"

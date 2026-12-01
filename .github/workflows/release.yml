@@ -52,9 +52,9 @@ jobs:
         shell: bash
         env:
           TAG: ${{ github.ref_name }}
-          DEVELOP_URL: ${{ vars.OUR_RUNNER_CONTROL_PLANE_URL_DEVELOP }}
-          STAGING_URL: ${{ vars.OUR_RUNNER_CONTROL_PLANE_URL_STAGING }}
-          PRODUCTION_URL: ${{ vars.OUR_RUNNER_CONTROL_PLANE_URL_PRODUCTION }}
+          DEVELOP_URL: ${{ vars.MELTORA_RUNNER_CONTROL_PLANE_URL_DEVELOP || vars.OUR_RUNNER_CONTROL_PLANE_URL_DEVELOP }}
+          STAGING_URL: ${{ vars.MELTORA_RUNNER_CONTROL_PLANE_URL_STAGING || vars.OUR_RUNNER_CONTROL_PLANE_URL_STAGING }}
+          PRODUCTION_URL: ${{ vars.MELTORA_RUNNER_CONTROL_PLANE_URL_PRODUCTION || vars.OUR_RUNNER_CONTROL_PLANE_URL_PRODUCTION }}
         run: |
           set -euo pipefail
           if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -74,12 +74,12 @@ jobs:
             echo "the $channel control-plane URL variable is not an HTTPS origin" >&2
             exit 1
           fi
-          echo "OUR_RUNNER_CHANNEL=$channel" >> "$GITHUB_ENV"
-          echo "OUR_RUNNER_CONTROL_PLANE_URL=$url" >> "$GITHUB_ENV"
+          echo "MELTORA_RUNNER_CHANNEL=$channel" >> "$GITHUB_ENV"
+          echo "MELTORA_RUNNER_CONTROL_PLANE_URL=$url" >> "$GITHUB_ENV"
           echo "Channel $channel, default control plane: ${url:-none (enroll requires --url)}" >> "$GITHUB_STEP_SUMMARY"
       - name: Check the tag, declared release version and update trust before publishing anything
         env:
-          OUR_RUNNER_RELEASE_REPOSITORY: ${{ github.repository }}
+          MELTORA_RUNNER_RELEASE_REPOSITORY: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: sh packaging/scripts/prepare-release.sh "$TAG" false preflight
       - name: Refuse a tag that already has a release or a job image
@@ -138,6 +138,6 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          OUR_RUNNER_RELEASE_REPOSITORY: ${{ github.repository }}
+          MELTORA_RUNNER_RELEASE_REPOSITORY: ${{ github.repository }}
       - name: Check release artifacts
         run: sh packaging/tests/release_artifacts_test.sh

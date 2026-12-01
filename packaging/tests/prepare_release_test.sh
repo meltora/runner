@@ -37,11 +37,55 @@ new_workspace() {
 prepare() {
     (
         cd "$TEST_ROOT/work"
-        OUR_RUNNER_RELEASE_REPOSITORY=${TEST_REPOSITORY-acme/runner} \
-        OUR_RUNNER_CHANNEL=${TEST_CHANNEL-production} \
-        OUR_RUNNER_CONTROL_PLANE_URL=${TEST_URL-} \
-        sh "$PREPARE" "$@"
+        env -u OUR_RUNNER_RELEASE_REPOSITORY -u OUR_RUNNER_CHANNEL -u OUR_RUNNER_CONTROL_PLANE_URL \
+            MELTORA_RUNNER_RELEASE_REPOSITORY=${TEST_REPOSITORY-acme/runner} \
+            MELTORA_RUNNER_CHANNEL=${TEST_CHANNEL-production} \
+            MELTORA_RUNNER_CONTROL_PLANE_URL=${TEST_URL-} \
+            sh "$PREPARE" "$@"
     )
+}
+
+STUB_BIN="$TEST_ROOT/stub-bin"
+STUB_DOWNLOADS="$TEST_ROOT/stub-downloads.log"
+STUB_COSIGN="$TEST_ROOT/stub-cosign.log"
+mkdir -p "$STUB_BIN"
+cat > "$STUB_BIN/uname" <<'EOF'
+#!/bin/sh
+case "${1:-}" in
+    -s) printf '%s\n' Linux ;;
+    -m) printf '%s\n' x86_64 ;;
+    *) exit 2 ;;
+esac
+EOF
+cat > "$STUB_BIN/curl" <<EOF
+#!/bin/sh
+output=
+url=
+while [ "\$#" -gt 0 ]; do
+    case "\$1" in
+        --output) shift; output=\$1 ;;
+        --connect-timeout|--max-time|--max-filesize|--retry|--proto|--proto-redir|--write-out) shift ;;
+        -*) ;;
+        *) url=\$1 ;;
+    esac
+    shift
+done
+printf '%s\n' "\$url" >> "$STUB_DOWNLOADS"
+printf 'stub\n' > "\$output"
+EOF
+cat > "$STUB_BIN/cosign" <<EOF
+#!/bin/sh
+printf '%s\n' "\$@" > "$STUB_COSIGN"
+exit 1
+EOF
+chmod 0755 "$STUB_BIN"/*
+
+run_generated_without_environment() {
+    rm -f "$STUB_DOWNLOADS" "$STUB_COSIGN"
+    env -i PATH="$STUB_BIN:/usr/bin:/bin" sh "$TEST_ROOT/work/.release/install.sh" >"$TEST_ROOT/generated.out" 2>&1 || true
+    if grep -q 'installer template has no' "$TEST_ROOT/generated.out"; then
+        fail "the generated installer stopped at a template guard: $(cat "$TEST_ROOT/generated.out")"
+    fi
 }
 
 expect_refused() {
@@ -58,10 +102,48 @@ new_workspace
 prepare v1.2.3 false >/dev/null
 installer="$TEST_ROOT/work/.release/install.sh"
 [ -f "$installer" ] || fail "installer was not written"
-grep -q '__OUR_RUNNER_RELEASE_REPOSITORY__' "$installer" && fail "placeholder was not replaced"
+grep -q '__MELTORA_RUNNER_RELEASE_REPOSITORY__' "$installer" && fail "repository placeholder was not replaced"
+grep -q '__MELTORA_RUNNER_RELEASE_TAG__' "$installer" && fail "tag placeholder was not replaced"
 grep -Fqx 'DEFAULT_RELEASE_REPOSITORY=acme/runner' "$installer" || fail "repository was not stamped"
+grep -Fqx 'DEFAULT_RELEASE_TAG=v1.2.3' "$installer" || fail "tag was not stamped"
+grep -Fq '"__MELTORA_RUNNER_RELEASE_""REPOSITORY__"' "$installer" || fail "the repository guard was erased by the substitution"
+grep -Fq '"__MELTORA_RUNNER_RELEASE_""TAG__"' "$installer" || fail "the tag guard was erased by the substitution"
 sh -n "$installer" || fail "installer has a syntax error"
 [ -x "$installer" ] || fail "installer is not executable"
+
+run_generated_without_environment
+[ "$(head -n 1 "$STUB_DOWNLOADS")" = https://github.com/acme/runner/releases/download/v1.2.3/meltora-runner_1.2.3_linux_amd64.tar.gz ] || \
+    fail "the generated installer without settings downloaded: $(cat "$STUB_DOWNLOADS" 2>/dev/null)"
+
+TEST_REPOSITORY=meltora/runner TEST_RELEASE_VERSION=0.5.0 new_workspace
+TEST_REPOSITORY=meltora/runner prepare v0.5.0 false >/dev/null || fail "the v0.5.0 release of meltora/runner was refused"
+run_generated_without_environment
+identity=$(awk 'previous == "--certificate-identity" { print } { previous = $0 }' "$STUB_COSIGN")
+[ "$identity" = https://github.com/meltora/runner/.github/workflows/release.yml@refs/tags/v0.5.0 ] || \
+    fail "the generated installer verifies the identity $identity"
+issuer=$(awk 'previous == "--certificate-oidc-issuer" { print } { previous = $0 }' "$STUB_COSIGN")
+[ "$issuer" = https://token.actions.githubusercontent.com ] || fail "the generated installer verifies the issuer $issuer"
+
+rm -f "$STUB_DOWNLOADS"
+if env -i PATH="$STUB_BIN:/usr/bin:/bin" sh "$REPO_ROOT/packaging/bootstrap.sh" >"$TEST_ROOT/template.out" 2>&1; then
+    fail "the unstamped template ran without settings"
+fi
+grep -Fq 'installer template has no release repository' "$TEST_ROOT/template.out" || fail "the unstamped template passed the repository guard"
+if env -i PATH="$STUB_BIN:/usr/bin:/bin" MELTORA_RUNNER_RELEASE_REPOSITORY=acme/runner sh "$REPO_ROOT/packaging/bootstrap.sh" >"$TEST_ROOT/template.out" 2>&1; then
+    fail "the unstamped template ran without a tag"
+fi
+grep -Fq 'installer template has no release tag; set MELTORA_RUNNER_VERSION' "$TEST_ROOT/template.out" || fail "the unstamped template passed the tag guard"
+[ ! -e "$STUB_DOWNLOADS" ] || fail "the unstamped template downloaded something"
+
+new_workspace
+(
+    cd "$TEST_ROOT/work"
+    env -u MELTORA_RUNNER_RELEASE_REPOSITORY -u MELTORA_RUNNER_CHANNEL -u MELTORA_RUNNER_CONTROL_PLANE_URL \
+        OUR_RUNNER_RELEASE_REPOSITORY=acme/runner OUR_RUNNER_CHANNEL=production \
+        sh "$PREPARE" v1.2.3 false
+) >"$TEST_ROOT/out" 2>&1 && fail "release preparation accepted only the legacy variable names"
+grep -Fq 'MELTORA_RUNNER_RELEASE_REPOSITORY must be in owner/repository form' "$TEST_ROOT/out" || \
+    fail "release preparation with legacy names gave: $(cat "$TEST_ROOT/out")"
 
 new_workspace
 TEST_CHANNEL=staging TEST_URL=https://staging.example.test prepare v1.2.3-staging.4 false >/dev/null || fail "staging tag refused"
@@ -74,6 +156,10 @@ TEST_REPOSITORY= expect_refused "a missing repository" v1.2.3 false
 TEST_REPOSITORY='acme/runner|x' expect_refused "a repository with a separator" v1.2.3 false
 TEST_REPOSITORY='acme' expect_refused "a repository without an owner" v1.2.3 false
 TEST_CHANNEL= expect_refused "a missing channel" v1.2.3 false
+grep -Fq 'MELTORA_RUNNER_CHANNEL must be develop, staging or production' "$TEST_ROOT/out" || \
+    fail "a missing channel gave: $(cat "$TEST_ROOT/out")"
+TEST_CHANNEL=develop expect_refused "a snapshot tag with a sed separator" 'v1.2.3|x' true
+TEST_CHANNEL=develop expect_refused "a snapshot tag that is not a version" 'main' true
 TEST_CHANNEL=nightly expect_refused "an unknown channel" v1.2.3 false
 TEST_CHANNEL=develop expect_refused "a production tag on the develop channel" v1.2.3 false
 TEST_CHANNEL=production expect_refused "a staging tag on the production channel" v1.2.3-staging.1 false
@@ -173,5 +259,15 @@ preflight_step=$(awk '
 if printf '%s\n' "$preflight_step" | grep -Eq '^        (if|continue-on-error):'; then
     fail "the release.yml preflight step can be skipped or ignored"
 fi
+
+for channel in DEVELOP STAGING PRODUCTION; do
+    grep -Fq "\${{ vars.MELTORA_RUNNER_CONTROL_PLANE_URL_$channel || vars.OUR_RUNNER_CONTROL_PLANE_URL_$channel }}" "$WORKFLOW" || \
+        fail "release.yml does not fall back to the legacy $channel control plane variable"
+done
+if grep -Eq '^ +OUR_RUNNER_(RELEASE_REPOSITORY|CHANNEL|CONTROL_PLANE_URL)[:=]|"OUR_RUNNER_(CHANNEL|CONTROL_PLANE_URL)=' "$WORKFLOW"; then
+    fail "release.yml still passes a legacy build variable to the release"
+fi
+grep -q 'MELTORA_RUNNER_RELEASE_REPOSITORY: \${{ github.repository }}' "$WORKFLOW" || \
+    fail "release.yml does not pass the repository as MELTORA_RUNNER_RELEASE_REPOSITORY"
 
 printf 'prepare release tests passed\n'
