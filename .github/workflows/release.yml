@@ -98,14 +98,16 @@ jobs:
           repository="ghcr.io/$owner/$name-job"
           sh packaging/scripts/refuse-published-tag.sh "$TAG" "$repository"
           echo "JOB_IMAGE_REPOSITORY=$repository" >> "$GITHUB_ENV"
-      - name: Run the format, vet and test gates on the tagged commit
-        run: sh scripts/check.sh format vet test
+      - name: Run the format, vet, name and test gates on the tagged commit
+        run: sh scripts/check.sh format vet names test
       - name: Run packaging tests
         run: |
           sh packaging/tests/prepare_release_test.sh
           sh packaging/tests/published_tag_test.sh
           sh packaging/tests/bootstrap_test.sh
           sh packaging/tests/systemd_test.sh
+          sh packaging/tests/install_test.sh
+          sh packaging/tests/legacy_adoption_test.sh
           sh packaging/tests/release_artifacts_fixture_test.sh
           sh packaging/tests/fresh_host_doctor_test.sh
       - name: Build, push, sign and verify the job image

@@ -5,7 +5,12 @@ GOVULNCHECK_VERSION=v1.8.0
 GOSEC_VERSION=v2.29.0
 
 usage() {
-	echo "usage: sh scripts/check.sh [format|vet|test|vuln|sec|all]..." >&2
+	echo "usage: sh scripts/check.sh [format|vet|names|test|vuln|sec|all]..." >&2
+}
+
+check_names() {
+	sh scripts/check-legacy-names_test.sh
+	sh scripts/check-legacy-names.sh
 }
 
 check_format() {
@@ -39,7 +44,7 @@ if [ "$#" -eq 0 ]; then
 fi
 for check in "$@"; do
 	case "$check" in
-	format | vet | test | vuln | sec | all) ;;
+	format | vet | names | test | vuln | sec | all) ;;
 	*)
 		usage
 		exit 2
@@ -51,7 +56,7 @@ cd "$(dirname "$0")/.."
 for check in "$@"; do
 	steps=$check
 	if [ "$check" = all ]; then
-		steps="format vet test vuln sec"
+		steps="format vet names test vuln sec"
 	fi
 	for step in $steps; do
 		echo "==> $step" >&2
