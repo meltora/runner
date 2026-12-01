@@ -43,6 +43,14 @@ func TestPlaceholderJobImageFailsWithTheFixCommand(t *testing.T) {
 	}
 }
 
+func TestPlaceholderJobImageIsReportedOnlyUnderDockerIsolation(t *testing.T) {
+	for _, mode := range []string{"direct", ""} {
+		if check, ok := checkPlaceholderJobImage(Options{Isolation: mode, JobImage: placeholderTestJobImage}); ok {
+			t.Fatalf("isolation %q reported a job-image row: %+v", mode, check)
+		}
+	}
+}
+
 func TestPlaceholderJobImageWithoutAConfigFileNamesTheKey(t *testing.T) {
 	check, ok := checkPlaceholderJobImage(Options{Isolation: "docker", JobImage: placeholderTestJobImage})
 	if !ok || check.Status != Fail || !strings.Contains(check.Detail, "set job_image in the runner configuration") {

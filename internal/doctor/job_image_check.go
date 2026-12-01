@@ -5,7 +5,7 @@ import "strings"
 const placeholderJobImageRegistry = "registry.example.com/"
 
 func checkPlaceholderJobImage(opts Options) (Check, bool) {
-	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(opts.JobImage)), placeholderJobImageRegistry) {
+	if opts.Isolation != "docker" || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(opts.JobImage)), placeholderJobImageRegistry) {
 		return Check{}, false
 	}
 	where := "the runner configuration"
