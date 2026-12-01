@@ -211,3 +211,22 @@ func TestParseRootsFileRefusesInvalidRoots(t *testing.T) {
 		t.Fatalf("valid roots file = %v, %v", parsed, err)
 	}
 }
+
+func TestOverridePathReadsTheNewAndTheLegacyName(t *testing.T) {
+	if OverrideEnvironment != "MELTORA_RUNNER_DEVELOPMENT_TRUST_ROOTS_FILE" {
+		t.Fatalf("OverrideEnvironment = %q", OverrideEnvironment)
+	}
+	t.Setenv("MELTORA_RUNNER_DEVELOPMENT_TRUST_ROOTS_FILE", "")
+	t.Setenv("OUR_RUNNER_DEVELOPMENT_TRUST_ROOTS_FILE", "/legacy/roots.json")
+	if path, err := OverridePath(); err != nil || path != "/legacy/roots.json" {
+		t.Fatalf("legacy override = %q, %v", path, err)
+	}
+	t.Setenv("MELTORA_RUNNER_DEVELOPMENT_TRUST_ROOTS_FILE", "/new/roots.json")
+	if _, err := OverridePath(); err == nil || !strings.Contains(err.Error(), "set only MELTORA_RUNNER_DEVELOPMENT_TRUST_ROOTS_FILE") {
+		t.Fatalf("conflicting override names were accepted: %v", err)
+	}
+	t.Setenv("OUR_RUNNER_DEVELOPMENT_TRUST_ROOTS_FILE", "")
+	if path, err := OverridePath(); err != nil || path != "/new/roots.json" {
+		t.Fatalf("new override = %q, %v", path, err)
+	}
+}

@@ -28,7 +28,7 @@ func Run(ctx context.Context, opts Options) Report {
 	return RunWithDependencies(ctx, opts, Dependencies{
 		SystemChecks: func(ctx context.Context, opts Options) []Check { return runSystemChecks(ctx, opts).Checks },
 		LookPath:     exec.LookPath, Stat: os.Stat,
-		PlatformTrustRoots: defaultPlatformTrustRoots(opts, os.Getenv(trustroot.OverrideEnvironment)),
+		PlatformTrustRoots: defaultPlatformTrustRoots(opts),
 		ClaudeLogin:        isolation.HostClaudeLogin, Now: time.Now,
 	})
 }

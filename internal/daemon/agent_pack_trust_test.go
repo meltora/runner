@@ -402,3 +402,21 @@ func TestCapabilityReportsTheRootsAndTheCurrentlyTrustedKeys(t *testing.T) {
 		t.Fatalf("release build advertised a hand-written key: %v", trusted)
 	}
 }
+
+func TestOpenAgentPackTrustReadsTheLegacyOverrideNameAndRefusesAConflict(t *testing.T) {
+	root := newTrustTestKey(t)
+	withReleaseChannel(t, "")
+	t.Setenv(trustroot.OverrideEnvironment, "")
+	t.Setenv("OUR_RUNNER_DEVELOPMENT_TRUST_ROOTS_FILE", writeTrustOverride(t, root))
+	trust, err := openAgentPackTrust(config.Config{StateDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if trust.store.Roots().Source != trustroot.SourceDevelopmentOverride {
+		t.Fatalf("legacy override name was ignored: %+v", trust.store.Roots())
+	}
+	t.Setenv(trustroot.OverrideEnvironment, writeTrustOverride(t, root))
+	if _, err := openAgentPackTrust(config.Config{StateDir: t.TempDir()}); err == nil || !strings.Contains(err.Error(), "is deprecated and differs") {
+		t.Fatalf("conflicting override names were accepted: %v", err)
+	}
+}

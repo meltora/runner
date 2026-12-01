@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	v1 "github.com/example/app-runner/api/runner/v1"
@@ -27,7 +26,11 @@ func openAgentPackTrust(cfg config.Config) (*agentPackTrust, error) {
 	if !developmentBuild && len(cfg.AgentPackPublicKeys) != 0 {
 		return nil, fmt.Errorf("agent_pack_public_keys is honoured only by development builds; remove it from the runner configuration")
 	}
-	roots, err := trustroot.Resolve(Channel, os.Getenv(trustroot.OverrideEnvironment))
+	overridePath, err := trustroot.OverridePath()
+	if err != nil {
+		return nil, err
+	}
+	roots, err := trustroot.Resolve(Channel, overridePath)
 	if err != nil {
 		return nil, err
 	}

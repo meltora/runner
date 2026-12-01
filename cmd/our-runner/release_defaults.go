@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/example/app-runner/internal/agentpack/trustroot"
@@ -41,7 +40,11 @@ func writeVersion(output io.Writer) {
 }
 
 func platformTrustRootsSummary() string {
-	roots, err := trustroot.Resolve(daemon.Channel, os.Getenv(trustroot.OverrideEnvironment))
+	overridePath, err := trustroot.OverridePath()
+	if err != nil {
+		return "unavailable"
+	}
+	roots, err := trustroot.Resolve(daemon.Channel, overridePath)
 	if err != nil {
 		return "unavailable"
 	}

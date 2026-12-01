@@ -6,14 +6,20 @@ import (
 	"io/fs"
 	"sort"
 
+	"github.com/example/app-runner/internal/legacyenv"
 	"github.com/example/app-runner/internal/safeio"
 )
 
 const (
 	SourceEmbedded            = "embedded"
 	SourceDevelopmentOverride = "development_override"
-	OverrideEnvironment       = "OUR_RUNNER_DEVELOPMENT_TRUST_ROOTS_FILE"
+	OverrideSuffix            = "DEVELOPMENT_TRUST_ROOTS_FILE"
+	OverrideEnvironment       = legacyenv.Prefix + OverrideSuffix
 )
+
+func OverridePath() (string, error) {
+	return legacyenv.Lookup(OverrideSuffix)
+}
 
 //go:embed roots/*.json
 var committedRoots embed.FS

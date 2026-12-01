@@ -49,8 +49,12 @@ func platformTrustCheck(opts Options, deps Dependencies) Check {
 	return Check{Name: platformTrustCheckName, Status: Warn, Detail: "Platform trust not yet delivered: no signed key set has reached this runner"}
 }
 
-func defaultPlatformTrustRoots(opts Options, overridePath string) func() (trustroot.Roots, error) {
+func defaultPlatformTrustRoots(opts Options) func() (trustroot.Roots, error) {
 	return func() (trustroot.Roots, error) {
+		overridePath, err := trustroot.OverridePath()
+		if err != nil {
+			return trustroot.Roots{}, err
+		}
 		return trustroot.Resolve(opts.BuildChannel, overridePath)
 	}
 }
