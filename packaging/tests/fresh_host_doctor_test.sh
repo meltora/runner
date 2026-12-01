@@ -23,15 +23,29 @@ for tool in sh cat grep sed awk mktemp rm tr wc head chmod mkdir env dirname cut
 done
 
 stub() {
-    printf '#!/bin/sh\n%s\n' "$2" > "$FAKE_BIN/$1"
+    if [ "$#" -ge 2 ]; then
+        printf '#!/bin/sh\n%s\n' "$2" > "$FAKE_BIN/$1"
+    else
+        { printf '#!/bin/sh\n'; cat; } > "$FAKE_BIN/$1"
+    fi
     chmod 0755 "$FAKE_BIN/$1"
 }
 
-stub id 'case "$*" in "-u") printf "%s\n" "${FRESH_TEST_EUID:-0}" ;; "-u meltora-runner") printf "%s\n" 991 ;; *) exit 1 ;; esac'
-stub install 'printf "install %s\n" "$*" >> "$FRESH_TEST_LOG"'
-stub rm 'printf "root-rm %s\n" "$*" >> "$FRESH_TEST_LOG"; exec /bin/rm "$@"'
-stub stat 'printf "root-stat %s\n" "$*" >> "$FRESH_TEST_LOG"; printf "%s\n" "${FRESH_TEST_CODE_STAT:-regular file 991 600}"'
-stub systemctl 'case "$*" in "is-enabled meltora-runner.service") printf "%s\n" "${FRESH_TEST_SERVICE_STATE:-enabled}" ;; "is-active meltora-runner-updater.socket") printf "%s\n" "${FRESH_TEST_SOCKET_STATE:-active}" ;; *) exit 1 ;; esac'
+stub id <<'EOF'
+case "$*" in "-u") printf "%s\n" "${FRESH_TEST_EUID:-0}" ;; "-u meltora-runner") printf "%s\n" 991 ;; *) exit 1 ;; esac
+EOF
+stub install <<'EOF'
+printf "install %s\n" "$*" >> "$FRESH_TEST_LOG"
+EOF
+stub rm <<'EOF'
+printf "root-rm %s\n" "$*" >> "$FRESH_TEST_LOG"; exec /bin/rm "$@"
+EOF
+stub stat <<'EOF'
+printf "root-stat %s\n" "$*" >> "$FRESH_TEST_LOG"; printf "%s\n" "${FRESH_TEST_CODE_STAT:-regular file 991 600}"
+EOF
+stub systemctl <<'EOF'
+case "$*" in "is-enabled meltora-runner.service") printf "%s\n" "${FRESH_TEST_SERVICE_STATE:-enabled}" ;; "is-active meltora-runner-updater.socket") printf "%s\n" "${FRESH_TEST_SOCKET_STATE:-active}" ;; *) exit 1 ;; esac
+EOF
 for tool in curl tar loginctl dockerd-rootless-setuptool.sh newuidmap newgidmap docker; do
     stub "$tool" 'exit 0'
 done
@@ -39,12 +53,32 @@ cat > "$FAKE_BIN/runuser" <<'EOF'
 #!/bin/sh
 printf 'runuser %s\n' "$*" >> "$FRESH_TEST_LOG"
 [ "$1" = -u ] && [ "$2" = meltora-runner ] && [ "$3" = -- ] || exit 97
-case "$*" in
+call="$*"
+shift 3
+for arg do
+    shift
+    [ "$arg" != /var/lib/meltora-runner/state/enrollment-code ] || arg=$FRESH_TEST_CODE_COPY
+    set -- "$@" "$arg"
+done
+case "$call" in
     *" version") printf 'meltora-runner %s\nchannel: %s\n' "${FRESH_TEST_INSTALLED_VERSION:-1.2.3}" "${FRESH_TEST_CHANNEL:-production}" ;;
-    *" enroll "*) if [ "${FRESH_TEST_INTERRUPT_ENROLL:-0}" = 1 ]; then kill -TERM "$PPID"; fi; exit 0 ;;
+    *" enroll "*)
+        cat "$FRESH_TEST_CODE_COPY" > "$FRESH_TEST_ENROLLED_CODE"
+        /usr/bin/stat -c 'enrolled-code %F %a' "$FRESH_TEST_CODE_COPY" >> "$FRESH_TEST_LOG"
+        if [ "${FRESH_TEST_INTERRUPT_ENROLL:-0}" = 1 ]; then kill -TERM "$PPID"; fi
+        exit 0 ;;
     *" doctor "*) cat "$FRESH_TEST_DOCTOR_OUTPUT"; exit "${FRESH_TEST_DOCTOR_STATUS:-0}" ;;
-    "-u meltora-runner -- tee "*) cat > "$FRESH_TEST_CODE_COPY"; exit 0 ;;
-    "-u meltora-runner -- rm "*) [ "${FRESH_TEST_RUNNER_RM_FAILS:-0}" = 0 ] || exit 1; exit 0 ;;
+    "-u meltora-runner -- tee "*) cat > "$2"; exit 0 ;;
+    "-u meltora-runner -- chmod "*|"-u meltora-runner -- sh -c "*) exec "$@" ;;
+    "-u meltora-runner -- rm "*)
+        if [ "${FRESH_TEST_RUNNER_RM_FAILS:-0}" = 1 ] && [ -e "$FRESH_TEST_CODE_COPY" ]; then exit 1; fi
+        shift
+        /bin/rm "$@" || exit 1
+        if [ -n "${FRESH_TEST_PLANT_LINK:-}" ] && [ ! -e "$FRESH_TEST_PLANT_MARK" ]; then
+            : > "$FRESH_TEST_PLANT_MARK"
+            /bin/ln -s "$FRESH_TEST_PLANT_LINK" "$FRESH_TEST_CODE_COPY"
+        fi
+        exit 0 ;;
     *) exit 0 ;;
 esac
 EOF
@@ -61,7 +95,10 @@ CODE="$TEST_ROOT/enrollment-code"
 printf '%s\n' 'one-time-code' > "$CODE"
 OS_RELEASE="$TEST_ROOT/os-release"
 DOCTOR_OUTPUT="$TEST_ROOT/doctor.out"
-CODE_COPY="$TEST_ROOT/runner-code-copy"
+CODE_COPY="$TEST_ROOT/state/enrollment-code"
+ENROLLED_CODE="$TEST_ROOT/enrolled-code"
+OUTSIDE="$TEST_ROOT/outside"
+PLANT_MARK="$TEST_ROOT/planted"
 TARGET_PATH=/var/lib/meltora-runner/state/enrollment-code
 
 green_doctor() {
@@ -87,6 +124,7 @@ run_check() {
         FRESH_TEST_INSTALLED_VERSION="${INSTALLED_VERSION:-1.2.3}" FRESH_TEST_CHANNEL="${INSTALLED_CHANNEL:-production}" \
         FRESH_TEST_SERVICE_STATE="${SERVICE_STATE:-enabled}" FRESH_TEST_SOCKET_STATE="${SOCKET_STATE:-active}" \
         FRESH_TEST_INTERRUPT_ENROLL="${INTERRUPT_ENROLL:-0}" FRESH_TEST_CODE_COPY="$CODE_COPY" \
+        FRESH_TEST_ENROLLED_CODE="$ENROLLED_CODE" FRESH_TEST_PLANT_LINK="${PLANT_LINK:-}" FRESH_TEST_PLANT_MARK="$PLANT_MARK" \
         FRESH_TEST_CODE_STAT="${CODE_STAT:-regular file 991 600}" FRESH_TEST_RUNNER_RM_FAILS="${RUNNER_RM_FAILS:-0}" \
         FRESH_HOST_OS_RELEASE="$OS_RELEASE" \
         sh "$CHECK" --version "${VERSION_ARG:-v1.2.3}" --installer "$INSTALLER" \
@@ -105,6 +143,10 @@ expect_refused() {
 }
 
 reset() {
+    rm -rf "$TEST_ROOT/state" "$OUTSIDE" "$PLANT_MARK" "$ENROLLED_CODE"
+    mkdir -p "$TEST_ROOT/state" "$OUTSIDE"
+    printf '%s\n' victim > "$OUTSIDE/victim"
+    chmod 0644 "$OUTSIDE/victim"
     printf 'ID=ubuntu\nVERSION_ID="24.04"\n' > "$OS_RELEASE"
     green_doctor
     for tool in newuidmap newgidmap; do
@@ -137,14 +179,43 @@ assert_root_kept_out() {
     fi
 }
 assert_root_kept_out 'green host'
-grep -Fqx "runuser -u meltora-runner -- tee $TARGET_PATH" "$LOG" || fail "the enrollment code was not written as meltora-runner: $(cat "$LOG")"
-cmp -s "$CODE" "$CODE_COPY" || fail 'the runner did not receive the enrollment code on standard input'
-grep -Fqx "runuser -u meltora-runner -- chmod 0600 $TARGET_PATH" "$LOG" || fail "the enrollment code copy was not made 0600 as meltora-runner"
+CREATE_CALL="runuser -u meltora-runner -- sh -c set -C; umask 077; cat > \"\$1\" sh $TARGET_PATH"
+grep -Fqx "$CREATE_CALL" "$LOG" || fail "the enrollment code was not created exclusively as meltora-runner: $(cat "$LOG")"
+cmp -s "$CODE" "$ENROLLED_CODE" || fail 'the runner did not receive the enrollment code on standard input'
+grep -Fqx 'enrolled-code regular file 600' "$LOG" || fail "the enrollment code copy was not a 0600 regular file at enrollment: $(cat "$LOG")"
+[ ! -e "$CODE_COPY" ] && [ ! -L "$CODE_COPY" ] || fail 'the enrollment code copy was left behind'
 grep -Fqx "root-stat -c %F %u %a $TARGET_PATH" "$LOG" || fail "the enrollment code copy was not checked with stat: $(cat "$LOG")"
-tee_line=$(grep -n -- '-- tee ' "$LOG" | cut -d: -f1)
+clear_line=$(grep -n -- "-- rm -f $TARGET_PATH" "$LOG" | head -n 1 | cut -d: -f1)
+create_line=$(grep -n -Fx -- "$CREATE_CALL" "$LOG" | cut -d: -f1)
 stat_line=$(grep -n '^root-stat ' "$LOG" | cut -d: -f1)
 enroll_line=$(grep -n ' enroll ' "$LOG" | cut -d: -f1)
-[ "$tee_line" -lt "$stat_line" ] && [ "$stat_line" -lt "$enroll_line" ] || fail 'the code copy was not written and checked before enrollment'
+[ "$clear_line" -lt "$create_line" ] && [ "$create_line" -lt "$stat_line" ] && [ "$stat_line" -lt "$enroll_line" ] || \
+    fail 'the code path was not cleared, created and checked before enrollment'
+
+assert_outside_untouched() {
+    [ "$(cat "$OUTSIDE/victim")" = victim ] || fail "$1: the link target outside state/ was written: $(cat "$OUTSIDE/victim")"
+    [ "$(/usr/bin/stat -c %a "$OUTSIDE/victim")" = 644 ] || fail "$1: the mode of the link target outside state/ was changed"
+    [ ! -e "$OUTSIDE/new" ] || fail "$1: a file was created outside state/ through the link"
+}
+
+for planted in victim new; do
+    reset
+    ln -s "$OUTSIDE/$planted" "$CODE_COPY"
+    run_check || fail "a pre-planted enrollment-code link to $planted stopped the enrollment: $(cat "$TEST_ROOT/out")"
+    assert_outside_untouched "a pre-planted enrollment-code link to $planted"
+    cmp -s "$CODE" "$ENROLLED_CODE" || fail "the runner enrolled without the code after a pre-planted link to $planted"
+    grep -Fqx 'enrolled-code regular file 600' "$LOG" || fail "the code was not a fresh 0600 regular file after a pre-planted link to $planted: $(cat "$LOG")"
+    assert_root_kept_out "a pre-planted enrollment-code link to $planted"
+done
+
+for planted in victim new; do
+    reset
+    PLANT_LINK="$OUTSIDE/$planted" expect_refused "an enrollment-code link to $planted planted after the path was cleared" "could not create $TARGET_PATH"
+    grep -q ' enroll ' "$LOG" && fail "enrollment ran after a link to $planted was planted"
+    assert_outside_untouched "an enrollment-code link to $planted planted after the path was cleared"
+    [ ! -e "$CODE_COPY" ] && [ ! -L "$CODE_COPY" ] || fail "the planted link to $planted was not removed"
+    assert_root_kept_out "an enrollment-code link to $planted planted after the path was cleared"
+done
 
 for swapped in 'symbolic link 991 777' 'regular file 0 600' 'regular file 991 644' 'directory 991 700'; do
     reset

@@ -98,8 +98,10 @@ esac
 runner_uid=$(id -u meltora-runner)
 printf '%s\n' "$runner_uid" | grep -Eqx '[0-9]+' || fail "cannot read the UID of meltora-runner"
 code_installed=1
-runuser -u meltora-runner -- tee "$CODE_TARGET" < "$CODE_FILE" > /dev/null || fail "meltora-runner could not write $CODE_TARGET"
-runuser -u meltora-runner -- chmod 0600 "$CODE_TARGET" || fail "meltora-runner could not make $CODE_TARGET private"
+runuser -u meltora-runner -- rm -f "$CODE_TARGET" || \
+    fail "could not remove $CODE_TARGET; remove it with: sudo -u meltora-runner rm -f $CODE_TARGET"
+runuser -u meltora-runner -- sh -c "set -C; umask 077; cat > \"\$1\"" sh "$CODE_TARGET" < "$CODE_FILE" || \
+    fail "meltora-runner could not create $CODE_TARGET as a new file; refusing to enroll"
 code_stat=$(stat -c '%F %u %a' "$CODE_TARGET" 2>/dev/null) || code_stat=missing
 [ "$code_stat" = "regular file $runner_uid 600" ] || \
     fail "$CODE_TARGET is '$code_stat', expected 'regular file $runner_uid 600'; refusing to enroll"
