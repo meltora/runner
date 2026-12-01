@@ -99,8 +99,9 @@ func newAutoUpdateFixture(t *testing.T, config string) *autoUpdateFixture {
 		Inspect: func(context.Context) (updateipc.Response, error) {
 			return updateipc.Response{SchemaVersion: updateipc.SchemaVersion, OK: true, Phase: "idle", Version: "0.5.0"}, nil
 		},
-		Now:    time.Now,
-		Stdout: f.out,
+		Now:       time.Now,
+		Stdout:    f.out,
+		RootOwned: func(os.FileInfo) bool { return true },
 	}
 	return f
 }
@@ -191,6 +192,21 @@ func TestAutoUpdateOnRefusesAnInvalidResultAndLeavesTheFileAlone(t *testing.T) {
 	}
 	f := newAutoUpdateFixture(t, strings.Replace(autoUpdateTestConfig, "https://updates.meltora.dev\n", "https://updates.example.com\n", 1))
 	exitMessage(t, f.run("on"), 1, "placeholder")
+}
+
+func TestAutoUpdateOnRefusesAConfigThatIsNotRootOwned(t *testing.T) {
+	f := newAutoUpdateFixture(t, autoUpdateTestConfig)
+	f.host.RootOwned = func(os.FileInfo) bool { return false }
+	exitMessage(t, f.run("on"), 1, "root")
+	if f.configBytes(t) != autoUpdateTestConfig || len(f.system.calls) != 0 {
+		t.Fatalf("non-root-owned config changed state: calls=%v", f.system.calls)
+	}
+}
+
+func TestSystemAutoUpdateHostRequiresRootOwnership(t *testing.T) {
+	if systemAutoUpdateHost().RootOwned == nil {
+		t.Fatal("system host has no root ownership check")
+	}
 }
 
 func TestAutoUpdateOnAndOffNeedRoot(t *testing.T) {

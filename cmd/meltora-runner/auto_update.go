@@ -36,6 +36,7 @@ type autoUpdateHost struct {
 	Inspect      func(context.Context) (updateipc.Response, error)
 	Now          func() time.Time
 	Stdout       io.Writer
+	RootOwned    func(os.FileInfo) bool
 }
 
 func cmdAutoUpdate(args []string) error {
@@ -54,6 +55,7 @@ func systemAutoUpdateHost() autoUpdateHost {
 		Inspect:      inspectUpdater,
 		Now:          time.Now,
 		Stdout:       os.Stdout,
+		RootOwned:    updaterconfig.RootOwned,
 	}
 }
 
@@ -115,6 +117,9 @@ func turnAutoUpdateOn(ctx context.Context, host autoUpdateHost, raw []byte, info
 	if cfg.Enabled {
 		fmt.Fprintln(host.Stdout, "automatic updates are already on")
 		return nil
+	}
+	if host.RootOwned == nil || !host.RootOwned(info) {
+		return &commandExitError{code: 1, message: fmt.Sprintf("cannot turn automatic updates on: %s must be owned by root; rerun the installer", host.ConfigPath)}
 	}
 	updated, _, err := updaterconfig.SetEnabled(raw, true)
 	if err != nil {
