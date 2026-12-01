@@ -667,6 +667,12 @@ apply_job_image() {
     if ! placeholder_job_image "$current"; then
         if [ "$JOB_IMAGE_FLAG_SET" -eq 1 ] && [ "$current" != "$JOB_IMAGE_FLAG" ]; then
             echo "warning: --job-image was not applied: /etc/meltora-runner/config.yaml does not hold the registry.example.com placeholder, and the installer never changes a job_image an operator set; edit job_image there to change it" >&2
+        elif [ -n "$current" ]; then
+            if [ -n "$JOB_IMAGE" ] && [ "$current" != "$JOB_IMAGE" ]; then
+                echo "kept job_image $current in /etc/meltora-runner/config.yaml; this release ships $JOB_IMAGE"
+            else
+                echo "kept job_image $current in /etc/meltora-runner/config.yaml"
+            fi
         fi
         return 0
     fi

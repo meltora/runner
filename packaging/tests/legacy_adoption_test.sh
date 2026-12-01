@@ -305,6 +305,9 @@ PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" DESTDIR="$PLAIN_HOST" \
     sh "$INSTALLER" --version 0.5.0 "$PAYLOAD/meltora-runner" "$PAYLOAD/meltora-runner-updater" >/dev/null
 PLAIN_UPGRADE=$(PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" DESTDIR="$PLAIN_HOST" \
     sh "$INSTALLER" --version 0.5.0 "$PAYLOAD/meltora-runner" "$PAYLOAD/meltora-runner-updater" 2>&1)
+PLAIN_KEPT="kept job_image $(sed -n 's/^job_image: //p' "$PLAIN_HOST/etc/meltora-runner/config.yaml") in /etc/meltora-runner/config.yaml"
+printf '%s\n' "$PLAIN_UPGRADE" | grep -Fqx "$PLAIN_KEPT" || fail "a plain upgrade did not name the job_image it kept: $PLAIN_UPGRADE"
+PLAIN_UPGRADE=$(printf '%s\n' "$PLAIN_UPGRADE" | grep -Fvx "$PLAIN_KEPT")
 
 TARGET="$TEST_ROOT/adopt"
 BEFORE=$(fake_snapshot "$TARGET")
@@ -621,9 +624,11 @@ legacy_job_image "$OPERATOR_JOB_IMAGE"
 OUTPUT=$(run_installer 2>&1) || fail "adoption with an operator job_image failed: $OUTPUT"
 [ "$(adopted_job_image_lines)" = "$(printf '%s\n' 'isolation: docker' "$OPERATOR_JOB_IMAGE" 'job_cpus: 4')" ] || \
     fail "adoption changed the operator's job_image: $(cat "$TARGET/etc/meltora-runner/config.yaml")"
-if printf '%s\n' "$OUTPUT" | grep -q 'job_image'; then
+if printf '%s\n' "$OUTPUT" | grep -Eq 'replaced the placeholder job_image|set job_image|warning'; then
     fail "adoption with an operator job_image reported a job_image change: $OUTPUT"
 fi
+printf '%s\n' "$OUTPUT" | grep -Fqx "kept job_image ${OPERATOR_JOB_IMAGE#job_image: } in /etc/meltora-runner/config.yaml; this release ships $RELEASED_JOB_IMAGE" || \
+    fail "adoption kept the operator's job_image silently: $OUTPUT"
 
 legacy_host adopt-operator-job-image-flag
 legacy_job_image "$OPERATOR_JOB_IMAGE"

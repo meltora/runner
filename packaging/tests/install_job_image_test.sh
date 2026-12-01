@@ -157,10 +157,19 @@ BEFORE=$(fake_snapshot "$TARGET")
 install_from "$PACKAGE" || fail "reinstall failed: $(cat "$OUT")"
 existing_config "$OPERATOR" | expect_config "reinstall changed the operator's job_image"
 [ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail 'reinstall changed the host'
-assert_no_output 'job_image' 'reinstall'
+assert_output "kept job_image $OPERATOR in /etc/meltora-runner/config.yaml; this release ships $RELEASED" 'reinstall'
+assert_no_output 'warning' 'reinstall'
 install_from "$PACKAGE" --job-image "$CHOSEN" || fail "reinstall with --job-image failed: $(cat "$OUT")"
 existing_config "$OPERATOR" | expect_config "reinstall with --job-image changed the operator's job_image"
 assert_output 'warning: --job-image was not applied: /etc/meltora-runner/config.yaml does not hold the registry.example.com placeholder' 'reinstall with --job-image'
+assert_no_output 'kept job_image' 'reinstall with --job-image'
+
+new_host reinstall-released
+existing_config "$RELEASED" | write_config
+install_from "$PACKAGE" || fail "reinstall with the released job_image failed: $(cat "$OUT")"
+existing_config "$RELEASED" | expect_config 'reinstall changed the released job_image'
+assert_output "kept job_image $RELEASED in /etc/meltora-runner/config.yaml" 'reinstall with the released job_image'
+assert_no_output 'this release ships' 'reinstall with the released job_image'
 
 new_host reinstall-without-final-newline
 install_from "$PACKAGE" || fail "first install failed: $(cat "$OUT")"
@@ -172,6 +181,7 @@ new_host no-job-image-key
 printf '%s\n' 'isolation: direct' 'allow_unsafe_direct: true' | write_config
 install_from "$PACKAGE" || fail "install over a config without job_image failed: $(cat "$OUT")"
 printf '%s\n' 'isolation: direct' 'allow_unsafe_direct: true' | expect_config 'a config without job_image was changed'
+assert_no_output 'kept job_image' 'a config without job_image'
 
 for valid in \
     "$RELEASED" \
