@@ -474,6 +474,17 @@ func persistPendingUpdate(stateDir string, pending *pendingUpdate) error {
 }
 
 func loadPendingUpdate(stateDir string) (*pendingUpdate, error) {
+	pending, err := decodePendingUpdate(stateDir)
+	if err != nil || pending == nil {
+		return nil, err
+	}
+	if err := validatePendingUpdate(pending); err != nil {
+		return nil, err
+	}
+	return pending, nil
+}
+
+func decodePendingUpdate(stateDir string) (*pendingUpdate, error) {
 	path := filepath.Join(stateDir, pendingUpdateFile)
 	if _, err := os.Lstat(path); os.IsNotExist(err) {
 		return nil, nil
@@ -493,16 +504,29 @@ func loadPendingUpdate(stateDir string) (*pendingUpdate, error) {
 	if decoder.Decode(&struct{}{}) != io.EOF {
 		return nil, fmt.Errorf("decode pending update: trailing JSON")
 	}
-	if err := validatePendingUpdate(&pending); err != nil {
-		return nil, err
-	}
 	return &pending, nil
 }
 
 func restorePendingUpdate(stateDir string, now time.Time) (*pendingUpdate, *pendingUpdate, error) {
-	pending, err := loadPendingUpdate(stateDir)
+	pending, err := decodePendingUpdate(stateDir)
 	if err != nil || pending == nil {
-		return pending, nil, err
+		return nil, nil, err
+	}
+	if pendingUpdateLacksTargetVersion(pending) {
+		if err := validatePendingUpdateRecord(pending); err != nil {
+			return nil, nil, err
+		}
+		if pending.DrainDeadline.After(now) {
+			return nil, nil, fmt.Errorf("%s in phase %s has no target_version (an older runner wrote it) and its drain deadline %s has not passed; wait until then, or remove %s as the runner user after cancelling the update in the dashboard",
+				pendingUpdateFile, pending.Phase, pending.DrainDeadline.UTC().Format(time.RFC3339), filepath.Join(stateDir, pendingUpdateFile))
+		}
+		if err := removePendingUpdate(stateDir); err != nil {
+			return nil, nil, err
+		}
+		return nil, pending, nil
+	}
+	if err := validatePendingUpdate(pending); err != nil {
+		return nil, nil, err
 	}
 	if pending.Phase == updatePhaseDraining && !pending.DrainDeadline.After(now) {
 		if err := removePendingUpdate(stateDir); err != nil {
@@ -516,17 +540,25 @@ func restorePendingUpdate(stateDir string, now time.Time) (*pendingUpdate, *pend
 	return pending, nil, nil
 }
 
+func pendingUpdateLacksTargetVersion(pending *pendingUpdate) bool {
+	return pending.TargetVersion == "" && (pending.Phase == updatePhaseDraining || pending.Phase == updatePhasePreparing)
+}
+
 func validatePendingUpdate(pending *pendingUpdate) error {
 	if pending == nil {
 		return fmt.Errorf("pending update is required")
-	}
-	if err := validation.UpdateID(pending.UpdateID); err != nil {
-		return err
 	}
 	if pending.TargetVersion != "" || pending.Phase == updatePhaseDraining || pending.Phase == updatePhasePreparing {
 		if err := validation.TargetVersion(pending.TargetVersion); err != nil {
 			return err
 		}
+	}
+	return validatePendingUpdateRecord(pending)
+}
+
+func validatePendingUpdateRecord(pending *pendingUpdate) error {
+	if err := validation.UpdateID(pending.UpdateID); err != nil {
+		return err
 	}
 	if err := validation.ID("command_id", pending.CommandID); err != nil {
 		return err

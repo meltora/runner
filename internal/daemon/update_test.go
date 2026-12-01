@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -478,6 +479,49 @@ func TestPendingUpdatePersistsAndDeadlineCancels(t *testing.T) {
 	loaded, expired, err := restorePendingUpdate(d.cfg.StateDir, time.Now())
 	if err != nil || loaded != nil || expired == nil || expired.UpdateID != "update-restart" {
 		t.Fatalf("loaded=%+v expired=%v err=%v", loaded, expired, err)
+	}
+}
+
+func TestPendingUpdateWithoutTargetVersionIsDiscardedOnceItsDrainExpired(t *testing.T) {
+	for _, phase := range []string{updatePhaseDraining, updatePhasePreparing} {
+		t.Run(phase, func(t *testing.T) {
+			jr, _ := testJobRunner(t)
+			d := jr.d
+			secureUpdateTestState(t, d)
+			older := &pendingUpdate{
+				UpdateID: "update-older", CommandID: "command-older",
+				DrainDeadline: time.Now().Add(-time.Minute), Phase: phase,
+			}
+			writeOlderPendingUpdate(t, d.cfg.StateDir, older)
+			loaded, expired, err := restorePendingUpdate(d.cfg.StateDir, time.Now())
+			if err != nil || loaded != nil || expired == nil || expired.UpdateID != "update-older" {
+				t.Fatalf("loaded=%+v expired=%+v err=%v", loaded, expired, err)
+			}
+			if remaining, err := loadPendingUpdate(d.cfg.StateDir); err != nil || remaining != nil {
+				t.Fatalf("expired pending update survived: %+v err=%v", remaining, err)
+			}
+
+			older.DrainDeadline = time.Now().Add(time.Hour)
+			writeOlderPendingUpdate(t, d.cfg.StateDir, older)
+			loaded, expired, err = restorePendingUpdate(d.cfg.StateDir, time.Now())
+			if err == nil || loaded != nil || expired != nil {
+				t.Fatalf("an unexpired pending update without target_version was restored: loaded=%+v expired=%+v", loaded, expired)
+			}
+			if !strings.Contains(err.Error(), "has no target_version") || !strings.Contains(err.Error(), pendingUpdateFile) {
+				t.Fatalf("refusal does not explain the missing target_version: %v", err)
+			}
+		})
+	}
+}
+
+func writeOlderPendingUpdate(t *testing.T, stateDir string, pending *pendingUpdate) {
+	t.Helper()
+	raw, err := json.Marshal(pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, pendingUpdateFile), raw, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
