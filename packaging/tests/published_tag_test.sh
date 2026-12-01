@@ -121,7 +121,7 @@ fi
 
 preflight_line=$(grep -n 'prepare-release.sh "$TAG" false preflight' "$WORKFLOW" | head -n 1 | cut -d: -f1)
 refuse_line=$(grep -n 'refuse-published-tag.sh' "$WORKFLOW" | head -n 1 | cut -d: -f1)
-check_line=$(grep -n 'scripts/check.sh format vet test' "$WORKFLOW" | head -n 1 | cut -d: -f1)
+check_line=$(grep -n 'scripts/check.sh format vet names test' "$WORKFLOW" | head -n 1 | cut -d: -f1)
 push_line=$(grep -n 'packaging/job-image/build.sh .*--push' "$WORKFLOW" | head -n 1 | cut -d: -f1)
 goreleaser_line=$(grep -n 'goreleaser/goreleaser-action' "$WORKFLOW" | head -n 1 | cut -d: -f1)
 [ -n "$check_line" ] && [ -n "$push_line" ] && [ -n "$goreleaser_line" ] || fail "release.yml does not run the check suite, push the job image or run GoReleaser"
