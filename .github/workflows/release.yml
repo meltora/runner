@@ -80,6 +80,7 @@ jobs:
       - name: Check the tag, declared release version and update trust before publishing anything
         env:
           MELTORA_RUNNER_RELEASE_REPOSITORY: ${{ github.repository }}
+          MELTORA_RUNNER_UPDATE_ORIGIN: ${{ vars.MELTORA_RUNNER_UPDATE_ORIGIN || 'https://updates.meltora.dev' }}
           TAG: ${{ github.ref_name }}
         run: sh packaging/scripts/prepare-release.sh "$TAG" false preflight
       - name: Refuse a tag that already has a release or a job image
@@ -142,5 +143,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MELTORA_RUNNER_RELEASE_REPOSITORY: ${{ github.repository }}
+          MELTORA_RUNNER_UPDATE_ORIGIN: ${{ vars.MELTORA_RUNNER_UPDATE_ORIGIN || 'https://updates.meltora.dev' }}
       - name: Check release artifacts
         run: sh packaging/tests/release_artifacts_test.sh

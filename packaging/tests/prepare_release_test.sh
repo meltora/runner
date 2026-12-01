@@ -351,5 +351,17 @@ if grep -Eq '^ +OUR_RUNNER_(RELEASE_REPOSITORY|CHANNEL|CONTROL_PLANE_URL)[:=]|"O
 fi
 grep -q 'MELTORA_RUNNER_RELEASE_REPOSITORY: \${{ github.repository }}' "$WORKFLOW" || \
     fail "release.yml does not pass the repository as MELTORA_RUNNER_RELEASE_REPOSITORY"
+goreleaser_step=$(awk '
+    /^      - name:/ { if (found) exit; block = "" }
+    { block = block $0 "\n" }
+    index($0, "goreleaser/goreleaser-action@") { found = 1 }
+    END { if (found) printf "%s", block }
+' "$WORKFLOW")
+[ -n "$goreleaser_step" ] || fail "release.yml has no goreleaser step"
+update_origin_env="MELTORA_RUNNER_UPDATE_ORIGIN: \${{ vars.MELTORA_RUNNER_UPDATE_ORIGIN || 'https://updates.meltora.dev' }}"
+printf '%s\n' "$preflight_step" | grep -Fq "$update_origin_env" || \
+    fail "the release.yml preflight does not pass MELTORA_RUNNER_UPDATE_ORIGIN"
+printf '%s\n' "$goreleaser_step" | grep -Fq "$update_origin_env" || \
+    fail "the release.yml goreleaser step does not pass MELTORA_RUNNER_UPDATE_ORIGIN"
 
 printf 'prepare release tests passed\n'
