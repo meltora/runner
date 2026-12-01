@@ -56,23 +56,32 @@ func TestEnabledConfigRefusals(t *testing.T) {
 		buildChannel string
 		message      string
 	}{
-		"stable channel":             {func(c *Config) { c.Channel = "stable"; c.ManifestURL = "https://updates.meltora.dev/updates/stable/manifest.json" }, "production", `channel "stable" must be production, staging or develop`},
-		"channel differs from build": {func(c *Config) { c.Channel = "staging"; c.ManifestURL = "https://updates.meltora.dev/updates/staging/manifest.json" }, "production", `channel "staging" does not match this build's production channel`},
-		"source build":               {func(*Config) {}, SourceChannel, "this source build cannot install signed updates; set enabled: false"},
-		"empty build channel":        {func(*Config) {}, "", "this source build cannot install signed updates; set enabled: false"},
-		"origin not allowed":         {func(c *Config) { c.ManifestURL = "https://mirror.meltora.dev/updates/production/manifest.json" }, "production", "manifest_url origin https://mirror.meltora.dev is not in allowed_origins"},
-		"wrong path":                 {func(c *Config) { c.ManifestURL = "https://updates.meltora.dev/updates/production/latest.json" }, "production", "manifest_url path must be /updates/production/manifest.json"},
-		"query":                      {func(c *Config) { c.ManifestURL += "?x=1" }, "production", "manifest_url must be an HTTPS URL without user info, query or fragment"},
-		"http manifest":              {func(c *Config) { c.ManifestURL = "http://updates.meltora.dev/updates/production/manifest.json" }, "production", "manifest_url must be an HTTPS URL without user info, query or fragment"},
-		"placeholder origin":         {func(c *Config) { c.AllowedOrigins = []string{"https://updates.ourplatform.com"}; c.ManifestURL = "https://updates.ourplatform.com/updates/production/manifest.json" }, "production", "origin https://updates.ourplatform.com is a placeholder; use the real update origin"},
-		"example origin":             {func(c *Config) { c.AllowedOrigins = []string{"https://example.com", "https://updates.meltora.dev"} }, "production", "origin https://example.com is a placeholder; use the real update origin"},
-		"example subdomain":          {func(c *Config) { c.AllowedOrigins = []string{"https://cdn.example.com", "https://updates.meltora.dev"} }, "production", "origin https://cdn.example.com is a placeholder; use the real update origin"},
-		"http origin":                {func(c *Config) { c.AllowedOrigins = []string{"http://updates.meltora.dev"} }, "production", "allowed_origins must contain HTTPS origins"},
-		"path origin":                {func(c *Config) { c.AllowedOrigins = []string{"https://updates.meltora.dev/updates"} }, "production", "allowed_origins must contain HTTPS origins"},
-		"legacy trust file":          {func(c *Config) { c.TrustFile = "/etc/our-runner/update-trust.json" }, "production", "enabled updater requires manifest_url, channel, fixed trust_file, allowed_origins, and expected_runner_user"},
-		"legacy user":                {func(c *Config) { c.ExpectedRunnerUser = "our-runner" }, "production", "enabled updater requires manifest_url, channel, fixed trust_file, allowed_origins, and expected_runner_user"},
-		"no timeouts":                {func(c *Config) { c.HealthTimeout = Duration{} }, "production", "all updater timeouts are required"},
-		"sizes":                      {func(c *Config) { c.MaxArchiveBytes = 0 }, "production", "invalid updater size or retention policy"},
+		"stable channel": {func(c *Config) {
+			c.Channel = "stable"
+			c.ManifestURL = "https://updates.meltora.dev/updates/stable/manifest.json"
+		}, "production", `channel "stable" must be production, staging or develop`},
+		"channel differs from build": {func(c *Config) {
+			c.Channel = "staging"
+			c.ManifestURL = "https://updates.meltora.dev/updates/staging/manifest.json"
+		}, "production", `channel "staging" does not match this build's production channel`},
+		"source build":        {func(*Config) {}, SourceChannel, "this source build cannot install signed updates; set enabled: false"},
+		"empty build channel": {func(*Config) {}, "", "this source build cannot install signed updates; set enabled: false"},
+		"origin not allowed":  {func(c *Config) { c.ManifestURL = "https://mirror.meltora.dev/updates/production/manifest.json" }, "production", "manifest_url origin https://mirror.meltora.dev is not in allowed_origins"},
+		"wrong path":          {func(c *Config) { c.ManifestURL = "https://updates.meltora.dev/updates/production/latest.json" }, "production", "manifest_url path must be /updates/production/manifest.json"},
+		"query":               {func(c *Config) { c.ManifestURL += "?x=1" }, "production", "manifest_url must be an HTTPS URL without user info, query or fragment"},
+		"http manifest":       {func(c *Config) { c.ManifestURL = "http://updates.meltora.dev/updates/production/manifest.json" }, "production", "manifest_url must be an HTTPS URL without user info, query or fragment"},
+		"placeholder origin": {func(c *Config) {
+			c.AllowedOrigins = []string{"https://updates.ourplatform.com"}
+			c.ManifestURL = "https://updates.ourplatform.com/updates/production/manifest.json"
+		}, "production", "origin https://updates.ourplatform.com is a placeholder; use the real update origin"},
+		"example origin":    {func(c *Config) { c.AllowedOrigins = []string{"https://example.com", "https://updates.meltora.dev"} }, "production", "origin https://example.com is a placeholder; use the real update origin"},
+		"example subdomain": {func(c *Config) { c.AllowedOrigins = []string{"https://cdn.example.com", "https://updates.meltora.dev"} }, "production", "origin https://cdn.example.com is a placeholder; use the real update origin"},
+		"http origin":       {func(c *Config) { c.AllowedOrigins = []string{"http://updates.meltora.dev"} }, "production", "allowed_origins must contain HTTPS origins"},
+		"path origin":       {func(c *Config) { c.AllowedOrigins = []string{"https://updates.meltora.dev/updates"} }, "production", "allowed_origins must contain HTTPS origins"},
+		"legacy trust file": {func(c *Config) { c.TrustFile = "/etc/our-runner/update-trust.json" }, "production", "enabled updater requires manifest_url, channel, fixed trust_file, allowed_origins, and expected_runner_user"},
+		"legacy user":       {func(c *Config) { c.ExpectedRunnerUser = "our-runner" }, "production", "enabled updater requires manifest_url, channel, fixed trust_file, allowed_origins, and expected_runner_user"},
+		"no timeouts":       {func(c *Config) { c.HealthTimeout = Duration{} }, "production", "all updater timeouts are required"},
+		"sizes":             {func(c *Config) { c.MaxArchiveBytes = 0 }, "production", "invalid updater size or retention policy"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
