@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	providerCLIProbeScript    = `"$0" --version && printf "%s\n" "----" && "$0" --help`
+	providerCLIProbeScript    = `"$0" --version && printf "%s\n" "----" && "$0" --help > "${TMPDIR:-/tmp}/provider-cli-help" && cat "${TMPDIR:-/tmp}/provider-cli-help" && printf "\n%s\n" "----end"`
 	providerCLIProbeSeparator = "\n----\n"
+	providerCLIProbeEnd       = "\n----end\n"
 	maxProviderCLIProbeOutput = 64 << 10
 	maxProviderCLIVersion     = 128
 )
@@ -80,6 +81,10 @@ func parseProviderCLIProbe(output string) (ProviderCLIProbe, error) {
 	versionText, help, found := strings.Cut(output, providerCLIProbeSeparator)
 	if !found {
 		return ProviderCLIProbe{}, fmt.Errorf("the provider CLI probe output is malformed")
+	}
+	help, complete := strings.CutSuffix(help, providerCLIProbeEnd)
+	if !complete {
+		return ProviderCLIProbe{}, fmt.Errorf("the provider CLI probe output is incomplete; the help text ended early")
 	}
 	firstLine, _, _ := strings.Cut(versionText, "\n")
 	version := strings.Map(func(r rune) rune {

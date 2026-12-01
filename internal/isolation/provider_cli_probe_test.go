@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -20,7 +22,7 @@ func recordingProbeRun(output string, err error, calls *[][]string) func(context
 
 func TestProviderCLIProbeRunsOneHardenedContainerAsTheJobUser(t *testing.T) {
 	var calls [][]string
-	prober := ProviderCLIProber{Run: recordingProbeRun("2.1.299 (Claude Code)\n----\nUsage: claude\n  --restricted  x\n", nil, &calls)}
+	prober := ProviderCLIProber{Run: recordingProbeRun("2.1.299 (Claude Code)\n----\nUsage: claude\n  --restricted  x\n\n----end\n", nil, &calls)}
 	result, err := prober.Probe(context.Background(), testProbeImage, "claude", "runner-1", testRootlessMapping)
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +31,7 @@ func TestProviderCLIProbeRunsOneHardenedContainerAsTheJobUser(t *testing.T) {
 		"run", "--rm", "--user", "10001:10001", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--network", "none", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m", "--log-driver", "none",
 		"--pids-limit", "64", "--memory", "1g", "--label", "com.ourplatform.runner-id=runner-1", testProbeImage,
-		"sh", "-c", `"$0" --version && printf "%s\n" "----" && "$0" --help`, "claude",
+		"sh", "-c", `"$0" --version && printf "%s\n" "----" && "$0" --help > "${TMPDIR:-/tmp}/provider-cli-help" && cat "${TMPDIR:-/tmp}/provider-cli-help" && printf "\n%s\n" "----end"`, "claude",
 	}
 	if len(calls) != 1 || !reflect.DeepEqual(calls[0], want) {
 		t.Fatalf("docker calls = %q\nwant %q", calls, want)
@@ -41,7 +43,7 @@ func TestProviderCLIProbeRunsOneHardenedContainerAsTheJobUser(t *testing.T) {
 
 func TestProviderCLIProbePassesAnAbsoluteBinaryAsAPositionalArgument(t *testing.T) {
 	var calls [][]string
-	prober := ProviderCLIProber{Run: recordingProbeRun("1.0\n----\n", nil, &calls)}
+	prober := ProviderCLIProber{Run: recordingProbeRun("1.0\n----\n\n----end\n", nil, &calls)}
 	if _, err := prober.Probe(context.Background(), testProbeImage, "/opt/tools/claude", "doctor", testIdentityMapping); err != nil {
 		t.Fatal(err)
 	}
@@ -91,12 +93,13 @@ func TestProviderCLIProbeParsesAndBoundsTheVersionLine(t *testing.T) {
 	for name, test := range map[string]struct {
 		output, version, help, err string
 	}{
-		"trimmed":            {"  2.1.299 (Claude Code)  \r\nextra\n----\nhelp", "2.1.299 (Claude Code)", "help", ""},
-		"control characters": {"2.1\x1b[31m.299\x00\n----\n", "2.1[31m.299", "", ""},
-		"rune boundary":      {long + "\n----\n", strings.Repeat("é", 64), "", ""},
+		"trimmed":            {"  2.1.299 (Claude Code)  \r\nextra\n----\nhelp\n----end\n", "2.1.299 (Claude Code)", "help", ""},
+		"control characters": {"2.1\x1b[31m.299\x00\n----\n\n----end\n", "2.1[31m.299", "", ""},
+		"rune boundary":      {long + "\n----\n\n----end\n", strings.Repeat("é", 64), "", ""},
 		"missing separator":  {"2.1.299 (Claude Code)\nUsage", "", "", "malformed"},
-		"empty version":      {"\n----\nUsage", "", "", "no version"},
-		"control only":       {"\x01\x02\n----\nUsage", "", "", "no version"},
+		"missing end":        {"2.1.299 (Claude Code)\n----\nUsage\n", "", "", "incomplete"},
+		"empty version":      {"\n----\nUsage\n----end\n", "", "", "no version"},
+		"control only":       {"\x01\x02\n----\nUsage\n----end\n", "", "", "no version"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var calls [][]string
@@ -118,6 +121,49 @@ func TestProviderCLIProbeParsesAndBoundsTheVersionLine(t *testing.T) {
 	}
 }
 
+func pipeTruncatingProviderCLI(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	help := "Usage: claude [options]\n\nOptions:\n" + strings.Repeat("  --padding-option  "+strings.Repeat("x", 60)+"\n", 300) +
+		"  --tools <tools...>  Specify the list of available tools\n  --verbose  Override verbose mode\n"
+	if err := os.WriteFile(filepath.Join(dir, "help.txt"), []byte(help), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cli := filepath.Join(dir, "claude")
+	script := "#!/bin/sh\ncase \"$1\" in\n--version) printf '%s\\n' '2.1.299 (Claude Code)' ;;\n" +
+		"--help) if [ -p /dev/stdout ]; then head -c 16384 \"" + filepath.Join(dir, "help.txt") + "\"; else cat \"" + filepath.Join(dir, "help.txt") + "\"; fi ;;\nesac\n"
+	if err := os.WriteFile(cli, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return cli, help
+}
+
+func TestProviderCLIProbeReadsTheFullHelpFromACLIThatDropsOutputOnAFullPipe(t *testing.T) {
+	cli, help := pipeTruncatingProviderCLI(t)
+	tmp := t.TempDir()
+	prober := ProviderCLIProber{Run: func(ctx context.Context, args []string) ([]byte, error) {
+		cmd := exec.CommandContext(ctx, "sh", "-c", args[len(args)-2], cli)
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "TMPDIR=" + tmp}
+		return cmd.Output()
+	}}
+	result, err := prober.Probe(context.Background(), testProbeImage, "claude", "runner-1", testRootlessMapping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Help != help {
+		t.Fatalf("help has %d bytes, want %d; tail %q", len(result.Help), len(help), result.Help[max(0, len(result.Help)-80):])
+	}
+}
+
+func TestProviderCLIProbeRefusesOutputThatLostItsTail(t *testing.T) {
+	var calls [][]string
+	prober := ProviderCLIProber{Run: recordingProbeRun("2.1.299 (Claude Code)\n----\nUsage: claude\n  --restricted  x\n  --str", nil, &calls)}
+	_, err := prober.Probe(context.Background(), testProbeImage, "claude", "runner-1", testRootlessMapping)
+	if err == nil || !strings.Contains(err.Error(), "incomplete") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestProviderCLIProbeWrapsARunFailure(t *testing.T) {
 	var calls [][]string
 	prober := ProviderCLIProber{Run: recordingProbeRun("", errors.New("exit status 127: claude: not found"), &calls)}
@@ -130,7 +176,7 @@ func TestProviderCLIProbeWrapsARunFailure(t *testing.T) {
 func TestProviderCLIProbeDefaultRunnerCapsOutputAndReportsStderr(t *testing.T) {
 	installFakeDocker(t, `
 case "$*" in
-  *runner-ok*) printf '2.1.299 (Claude Code)\n----\nUsage: claude\n' ;;
+  *runner-ok*) printf '2.1.299 (Claude Code)\n----\nUsage: claude\n\n----end\n' ;;
   *runner-big*) i=0; while [ $i -lt 70 ]; do head -c 1024 /dev/zero | tr '\0' 'x'; i=$((i+1)); done ;;
   *runner-err*) i=0; while [ $i -lt 40 ]; do head -c 1024 /dev/zero | tr '\0' 'e' >&2; i=$((i+1)); done; exit 3 ;;
 esac`)
