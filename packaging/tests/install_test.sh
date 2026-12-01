@@ -106,7 +106,7 @@ SLOT="$TARGET/opt/our-runner/versions/1.2.3"
 [ "$(file_mode "$TARGET/etc/our-runner/updater.yaml")" = 600 ] || fail 'updater configuration is not mode 0600'
 [ "$(file_mode "$TARGET/etc/our-runner/update-trust.json")" = 600 ] || fail 'update trust store is not mode 0600'
 grep -Fqx 'enabled: false' "$TARGET/etc/our-runner/updater.yaml" || fail 'automatic updates are not disabled by default'
-grep -Fq '"keys": []' "$TARGET/etc/our-runner/update-trust.json" || fail 'installer fabricated a release trust key'
+cmp -s "$REPO_ROOT/packaging/update-trust.json" "$TARGET/etc/our-runner/update-trust.json" || fail 'installer fabricated a release trust key'
 [ -d "$TARGET/var/lib/our-runner-updater" ] || fail 'updater state directory was not created'
 grep -q 'our-runner-updater.socket' "$SYSTEMCTL_LOG" || fail 'updater socket was not enabled'
 grep -q 'enable our-runner-updater.service' "$SYSTEMCTL_LOG" || fail 'updater recovery service was not enabled for boot'
