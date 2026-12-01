@@ -1065,6 +1065,9 @@ undo_step_8() {
         [ -d "$RUNNER_STATE" ] && [ ! -L "$RUNNER_STATE" ]; then
         undo as_runner rmdir "$RUNNER_STATE"
     fi
+    if [ "$ADOPTING" -eq 1 ]; then
+        systemctl stop meltora-runner-updater.socket >/dev/null 2>&1 || true
+    fi
     for unit in $UNITS; do
         systemctl disable "$unit" >/dev/null 2>&1 || true
         undo rm -f "$SYSTEMD_DIR/$unit"
@@ -1520,7 +1523,11 @@ install_runner() {
     fi
     if [ "$ADOPTING" -eq 1 ]; then
         for unit in $UNITS; do
-            if [ "$(journal_value "enabled_$(unit_key "$unit")")" = 1 ]; then systemctl enable "$unit"; fi
+            [ "$(journal_value "enabled_$(unit_key "$unit")")" = 1 ] || continue
+            case "$unit" in
+                *.socket) systemctl enable --now "$unit" ;;
+                *) systemctl enable "$unit" ;;
+            esac
         done
     else
         systemctl enable meltora-runner.service

@@ -271,9 +271,14 @@ grep -Fqx 'usermod -l meltora-runner -d /var/lib/meltora-runner our-runner' "$FA
 grep -Fqx 'groupmod -n meltora-runner our-runner' "$FAKE_LOG" || fail 'groupmod was not called as specified'
 grep -Fqx "runuser -u meltora-runner -- sync -f $TARGET/var/lib/meltora-runner/state" "$FAKE_LOG" || fail 'the state directory was not synced as meltora-runner'
 [ "$(grep -Fxc "sync -f $TARGET/var/lib/meltora-runner/state" "$FAKE_LOG")" = 1 ] || fail 'root synced a path inside the runner-owned home'
-if grep -Eq '^systemctl (start|restart) meltora|--now' "$FAKE_LOG"; then
+if grep -Eq '^systemctl (start|restart) meltora' "$FAKE_LOG" || \
+    grep -F -- '--now' "$FAKE_LOG" | grep -Fvqx 'systemctl enable --now meltora-runner-updater.socket'; then
     fail 'adoption started a service'
 fi
+grep -Fqx 'systemctl enable --now meltora-runner-updater.socket' "$FAKE_LOG" || \
+    fail 'adoption enabled the updater socket without starting it, so the printed doctor step reports the updater as not answering'
+grep -Fqx 'systemctl enable meltora-runner.service' "$FAKE_LOG" || fail 'adoption did not enable the runner service without starting it'
+grep -Fqx 'systemctl enable meltora-runner-updater.service' "$FAKE_LOG" || fail 'adoption did not enable the updater service without starting it'
 if grep -q '^useradd' "$FAKE_LOG"; then
     fail 'adoption created a new user instead of renaming'
 fi
@@ -407,6 +412,11 @@ fails_restored() {
 for step in 1 2 3 4 5 6 7 8; do
     for point in recorded 'done'; do
         fails_restored "step-$step-$point"
+        [ "$step-$point" = 8-done ] || continue
+        started_line=$(grep -Fnx 'systemctl enable --now meltora-runner-updater.socket' "$FAKE_LOG" | cut -d: -f1 | head -n 1)
+        stopped_line=$(grep -Fnx 'systemctl stop meltora-runner-updater.socket' "$FAKE_LOG" | cut -d: -f1 | tail -n 1)
+        [ -n "$started_line" ] && [ -n "$stopped_line" ] && [ "$stopped_line" -gt "$started_line" ] || \
+            fail 'a rollback after adoption started the updater socket did not stop it'
     done
 done
 for hook in step-4-partial step-5-partial step-8-docker-host; do
@@ -590,6 +600,9 @@ run_installer >/dev/null 2>&1 || fail 'adoption of a pre-A/B host failed'
 [ -e "$TARGET/etc/systemd/system/.enabled/meltora-runner.service" ] || fail 'runner unit was not enabled to mirror the legacy state'
 [ ! -e "$TARGET/etc/systemd/system/.enabled/meltora-runner-updater.service" ] || fail 'updater unit was enabled although the legacy one was not'
 [ ! -e "$TARGET/var/lib/systemd/linger/meltora-runner" ] || fail 'linger was enabled although it was off'
+if grep -F -- '--now' "$FAKE_LOG" | grep -q .; then
+    fail 'adoption started the updater socket although the legacy socket was not enabled'
+fi
 
 LEGACY_PLACEHOLDER='job_image: registry.example.com/our-runner/job@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 OPERATOR_JOB_IMAGE='job_image: registry.operator.test/jobs/runner@sha256:1111111111111111111111111111111111111111111111111111111111111111'
