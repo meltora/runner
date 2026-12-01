@@ -152,7 +152,9 @@ assert_dropin() {
     dropin="$TARGET/etc/systemd/system/meltora-runner.service.d/docker-host.conf"
     [ "$(cat "$dropin")" = "$(printf '%s\n' '[Unit]' 'Wants=user@991.service' 'After=user@991.service' '' '[Service]' \
         'Environment=XDG_RUNTIME_DIR=/run/user/991' 'Environment=DOCKER_HOST=unix:///run/user/991/docker.sock' \
-        'BindPaths=-/run/user/991')" ] || fail "$1: docker-host.conf does not name the runner UID 991: $(cat "$dropin")"
+        'BindPaths=-/run/user/991' 'TimeoutStartSec=120' \
+        "ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until test -S /run/user/991/docker.sock; do sleep 1; done'")" ] || \
+        fail "$1: docker-host.conf does not name the runner UID 991 or wait for its Docker socket: $(cat "$dropin")"
 }
 
 no_meltora_paths() {
@@ -263,6 +265,8 @@ done
 grep -Fqx 'systemctl stop user@991.service' "$FAKE_LOG" || fail 'the legacy user manager was not stopped'
 grep -Fqx 'usermod -l meltora-runner -d /var/lib/meltora-runner our-runner' "$FAKE_LOG" || fail 'usermod was not called as specified'
 grep -Fqx 'groupmod -n meltora-runner our-runner' "$FAKE_LOG" || fail 'groupmod was not called as specified'
+grep -Fqx "runuser -u meltora-runner -- sync -f $TARGET/var/lib/meltora-runner/state" "$FAKE_LOG" || fail 'the state directory was not synced as meltora-runner'
+[ "$(grep -Fxc "sync -f $TARGET/var/lib/meltora-runner/state" "$FAKE_LOG")" = 1 ] || fail 'root synced a path inside the runner-owned home'
 if grep -Eq '^systemctl (start|restart) meltora|--now' "$FAKE_LOG"; then
     fail 'adoption started a service'
 fi
@@ -273,7 +277,7 @@ for expected in \
     'moved /var/lib/our-runner to /var/lib/meltora-runner' \
     'moved /etc/our-runner to /etc/meltora-runner' \
     'renamed the user and group our-runner to meltora-runner (UID 991 and GID 991 unchanged)' \
-    'sudo -u meltora-runner XDG_RUNTIME_DIR=/run/user/991 DOCKER_HOST=unix:///run/user/991/docker.sock meltora-runner doctor --config /etc/meltora-runner/config.yaml' \
+    '1. check the moved install: sudo runuser -u meltora-runner -- env XDG_RUNTIME_DIR=/run/user/991 DOCKER_HOST=unix:///run/user/991/docker.sock meltora-runner doctor --config /etc/meltora-runner/config.yaml' \
     'sudo systemctl start meltora-runner' \
     'automatic updates: on (production). Turn off with: sudo meltora-runner auto-update off'; do
     printf '%s\n' "$OUTPUT" | grep -Fq "$expected" || fail "adoption output is missing: $expected
@@ -523,6 +527,26 @@ fi
     diff "$TEST_ROOT/before" "$TEST_ROOT/after" >&2 || true
     fail 'rerun after the rootless kill did not release the subordinate ids and restore the legacy host'
 }
+
+for old_version in missing 1; do
+    legacy_host "unfinished-journal-version-$old_version"
+    if INSTALL_TEST_HOOK='step-5-done:kill' run_installer >/dev/null 2>&1; then
+        fail "killed run for the version $old_version journal reported success"
+    fi
+    grep -v '^version=' "$TARGET/$JOURNAL" > "$TEST_ROOT/journal"
+    if [ "$old_version" = missing ]; then
+        cat "$TEST_ROOT/journal" > "$TARGET/$JOURNAL"
+    else
+        { printf '%s\n' "version=$old_version"; cat "$TEST_ROOT/journal"; } > "$TARGET/$JOURNAL"
+    fi
+    BEFORE=$(fake_snapshot "$TARGET")
+    if run_installer > "$TEST_ROOT/out" 2>&1; then
+        fail "an unfinished journal with version $old_version was accepted"
+    fi
+    grep -Fq 'written by an older installer' "$TEST_ROOT/out" || fail "the version $old_version journal refusal is not explained: $(cat "$TEST_ROOT/out")"
+    grep -Fq 'manual recovery' "$TEST_ROOT/out" || fail "the version $old_version journal refusal gives no manual recovery: $(cat "$TEST_ROOT/out")"
+    [ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail "the version $old_version journal refusal changed the host"
+done
 
 legacy_host fail-regular-binary regular
 LEGACY=$(fake_snapshot "$TARGET")

@@ -123,7 +123,9 @@ assert_dropin() {
     [ "$(file_mode "$dropin") $(fake_owner_of "$dropin")" = '644 0:0' ] || fail "$1: docker-host.conf is not 0644 root:root"
     [ "$(cat "$dropin")" = "$(printf '%s\n' '[Unit]' 'Wants=user@991.service' 'After=user@991.service' '' '[Service]' \
         'Environment=XDG_RUNTIME_DIR=/run/user/991' 'Environment=DOCKER_HOST=unix:///run/user/991/docker.sock' \
-        'BindPaths=-/run/user/991')" ] || fail "$1: docker-host.conf does not name the runner UID: $(cat "$dropin")"
+        'BindPaths=-/run/user/991' 'TimeoutStartSec=120' \
+        "ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until test -S /run/user/991/docker.sock; do sleep 1; done'")" ] || \
+        fail "$1: docker-host.conf does not name the runner UID or wait for its Docker socket: $(cat "$dropin")"
 }
 assert_dropin 'fresh install'
 [ "$(file_mode "$TARGET/var/lib/meltora-runner-updater")" = 700 ] || fail 'updater state directory is not mode 0700'
@@ -161,6 +163,11 @@ fi
 [ ! -e "$TARGET/etc/subuid" ] && [ ! -e "$TARGET/etc/subgid" ] || fail 'fresh install touched subordinate id files'
 [ ! -e "$TARGET/var/lib/meltora-runner-adoption.journal" ] || fail 'fresh install wrote an adoption journal'
 printf '%s\n' "$OUTPUT" | grep -Fqx 'installed meltora-runner in /opt/meltora-runner/versions/1.2.3' || fail "install output is missing the installed line: $OUTPUT"
+[ "$(printf '%s\n' "$OUTPUT" | sed -n '/^next steps:$/,$p')" = "$(printf '%s\n' 'next steps:' \
+    '  1. edit /etc/meltora-runner/config.yaml and enroll the runner' \
+    '  2. check the host as meltora-runner: sudo runuser -u meltora-runner -- env XDG_RUNTIME_DIR=/run/user/991 DOCKER_HOST=unix:///run/user/991/docker.sock meltora-runner doctor --config /etc/meltora-runner/config.yaml' \
+    '  3. start the runner: sudo systemctl start meltora-runner.service')" ] || \
+    fail "fresh install next steps do not run doctor as meltora-runner with its Docker socket: $OUTPUT"
 if printf '%s\n' "$OUTPUT" | grep -q 'our-runner'; then
     fail "install output still names our-runner: $OUTPUT"
 fi
@@ -230,6 +237,21 @@ for path in opt/meltora-runner/current opt/meltora-runner/updater-current opt/me
 done
 [ ! -e "$TARGET/etc/systemd/system/.enabled" ] || fail 'failed first install left units enabled'
 
+new_host first-install-failure-owners
+mkdir -p "$TARGET/etc/meltora-runner" "$TARGET/var/lib/meltora-runner" "$TARGET/var/log/meltora-runner"
+chmod 0755 "$TARGET/etc/meltora-runner" "$TARGET/var/lib/meltora-runner" "$TARGET/var/log/meltora-runner"
+fake_chown "$TARGET" 0:0 "$TARGET/etc/meltora-runner"
+fake_chown "$TARGET" 1234:1234 "$TARGET/var/lib/meltora-runner"
+fake_chown "$TARGET" 0:4321 "$TARGET/var/log/meltora-runner"
+if FAKE_FAIL='systemctl+daemon-reload' run_installer --version 1.2.3 >/dev/null 2>&1; then
+    fail 'injected first-install failure with existing directories was ignored'
+fi
+for expected in 'etc/meltora-runner 755 0:0' 'var/lib/meltora-runner 755 1234:1234' 'var/log/meltora-runner 755 0:4321'; do
+    path=${expected%% *}
+    [ "$path $(file_mode "$TARGET/$path") $(fake_owner_of "$TARGET/$path")" = "$expected" ] || \
+        fail "failed first install did not restore the mode and owner of $path: $(file_mode "$TARGET/$path") $(fake_owner_of "$TARGET/$path")"
+done
+
 new_host ab-migration
 mkdir -p "$TARGET/opt/meltora-runner/versions/1.0.0"
 cp "$PAYLOAD/meltora-runner" "$TARGET/opt/meltora-runner/versions/1.0.0/meltora-runner"
@@ -296,6 +318,16 @@ run_installer --setup-rootless-docker --version 1.2.3 >/dev/null
 if grep -q '^usermod' "$FAKE_LOG"; then fail 'rootless setup reallocated existing subordinate ids'; fi
 if grep -q '^loginctl' "$FAKE_LOG"; then fail 'rootless setup re-enabled linger'; fi
 [ "$(cat "$TARGET/etc/subuid")" = 'meltora-runner:300000:65536' ] || fail 'existing subuid entry changed'
+
+new_host rootless-existing-ids-by-uid
+printf '%s\n' '991:300000:65536' > "$TARGET/etc/subuid"
+printf '%s\n' '991:300000:65536' > "$TARGET/etc/subgid"
+chmod 0644 "$TARGET/etc/subuid" "$TARGET/etc/subgid"
+run_installer --setup-rootless-docker --version 1.2.3 >/dev/null
+if grep -q '^usermod' "$FAKE_LOG"; then fail 'rootless setup allocated ids although the runner UID already has entries'; fi
+for file in subuid subgid; do
+    [ "$(cat "$TARGET/etc/$file")" = '991:300000:65536' ] || fail "existing UID entry in /etc/$file changed: $(cat "$TARGET/etc/$file")"
+done
 
 new_host rootless-installed
 mkdir -p "$TARGET/var/lib/meltora-runner/.config/systemd/user"
@@ -438,6 +470,19 @@ fi
     fail 'a failed upgrade did not restore updater.yaml and update-trust.json'
 }
 
+new_host failed-upgrade-restores-dropin
+run_installer --version 1.2.3 >/dev/null
+DROPIN_PATH="$TARGET/etc/systemd/system/meltora-runner.service.d/docker-host.conf"
+chmod 0640 "$DROPIN_PATH"
+fake_chown "$TARGET" root:meltora-runner "$DROPIN_PATH"
+BEFORE=$(fake_snapshot "$TARGET")
+if FAKE_FAIL='systemctl+daemon-reload' run_installer --version 2.0.0 >/dev/null 2>&1; then
+    fail 'injected failure after the drop-in replacement was ignored'
+fi
+[ "$(file_mode "$DROPIN_PATH") $(fake_owner_of "$DROPIN_PATH")" = '640 0:991' ] || \
+    fail "a failed upgrade restored the drop-in as $(file_mode "$DROPIN_PATH") $(fake_owner_of "$DROPIN_PATH"), not 0640 root:meltora-runner"
+[ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail 'a failed upgrade did not restore the host with the saved drop-in'
+
 new_host unknown-option
 if run_installer --auto-update-off --version 1.2.3 >/dev/null 2>&1; then
     fail 'an unknown option was accepted'
@@ -472,6 +517,11 @@ for victim in victim-dir victim-file; do
     ln -s "$TARGET/etc/$victim" "$TARGET/var/lib/meltora-runner/state"
     if run_installer --version 1.2.3 > "$TEST_ROOT/out" 2>&1; then
         fail "a reinstall accepted a state directory that is a link to $victim"
+    fi
+    grep -Fq '/var/lib/meltora-runner/state is a symbolic link; refusing to continue' "$TEST_ROOT/out" || \
+        fail "a planted state link to $victim was not reported as a link: $(cat "$TEST_ROOT/out")"
+    if grep -Fq 'could not create' "$TEST_ROOT/out"; then
+        fail "a planted state link to $victim was reported as a failed create: $(cat "$TEST_ROOT/out")"
     fi
     assert_victims_unchanged "planted state link to $victim"
 

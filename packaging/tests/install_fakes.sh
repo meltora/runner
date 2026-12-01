@@ -118,6 +118,12 @@ for path in "$@"; do
 done
 EOF
 
+    fake_stub sync <<'EOF'
+#!/bin/sh
+fake-fail-check sync "$@"
+exec /bin/sync "$@"
+EOF
+
     fake_stub systemd-tmpfiles <<'EOF'
 #!/bin/sh
 fake-fail-check systemd-tmpfiles "$@"

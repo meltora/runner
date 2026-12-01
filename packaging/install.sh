@@ -132,7 +132,7 @@ JOURNAL=$(root_path /var/lib/meltora-runner-adoption.journal)
 LINGER_DIR=$(root_path /var/lib/systemd/linger)
 SUBID_FILES="$(root_path /etc/subuid) $(root_path /etc/subgid)"
 TARGET_SLOT="$VERSIONS_DIR/$SLOT"
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 ADOPTING=0
 INSTALL_STARTED=0
@@ -163,29 +163,32 @@ record_value() {
     record_lines "$1" "$2" | tail -n 1
 }
 
-record_directory_mode() {
+record_directory_attributes() {
     directory=$1
-    wanted=${2#0}
     [ -d "$directory" ] || return 0
-    current=$(stat -c %a "$directory")
-    printf '%s\n' "$current" | grep -Eqx '[0-7]{3,4}' || fail "cannot read the mode of $directory"
-    [ "$current" != "$wanted" ] || return 0
+    current=$(stat -c '%a:%u:%g' "$directory")
+    printf '%s\n' "$current" | grep -Eqx '[0-7]{3,4}:[0-9]+:[0-9]+' || fail "cannot read the mode and owner of $directory"
     source=memory
     [ "$ADOPTING" -eq 0 ] || source=journal
-    if record_lines "$source" dir_mode | sed 's/^[0-7]*://' | grep -Fqx "$directory"; then
+    if record_lines "$source" dir_attributes | sed 's/^[0-7]*:[0-9]*:[0-9]*://' | grep -Fqx "$directory"; then
         return 0
     fi
-    install_record "dir_mode=$current:$directory"
+    install_record "dir_attributes=$current:$directory"
 }
 
-restore_directory_modes() {
-    record_lines "$1" dir_mode | sed '1!G;h;$!d' | {
+restore_directory_attributes() {
+    record_lines "$1" dir_attributes | sed '1!G;h;$!d' | {
         restored=0
         while IFS= read -r entry; do
             [ -n "$entry" ] || continue
-            path=${entry#*:}
+            mode=${entry%%:*}
+            rest=${entry#*:}
+            owner=${rest%%:*}
+            rest=${rest#*:}
+            group=${rest%%:*}
+            path=${rest#*:}
             [ -d "$path" ] && [ ! -L "$path" ] || continue
-            chmod "${entry%%:*}" "$path" || restored=1
+            restore_attributes "$path" "$mode $owner $group" || restored=1
         done
         return "$restored"
     }
@@ -197,7 +200,7 @@ ensure_real_directory() {
     if [ -L "$directory" ]; then
         fail "refusing symlinked directory: $directory"
     fi
-    record_directory_mode "$directory" "$mode"
+    record_directory_attributes "$directory"
     install -d -m "$mode" "$directory"
     [ -d "$directory" ] && [ ! -L "$directory" ] || fail "unsafe directory boundary: $directory"
 }
@@ -294,7 +297,8 @@ is_legacy_default_state() {
 }
 
 subid_entry_present() {
-    [ -f "$1" ] && grep -q "^$RUNNER_USER:" "$1"
+    [ -f "$1" ] && awk -F: -v name="$RUNNER_USER" -v uid="$runner_uid" \
+        '$1 == name || $1 == uid { found = 1 } END { exit !found }' "$1"
 }
 
 next_subid_start() {
@@ -320,7 +324,7 @@ allocate_subids() {
     start=$(next_subid_start)
     last=$((start + SUBID_COUNT - 1))
     [ "$last" -le "$SUBID_CEILING" ] || fail "no free range of $SUBID_COUNT subordinate ids is left above $start in /etc/subuid and /etc/subgid"
-    options=
+    set --
     for kind in uid gid; do
         subid_file=$(root_path "/etc/sub$kind")
         if subid_entry_present "$subid_file"; then continue; fi
@@ -331,9 +335,9 @@ allocate_subids() {
             chmod 0644 "$subid_file"
         fi
         install_record "sub${kind}s=$start-$last"
-        options="$options --add-sub${kind}s $start-$last"
+        set -- "$@" "--add-sub${kind}s" "$start-$last"
     done
-    usermod $options "$RUNNER_USER"
+    usermod "$@" "$RUNNER_USER"
     echo "allocated subordinate ids $start-$last to $RUNNER_USER"
     test_hook step-8-subids
 }
@@ -368,6 +372,31 @@ verify_runner_owned() {
         actual=$(stat -c '%F %u' "$path" 2>/dev/null) || actual=missing
     fi
     [ "$actual" = "$expected" ] || fail "${path#"$DESTDIR"} is '$actual', expected '$expected'; refusing to continue"
+}
+
+fail_runner_state() {
+    if [ -L "$RUNNER_STATE" ]; then
+        fail "$RUNNER_STATE_PATH is a symbolic link; refusing to continue"
+    fi
+    if [ -e "$RUNNER_STATE" ]; then
+        state_kind=$(stat -c '%F %u %a' "$RUNNER_STATE" 2>/dev/null) || state_kind=unreadable
+        fail "$RUNNER_STATE_PATH exists as '$state_kind' and $RUNNER_USER cannot use it; refusing to continue"
+    fi
+    fail "$RUNNER_USER could not create $RUNNER_STATE_PATH"
+}
+
+dropin_lines() {
+    printf '%s\n' '[Unit]' "Wants=user@$1.service" "After=user@$1.service" '' '[Service]' \
+        "Environment=XDG_RUNTIME_DIR=/run/user/$1" \
+        "Environment=DOCKER_HOST=unix:///run/user/$1/docker.sock" \
+        "BindPaths=-/run/user/$1" \
+        'TimeoutStartSec=120' \
+        "ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until test -S /run/user/$1/docker.sock; do sleep 1; done'"
+}
+
+doctor_command() {
+    printf 'sudo runuser -u %s -- env XDG_RUNTIME_DIR=/run/user/%s DOCKER_HOST=unix:///run/user/%s/docker.sock meltora-runner doctor --config /etc/meltora-runner/config.yaml\n' \
+        "$RUNNER_USER" "$1" "$1"
 }
 
 runner_uid_value() {
@@ -440,15 +469,17 @@ write_docker_host_dropin() {
     ensure_real_directory "$DROPIN_DIR" 0755
     if exists_path "$DROPIN"; then
         [ -f "$DROPIN" ] && [ ! -L "$DROPIN" ] || fail "/etc/systemd/system/meltora-runner.service.d/docker-host.conf is not a regular file"
-        [ "$ADOPTING" -eq 1 ] || install -m 0600 "$DROPIN" "$ROLLBACK_DIR/docker-host.conf"
+        if [ "$ADOPTING" -eq 0 ]; then
+            dropin_attributes=$(stat -c '%a %u %g' "$DROPIN")
+            printf '%s\n' "$dropin_attributes" | grep -Eqx '[0-7]{3,4} [0-9]+ [0-9]+' || fail "cannot read the mode and owner of the drop-in"
+            install -m 0600 "$DROPIN" "$ROLLBACK_DIR/docker-host.conf"
+            install_record "dropin_attributes=$dropin_attributes"
+        fi
     fi
     DROPIN_CHANGED=1
     staged="$DROPIN.install.$$"
     rm -f "$staged"
-    printf '%s\n' '[Unit]' "Wants=user@$runner_uid.service" "After=user@$runner_uid.service" '' '[Service]' \
-        "Environment=XDG_RUNTIME_DIR=/run/user/$runner_uid" \
-        "Environment=DOCKER_HOST=unix:///run/user/$runner_uid/docker.sock" \
-        "BindPaths=-/run/user/$runner_uid" > "$staged"
+    dropin_lines "$runner_uid" > "$staged"
     chown root:root "$staged"
     chmod 0644 "$staged"
     mv -f "$staged" "$DROPIN"
@@ -833,7 +864,7 @@ adoption_step_5() {
         [ -d "$RUNNER_HOME" ] && [ ! -L "$RUNNER_HOME" ] || fail "$RUNNER_HOME_PATH disappeared during the adoption"
         ! exists_path "$RUNNER_STATE" || fail "$RUNNER_STATE_PATH appeared during the adoption"
         verify_runner_owned "$RUNNER_HOME" directory 700
-        as_runner mkdir -m 0700 "$RUNNER_STATE" || fail "$RUNNER_USER could not create $RUNNER_STATE_PATH"
+        as_runner mkdir -m 0700 "$RUNNER_STATE" || fail_runner_state
         verify_runner_owned "$RUNNER_STATE" directory 700
         moved=0
         for entry in "$RUNNER_HOME"/*; do
@@ -843,7 +874,7 @@ adoption_step_5() {
             moved=$((moved + 1))
             [ "$moved" -ne 1 ] || test_hook step-5-partial
         done
-        sync_path "$RUNNER_STATE"
+        as_runner sync -f "$RUNNER_STATE" >/dev/null 2>&1 || sync
         sync_path "$RUNNER_HOME"
     fi
     test_hook step-5-done
@@ -865,7 +896,7 @@ rewrite_runner_file() {
     as_runner cp -p "$path" "$path.meltora.$$" || fail "$RUNNER_USER could not copy $shown"
     content=$(as_runner cat "$path.pre-meltora") || fail "$RUNNER_USER could not read $shown"
     printf '%s\n' "$content" | legacy_rewrite "$(journal_value split_state)" | \
-        as_runner sh -c 'cat > "$1"' sh "$path.meltora.$$" || fail "$RUNNER_USER could not rewrite $shown"
+        as_runner tee "$path.meltora.$$" > /dev/null || fail "$RUNNER_USER could not rewrite $shown"
     as_runner mv -fT "$path.meltora.$$" "$path" || fail "$RUNNER_USER could not replace $shown"
     verify_runner_owned "$path" 'regular file'
     verify_runner_owned "$path.pre-meltora" 'regular file'
@@ -937,7 +968,7 @@ undo() {
 }
 
 undo_step_8() {
-    undo restore_directory_modes journal
+    undo restore_directory_attributes journal
     undo_rootless journal
     rm -f "$DROPIN".install.* 2>/dev/null || true
     undo rm -f "$DROPIN"
@@ -1133,7 +1164,8 @@ install_rollback() {
     if [ "$DROPIN_CHANGED" -eq 1 ]; then
         rm -f "$DROPIN".install.* 2>/dev/null || true
         if [ -f "$ROLLBACK_DIR/docker-host.conf" ]; then
-            install -m 0644 "$ROLLBACK_DIR/docker-host.conf" "$DROPIN" || true
+            { install -m 0600 "$ROLLBACK_DIR/docker-host.conf" "$DROPIN" && \
+                restore_attributes "$DROPIN" "$(record_value memory dropin_attributes)"; } || true
         else
             rm -f "$DROPIN" || true
         fi
@@ -1165,7 +1197,7 @@ install_rollback() {
     [ "$CREATED_CONFIG" -eq 0 ] || rm -f "$CONFIG_DIR/config.yaml"
     [ "$CREATED_UPDATER_CONFIG" -eq 0 ] || rm -f "$CONFIG_DIR/updater.yaml"
     [ "$CREATED_TRUST" -eq 0 ] || rm -f "$CONFIG_DIR/update-trust.json"
-    restore_directory_modes memory || true
+    restore_directory_attributes memory || true
     sync -f "$INSTALL_ROOT" >/dev/null 2>&1 || true
     sync -f "$(dirname "$BIN_LINK")" >/dev/null 2>&1 || true
 }
@@ -1185,7 +1217,7 @@ on_exit() {
         elif [ "$INSTALL_STARTED" -eq 1 ]; then
             install_rollback
         else
-            restore_directory_modes memory
+            restore_directory_attributes memory
         fi
     fi
     [ -z "$ROLLBACK_DIR" ] || rm -rf "$ROLLBACK_DIR"
@@ -1214,7 +1246,7 @@ install_runner() {
     chmod 0700 "$MIGRATION_DIR" "$UPDATER_STATE" "$RUNNER_HOME" "$LOG_DIR"
     chmod 0750 "$CONFIG_DIR"
     verify_runner_owned "$RUNNER_HOME" directory 700
-    as_runner install -d -m 0700 "$RUNNER_STATE" || fail "$RUNNER_USER could not create $RUNNER_STATE_PATH"
+    as_runner install -d -m 0700 "$RUNNER_STATE" || fail_runner_state
     verify_runner_owned "$RUNNER_STATE" directory 700
 
     DROPIN_CHANGED=0
@@ -1413,6 +1445,8 @@ trap on_exit EXIT HUP INT TERM
 if exists_path "$JOURNAL"; then
     [ -f "$JOURNAL" ] && [ ! -L "$JOURNAL" ] || fail "/var/lib/meltora-runner-adoption.journal is not a regular file"
     if ! grep -Fqx committed "$JOURNAL"; then
+        journal_version=$(journal_value version)
+        [ "$journal_version" = 2 ] || fail "found an unfinished adoption in /var/lib/meltora-runner-adoption.journal written by an older installer (journal version ${journal_version:-missing}; this installer reads version 2), so it was not rolled back and nothing was changed; manual recovery: roll it back with the meltora-runner installer release that wrote it, or restore the host from backup so that only the legacy our-runner install remains; then move the journal aside and rerun this installer"
         echo "found an unfinished adoption of the legacy our-runner install; rolling it back first"
         adoption_rollback || fail "the unfinished adoption could not be rolled back completely; /var/lib/meltora-runner-adoption.journal is kept, fix the reported problem and rerun this installer"
         echo "rolled back the unfinished adoption; the legacy our-runner install is restored"
@@ -1472,11 +1506,11 @@ if [ "$ADOPTING" -eq 1 ]; then
     echo "  /usr/bin/our-runner now runs meltora-runner; /opt/our-runner is kept unchanged as the rollback source"
     if [ -n "$STATE_DIR_NOTE" ]; then echo "  $STATE_DIR_NOTE"; fi
     echo "next steps:"
-    echo "  1. check the moved install: sudo -u $RUNNER_USER XDG_RUNTIME_DIR=/run/user/$uid DOCKER_HOST=unix:///run/user/$uid/docker.sock meltora-runner doctor --config /etc/meltora-runner/config.yaml"
+    echo "  1. check the moved install: $(doctor_command "$uid")"
     echo "  2. start the runner: sudo systemctl start meltora-runner"
     exit 0
 fi
 echo "next steps:"
 echo "  1. edit /etc/meltora-runner/config.yaml and enroll the runner"
-echo "  2. check the host: meltora-runner doctor --config /etc/meltora-runner/config.yaml"
+echo "  2. check the host as $RUNNER_USER: $(doctor_command "$(id -u "$RUNNER_USER")")"
 echo "  3. start the runner: sudo systemctl start meltora-runner.service"
