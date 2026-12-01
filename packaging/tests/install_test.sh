@@ -10,8 +10,11 @@ trap 'rm -rf "$TEST_ROOT"' EXIT HUP INT TERM
 . "$SCRIPT_DIR/install_fakes.sh"
 
 PACKAGE="$TEST_ROOT/package"
-fake_package "$PACKAGE" production false
+fake_package "$PACKAGE" production true
 INSTALLER="$PACKAGE/packaging/install.sh"
+SHIPPED_UPDATER="$PACKAGE/packaging/updater.yaml"
+ON_LINE='automatic updates: on (production). Turn off with: sudo meltora-runner auto-update off'
+OFF_LINE='automatic updates: off (production). Turn on with: sudo meltora-runner auto-update on'
 
 FAKE_BIN="$TEST_ROOT/bin"
 PAYLOAD="$TEST_ROOT/payload"
@@ -27,6 +30,56 @@ fail() {
 
 file_mode() {
     /usr/bin/stat -c '%a' "$1"
+}
+
+legacy_placeholder() {
+    cat <<'EOF'
+enabled: false
+manifest_url: https://updates.ourplatform.com/updates/stable/manifest.json
+channel: stable
+trust_file: /etc/our-runner/update-trust.json
+allowed_origins:
+  - https://updates.ourplatform.com
+expected_runner_user: our-runner
+prepare_timeout: 2m
+preflight_timeout: 1m
+health_timeout: 2m
+service_timeout: 1m
+max_archive_bytes: 536870912
+max_file_bytes: 268435456
+retain_versions: 3
+EOF
+}
+
+legacy_trust() {
+    printf '%s\n' '{' '  "schema_version": 1,' '  "signature_threshold": 1,' '  "keys": []' '}'
+}
+
+shipped_rendering() {
+    sed "s/^enabled: true\$/enabled: $1/" "$SHIPPED_UPDATER"
+}
+
+assert_config_file() {
+    path="$TARGET/etc/meltora-runner/$1"
+    [ "$(file_mode "$path") $(fake_owner_of "$path")" = '640 0:991' ] || \
+        fail "$2: $1 is $(file_mode "$path") $(fake_owner_of "$path"), not 0640 root:meltora-runner"
+}
+
+assert_updater_config() {
+    assert_config_file updater.yaml "$2"
+    [ "$(cat "$TARGET/etc/meltora-runner/updater.yaml")" = "$1" ] || \
+        fail "$2: updater.yaml is not the expected content: $(cat "$TARGET/etc/meltora-runner/updater.yaml")"
+}
+
+assert_output_line() {
+    printf '%s\n' "$1" | grep -Fqx "$2" || fail "$3: output is missing '$2': $1"
+}
+
+write_host_file() {
+    path="$TARGET/etc/meltora-runner/$1"
+    cat > "$path"
+    chmod "$2" "$path"
+    fake_chown "$TARGET" root:root "$path"
 }
 
 cat > "$PAYLOAD/meltora-runner" <<'EOF'
@@ -70,10 +123,14 @@ SLOT="$TARGET/opt/meltora-runner/versions/1.2.3"
 [ "$(fake_owner_of "$TARGET/var/log/meltora-runner")" = 991:991 ] || fail 'log directory is not owned by meltora-runner'
 [ "$(file_mode "$TARGET/etc/meltora-runner/config.yaml")" = 640 ] || fail 'runner configuration is not mode 0640'
 cmp -s "$REPO_ROOT/config.example.yaml" "$TARGET/etc/meltora-runner/config.yaml" || fail 'runner configuration was not created from the example'
-[ "$(file_mode "$TARGET/etc/meltora-runner/updater.yaml")" = 600 ] || fail 'updater configuration is not mode 0600'
-[ "$(file_mode "$TARGET/etc/meltora-runner/update-trust.json")" = 600 ] || fail 'update trust store is not mode 0600'
-grep -Fqx 'enabled: false' "$TARGET/etc/meltora-runner/updater.yaml" || fail 'automatic updates are not disabled by default'
+assert_updater_config "$(cat "$SHIPPED_UPDATER")" 'fresh production install'
+grep -Fqx 'enabled: true' "$TARGET/etc/meltora-runner/updater.yaml" || fail 'automatic updates are not on by default for production'
+assert_config_file update-trust.json 'fresh production install'
 cmp -s "$REPO_ROOT/packaging/update-trust.json" "$TARGET/etc/meltora-runner/update-trust.json" || fail 'installer fabricated a release trust key'
+assert_output_line "$OUTPUT" "$ON_LINE" 'fresh production install'
+if printf '%s\n' "$OUTPUT" | grep -Fq 'fail-closed'; then
+    fail "fresh install output still says updates are fail-closed: $OUTPUT"
+fi
 for unit in meltora-runner.service meltora-runner-updater.service meltora-runner-updater.socket; do
     cmp -s "$REPO_ROOT/packaging/systemd/$unit" "$TARGET/etc/systemd/system/$unit" || fail "$unit was not installed"
     [ -e "$TARGET/etc/systemd/system/.enabled/$unit" ] || fail "$unit was not enabled"
@@ -180,6 +237,107 @@ mkdir -p "$TEST_ROOT/symlink-target"
 ln -s "$TEST_ROOT/symlink-target" "$TARGET/opt/meltora-runner"
 if run_installer --version 3.0.0 >/dev/null 2>&1; then
     fail 'symlinked installation root was accepted'
+fi
+
+new_host opt-out
+OUTPUT=$(run_installer --no-auto-update --version 1.2.3)
+assert_updater_config "$(shipped_rendering false)" 'fresh install with --no-auto-update'
+assert_output_line "$OUTPUT" "$OFF_LINE" 'fresh install with --no-auto-update'
+grep -Fqx 'systemctl enable --now meltora-runner-updater.socket' "$FAKE_LOG" || fail 'opt-out install did not start the updater socket for boot-time recovery'
+
+STAGING_PACKAGE="$TEST_ROOT/staging-package"
+fake_package "$STAGING_PACKAGE" staging false
+new_host staging
+OUTPUT=$(PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" DESTDIR="$TARGET" \
+    sh "$STAGING_PACKAGE/packaging/install.sh" --version 1.2.3 "$PAYLOAD/meltora-runner" "$PAYLOAD/meltora-runner-updater")
+assert_updater_config "$(cat "$STAGING_PACKAGE/packaging/updater.yaml")" 'fresh staging install'
+grep -Fqx 'enabled: false' "$TARGET/etc/meltora-runner/updater.yaml" || fail 'a staging install turned automatic updates on'
+assert_output_line "$OUTPUT" 'automatic updates: off (staging). Turn on with: sudo meltora-runner auto-update on' 'fresh staging install'
+
+for upgrade in placeholder placeholder-opt-out; do
+    new_host "upgrade-$upgrade"
+    run_installer --version 1.2.3 >/dev/null
+    legacy_placeholder | write_host_file updater.yaml 0600
+    legacy_trust | write_host_file update-trust.json 0600
+    if [ "$upgrade" = placeholder ]; then
+        OUTPUT=$(run_installer --version 2.0.0)
+        assert_updater_config "$(shipped_rendering true)" 'upgrade from the 0.4.x placeholder'
+        assert_output_line "$OUTPUT" "$ON_LINE" 'upgrade from the 0.4.x placeholder'
+    else
+        OUTPUT=$(run_installer --no-auto-update --version 2.0.0)
+        assert_updater_config "$(shipped_rendering false)" 'upgrade from the 0.4.x placeholder with --no-auto-update'
+        assert_output_line "$OUTPUT" "$OFF_LINE" 'upgrade from the 0.4.x placeholder with --no-auto-update'
+    fi
+    assert_config_file update-trust.json "upgrade-$upgrade"
+    cmp -s "$REPO_ROOT/packaging/update-trust.json" "$TARGET/etc/meltora-runner/update-trust.json" || fail "upgrade-$upgrade: the shipped 0.4.x trust file was not replaced"
+    if printf '%s\n' "$OUTPUT" | grep -Fq 'kept'; then
+        fail "upgrade-$upgrade reported a kept file: $OUTPUT"
+    fi
+    [ -z "$(cd "$TARGET/etc/meltora-runner" && find . -name '*.pre-install*')" ] || fail "upgrade-$upgrade left an install backup"
+done
+
+new_host renamed-placeholder
+run_installer --version 1.2.3 >/dev/null
+legacy_placeholder | sed -e 's|/etc/our-runner/|/etc/meltora-runner/|' -e 's|^expected_runner_user: our-runner$|expected_runner_user: meltora-runner|' | \
+    write_host_file updater.yaml 0600
+run_installer --version 2.0.0 >/dev/null
+assert_updater_config "$(shipped_rendering true)" 'upgrade from the adopted 0.4.x placeholder'
+
+new_host operator-disabled
+run_installer --version 1.2.3 >/dev/null
+shipped_rendering false | write_host_file updater.yaml 0640
+OUTPUT=$(run_installer --version 2.0.0)
+assert_updater_config "$(shipped_rendering false)" 'upgrade with an operator-disabled 0.5.x file'
+assert_output_line "$OUTPUT" "$OFF_LINE" 'upgrade with an operator-disabled 0.5.x file'
+
+new_host shipped-renderings
+run_installer --version 1.2.3 >/dev/null
+for channel in production staging develop; do
+    for enabled in true false; do
+        sh "$REPO_ROOT/packaging/scripts/render-updater-config.sh" "$REPO_ROOT/packaging/updater.yaml.tmpl" \
+            "$channel" "$enabled" https://updates.meltora.dev | write_host_file updater.yaml 0640
+        OUTPUT=$(run_installer --version 1.2.3)
+        assert_updater_config "$(shipped_rendering "$enabled")" "upgrade from the shipped $channel rendering with enabled: $enabled"
+        if printf '%s\n' "$OUTPUT" | grep -Fq 'kept'; then
+            fail "the shipped $channel rendering is missing from the installer's digest list: $OUTPUT"
+        fi
+    done
+done
+
+new_host customised
+run_installer --version 1.2.3 >/dev/null
+CUSTOM=$(sed 's/^retain_versions: 3$/retain_versions: 5/' "$SHIPPED_UPDATER")
+printf '%s\n' "$CUSTOM" | write_host_file updater.yaml 0600
+printf '%s\n' '{"schema_version":1,"signature_threshold":1,"keys":[]}' | write_host_file update-trust.json 0600
+OUTPUT=$(run_installer --version 2.0.0 2>&1)
+assert_updater_config "$CUSTOM" 'upgrade with a customised updater.yaml'
+assert_config_file update-trust.json 'upgrade with a customised trust file'
+[ "$(cat "$TARGET/etc/meltora-runner/update-trust.json")" = '{"schema_version":1,"signature_threshold":1,"keys":[]}' ] || fail 'a customised trust file was replaced'
+assert_output_line "$OUTPUT" 'kept the customised /etc/meltora-runner/updater.yaml as it is' 'upgrade with a customised updater.yaml'
+assert_output_line "$OUTPUT" "$ON_LINE" 'upgrade with a customised updater.yaml'
+assert_output_line "$OUTPUT" 'warning: kept the customised /etc/meltora-runner/update-trust.json; it is not a trust file shipped by a meltora-runner release' 'upgrade with a customised trust file'
+OUTPUT=$(run_installer --no-auto-update --version 2.0.0 2>&1)
+assert_updater_config "$CUSTOM" 'opt-out upgrade with a customised updater.yaml'
+assert_output_line "$OUTPUT" 'warning: --no-auto-update did not change the customised /etc/meltora-runner/updater.yaml; turn updates off with: sudo meltora-runner auto-update off' 'opt-out upgrade with a customised updater.yaml'
+
+new_host failed-upgrade-restores-config
+run_installer --version 1.2.3 >/dev/null
+legacy_placeholder | write_host_file updater.yaml 0600
+legacy_trust | write_host_file update-trust.json 0644
+BEFORE=$(fake_snapshot "$TARGET")
+if FAKE_FAIL='systemctl+daemon-reload' run_installer --version 2.0.0 >/dev/null 2>&1; then
+    fail 'injected failure after the config replacement was ignored'
+fi
+[ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || {
+    printf '%s\n' "$BEFORE" > "$TEST_ROOT/before"
+    fake_snapshot "$TARGET" > "$TEST_ROOT/after"
+    diff "$TEST_ROOT/before" "$TEST_ROOT/after" >&2 || true
+    fail 'a failed upgrade did not restore updater.yaml and update-trust.json'
+}
+
+new_host unknown-option
+if run_installer --auto-update-off --version 1.2.3 >/dev/null 2>&1; then
+    fail 'an unknown option was accepted'
 fi
 
 printf 'service installation tests passed\n'

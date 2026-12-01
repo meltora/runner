@@ -9,12 +9,13 @@ if [ -z "$DESTDIR" ]; then
 fi
 
 SETUP_ROOTLESS=0
+AUTO_UPDATE=1
 SLOT=initial
 RUNNER_SRC=
 UPDATER_SRC=
 
 usage() {
-    echo "usage: $0 [--setup-rootless-docker] [--version VERSION] <meltora-runner> <meltora-runner-updater>" >&2
+    echo "usage: $0 [--setup-rootless-docker] [--no-auto-update] [--version VERSION] <meltora-runner> <meltora-runner-updater>" >&2
 }
 
 fail() {
@@ -26,6 +27,9 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --setup-rootless-docker)
             SETUP_ROOTLESS=1
+            ;;
+        --no-auto-update)
+            AUTO_UPDATE=0
             ;;
         --version)
             shift
@@ -109,6 +113,12 @@ UNITS="meltora-runner.service meltora-runner-updater.service meltora-runner-upda
 LEGACY_UNITS="our-runner.service our-runner-updater.service our-runner-updater.socket"
 LEGACY_DIRECTORIES="etc:/etc/our-runner:/etc/meltora-runner state:/var/lib/our-runner:/var/lib/meltora-runner updater_state:/var/lib/our-runner-updater:/var/lib/meltora-runner-updater log:/var/log/our-runner:/var/log/meltora-runner"
 CONFIG_FILES="config:config.yaml updater_config:updater.yaml trust:update-trust.json"
+UPDATE_CONFIG_FILES="updater.yaml update-trust.json"
+LEGACY_UPDATER_DIGESTS="12838870f9e67352f0b16ec554836eb9f6fd1714538efff679015a3e4d967502 3697d5da79d7fde62487f0f0d5c5e3f49af202c500437ea4636efafc2d146db0"
+SHIPPED_UPDATER_DIGESTS="05b425082106756b4f159120dae64f0ccf4340cf1860e881cee501a7348ab9bf e5b386730d0cd266cb7f42c69088fad2232ca575841fc6123853cadeb72ec34e fba9e13fb08bf2fa1f051f87aa376ddac503373564f04956e60f775a2726987e"
+SHIPPED_TRUST_DIGESTS="e1b670f50218745d545de608969913a01af62f760739fcbe67ca5cbf78e2c420 be352744ca8d41a6fef19c0e8edeaef3d96a8395c18422e7b01d49a588cb3210"
+UPDATER_CONFIG_KEPT=0
+TRUST_KEPT=0
 JOURNAL=$(root_path /var/lib/meltora-runner-adoption.journal)
 LINGER_DIR=$(root_path /var/lib/systemd/linger)
 SUBID_FILES="$(root_path /etc/subuid) $(root_path /etc/subgid)"
@@ -243,6 +253,122 @@ fail_unexplained() {
 
 yaml_value() {
     sed -n "s/^$1:[[:space:]]*//p" "$2" | tail -n 1 | sed -e 's/[[:space:]]*#.*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\\(.*\\)'\$/\\1/"
+}
+
+with_enabled() {
+    sed -E "s/^enabled:[[:space:]]*(true|false)[[:space:]]*\$/enabled: $2/" "$1"
+}
+
+normalized_digest() {
+    with_enabled "$1" false | sha256sum | cut -c1-64
+}
+
+file_digest() {
+    sha256sum < "$1" | cut -c1-64
+}
+
+listed() {
+    for listed_digest in $2; do
+        [ "$listed_digest" != "$1" ] || return 0
+    done
+    return 1
+}
+
+back_up_update_file() {
+    path="$CONFIG_DIR/$1"
+    [ -f "$path" ] && [ ! -L "$path" ] || fail "$2 must be a regular file"
+    copy_atomic "$path" "$path.pre-install"
+}
+
+replace_update_file() {
+    staged="$CONFIG_DIR/$1.install.$$"
+    rm -f "$staged"
+    cat > "$staged"
+    chown "root:$RUNNER_USER" "$staged"
+    chmod 0640 "$staged"
+    mv -f "$staged" "$CONFIG_DIR/$1"
+}
+
+install_updater_config() {
+    path="$CONFIG_DIR/updater.yaml"
+    shipped="$SCRIPT_DIR/updater.yaml"
+    enabled=$(yaml_value enabled "$shipped")
+    if ! exists_path "$path"; then
+        CREATED_UPDATER_CONFIG=1
+    else
+        back_up_update_file updater.yaml "updater configuration"
+        digest=$(normalized_digest "$path")
+        if listed "$digest" "$SHIPPED_UPDATER_DIGESTS"; then
+            enabled=$(yaml_value enabled "$path")
+        elif ! listed "$digest" "$LEGACY_UPDATER_DIGESTS"; then
+            UPDATER_CONFIG_KEPT=1
+        fi
+    fi
+    if [ "$UPDATER_CONFIG_KEPT" -eq 0 ]; then
+        [ "$AUTO_UPDATE" -eq 1 ] || enabled=false
+        case "$enabled" in
+            true|false) ;;
+            *) fail "the shipped updater.yaml has no valid enabled value" ;;
+        esac
+        with_enabled "$shipped" "$enabled" | replace_update_file updater.yaml
+    fi
+    chown "root:$RUNNER_USER" "$path"
+    chmod 0640 "$path"
+}
+
+install_trust_file() {
+    path="$CONFIG_DIR/update-trust.json"
+    shipped="$SCRIPT_DIR/update-trust.json"
+    if ! exists_path "$path"; then
+        CREATED_TRUST=1
+        replace_update_file update-trust.json < "$shipped"
+    else
+        back_up_update_file update-trust.json "update trust store"
+        if listed "$(file_digest "$path")" "$SHIPPED_TRUST_DIGESTS"; then
+            replace_update_file update-trust.json < "$shipped"
+        elif ! cmp -s "$path" "$shipped"; then
+            TRUST_KEPT=1
+        fi
+    fi
+    chown "root:$RUNNER_USER" "$path"
+    chmod 0640 "$path"
+}
+
+restore_update_files() {
+    restored=0
+    for name in $UPDATE_CONFIG_FILES; do
+        rm -f "$CONFIG_DIR/$name".install.* "$CONFIG_DIR/$name".pre-install.copy.* 2>/dev/null || true
+        if [ -f "$CONFIG_DIR/$name.pre-install" ]; then
+            mv -f "$CONFIG_DIR/$name.pre-install" "$CONFIG_DIR/$name" || restored=1
+        fi
+    done
+    return "$restored"
+}
+
+discard_update_backups() {
+    for name in $UPDATE_CONFIG_FILES; do
+        rm -f "$CONFIG_DIR/$name.pre-install" "$CONFIG_DIR/$name".pre-install.copy.* "$CONFIG_DIR/$name".install.*
+    done
+}
+
+report_auto_update() {
+    config="$CONFIG_DIR/updater.yaml"
+    channel=$(yaml_value channel "$config")
+    label=${channel:+ ($channel)}
+    if [ "$UPDATER_CONFIG_KEPT" -eq 1 ]; then
+        echo "kept the customised /etc/meltora-runner/updater.yaml as it is"
+    fi
+    if [ "$(yaml_value enabled "$config")" = true ]; then
+        echo "automatic updates: on$label. Turn off with: sudo meltora-runner auto-update off"
+        if [ "$UPDATER_CONFIG_KEPT" -eq 1 ] && [ "$AUTO_UPDATE" -eq 0 ]; then
+            echo "warning: --no-auto-update did not change the customised /etc/meltora-runner/updater.yaml; turn updates off with: sudo meltora-runner auto-update off" >&2
+        fi
+    else
+        echo "automatic updates: off$label. Turn on with: sudo meltora-runner auto-update on"
+    fi
+    if [ "$TRUST_KEPT" -eq 1 ]; then
+        echo "warning: kept the customised /etc/meltora-runner/update-trust.json; it is not a trust file shipped by a meltora-runner release" >&2
+    fi
 }
 
 adoption_preconditions() {
@@ -516,6 +642,7 @@ undo_step_7() {
             undo rm -f "$COMPAT_LINK"
             ;;
     esac
+    undo restore_update_files
     for entry in $CONFIG_FILES; do
         if [ "$(journal_value "had_${entry%%:*}")" != 1 ]; then undo rm -f "$CONFIG_DIR/${entry#*:}"; fi
     done
@@ -664,6 +791,7 @@ install_rollback() {
         fi
     fi
     [ "$NEW_SLOT" -eq 0 ] || rm -rf "$TARGET_SLOT"
+    restore_update_files || true
     [ "$CREATED_CONFIG" -eq 0 ] || rm -f "$CONFIG_DIR/config.yaml"
     [ "$CREATED_UPDATER_CONFIG" -eq 0 ] || rm -f "$CONFIG_DIR/updater.yaml"
     [ "$CREATED_TRUST" -eq 0 ] || rm -f "$CONFIG_DIR/update-trust.json"
@@ -790,6 +918,7 @@ install_runner() {
         fail "/usr/bin/meltora-runner exists and is not the installer's symlink"
     fi
 
+    discard_update_backups
     INSTALL_STARTED=1
 
     if [ ! -e "$CONFIG_DIR/config.yaml" ]; then
@@ -802,23 +931,8 @@ install_runner() {
     chown "root:$RUNNER_USER" "$CONFIG_DIR/config.yaml"
     chmod 0640 "$CONFIG_DIR/config.yaml"
 
-    if [ ! -e "$CONFIG_DIR/updater.yaml" ]; then
-        install -m 0600 "$SCRIPT_DIR/updater.yaml" "$CONFIG_DIR/updater.yaml"
-        CREATED_UPDATER_CONFIG=1
-    elif [ -L "$CONFIG_DIR/updater.yaml" ] || [ ! -f "$CONFIG_DIR/updater.yaml" ]; then
-        fail "updater configuration must be a regular file"
-    fi
-    chown root:root "$CONFIG_DIR/updater.yaml"
-    chmod 0600 "$CONFIG_DIR/updater.yaml"
-
-    if [ ! -e "$CONFIG_DIR/update-trust.json" ]; then
-        install -m 0600 "$SCRIPT_DIR/update-trust.json" "$CONFIG_DIR/update-trust.json"
-        CREATED_TRUST=1
-    elif [ -L "$CONFIG_DIR/update-trust.json" ] || [ ! -f "$CONFIG_DIR/update-trust.json" ]; then
-        fail "update trust store must be a regular file"
-    fi
-    chown root:root "$CONFIG_DIR/update-trust.json"
-    chmod 0600 "$CONFIG_DIR/update-trust.json"
+    install_updater_config
+    install_trust_file
 
     if [ -e "$TARGET_SLOT" ]; then
         [ -d "$TARGET_SLOT" ] && [ ! -L "$TARGET_SLOT" ] || fail "version slot is not a real directory"
@@ -959,8 +1073,10 @@ fi
 COMMITTED=1
 [ -z "$ROLLBACK_DIR" ] || rm -rf "$ROLLBACK_DIR"
 trap - EXIT HUP INT TERM
+discard_update_backups
 
 echo "installed meltora-runner in /opt/meltora-runner/versions/$SLOT"
+report_auto_update
 if [ "$ADOPTING" -eq 1 ]; then
     uid=$(journal_value uid)
     echo "adopted the legacy our-runner install:"
@@ -978,9 +1094,7 @@ if [ "$ADOPTING" -eq 1 ]; then
     echo "  2. start the runner: sudo systemctl start meltora-runner"
     exit 0
 fi
-echo "automatic updates are fail-closed until /etc/meltora-runner/update-trust.json is provisioned and enabled is set in updater.yaml"
 echo "next steps:"
 echo "  1. edit /etc/meltora-runner/config.yaml and enroll the runner"
-echo "  2. provision the update trust policy, then enable updates"
-echo "  3. restart meltora-runner-updater.service after enabling updates"
+echo "  2. check the host: meltora-runner doctor --config /etc/meltora-runner/config.yaml"
 echo "  4. run doctor and start meltora-runner.service"

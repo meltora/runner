@@ -10,7 +10,7 @@ trap 'rm -rf "$TEST_ROOT"' EXIT HUP INT TERM
 . "$SCRIPT_DIR/install_fakes.sh"
 
 PACKAGE="$TEST_ROOT/package"
-fake_package "$PACKAGE" production false
+fake_package "$PACKAGE" production true
 INSTALLER="$PACKAGE/packaging/install.sh"
 
 FAKE_BIN="$TEST_ROOT/bin"
@@ -68,12 +68,22 @@ EOF
     chmod 0640 "$TARGET/etc/our-runner/config.yaml"
     cat > "$TARGET/etc/our-runner/updater.yaml" <<'EOF'
 enabled: false
+manifest_url: https://updates.ourplatform.com/updates/stable/manifest.json
+channel: stable
 trust_file: /etc/our-runner/update-trust.json
+allowed_origins:
+  - https://updates.ourplatform.com
 expected_runner_user: our-runner
+prepare_timeout: 2m
+preflight_timeout: 1m
+health_timeout: 2m
+service_timeout: 1m
+max_archive_bytes: 536870912
+max_file_bytes: 268435456
 retain_versions: 3
 EOF
     chmod 0600 "$TARGET/etc/our-runner/updater.yaml"
-    printf '%s\n' '{"keys":[]}' > "$TARGET/etc/our-runner/update-trust.json"
+    printf '%s\n' '{' '  "schema_version": 1,' '  "signature_threshold": 1,' '  "keys": []' '}' > "$TARGET/etc/our-runner/update-trust.json"
     chmod 0644 "$TARGET/etc/our-runner/update-trust.json"
     fake_chown "$TARGET" our-runner:our-runner "$TARGET/etc/our-runner/config.yaml"
     printf '%s\n' private-key > "$TARGET/var/lib/our-runner/runner.key"
@@ -161,10 +171,22 @@ assert_adopted() {
         'workspace_root: /var/lib/meltora-runner/workspaces' \
         'display_name: our-runner on host')" ] || fail "$context: config.yaml paths were not rewritten exactly: $(cat "$TARGET/etc/meltora-runner/config.yaml")"
     grep -Fqx 'state_dir: /var/lib/our-runner' "$TARGET/etc/meltora-runner/config.yaml.pre-meltora" || fail "$context: config.yaml backup is missing"
-    grep -Fqx 'trust_file: /etc/meltora-runner/update-trust.json' "$TARGET/etc/meltora-runner/updater.yaml" || fail "$context: updater trust_file was not updated"
-    grep -Fqx 'expected_runner_user: meltora-runner' "$TARGET/etc/meltora-runner/updater.yaml" || fail "$context: updater expected_runner_user was not updated"
-    grep -Fqx 'retain_versions: 3' "$TARGET/etc/meltora-runner/updater.yaml" || fail "$context: updater settings were not kept"
-    [ "$(cat "$TARGET/etc/meltora-runner/update-trust.json")" = '{"keys":[]}' ] || fail "$context: the operator trust store was replaced"
+    if [ "${EXPECT_KEPT_UPDATE_FILES:-0}" = 1 ]; then
+        grep -Fqx 'trust_file: /etc/meltora-runner/update-trust.json' "$TARGET/etc/meltora-runner/updater.yaml" || fail "$context: updater trust_file was not updated"
+        grep -Fqx 'expected_runner_user: meltora-runner' "$TARGET/etc/meltora-runner/updater.yaml" || fail "$context: updater expected_runner_user was not updated"
+        grep -Fqx 'retain_versions: 5' "$TARGET/etc/meltora-runner/updater.yaml" || fail "$context: customised updater settings were not kept"
+        [ "$(cat "$TARGET/etc/meltora-runner/update-trust.json")" = '{"keys":[]}' ] || fail "$context: the operator trust store was replaced"
+    else
+        cmp -s "$PACKAGE/packaging/updater.yaml" "$TARGET/etc/meltora-runner/updater.yaml" || \
+            fail "$context: the 0.4.x placeholder updater.yaml was not replaced by the shipped rendering: $(cat "$TARGET/etc/meltora-runner/updater.yaml")"
+        cmp -s "$PACKAGE/packaging/update-trust.json" "$TARGET/etc/meltora-runner/update-trust.json" || \
+            fail "$context: the 0.4.x trust file was not replaced by the shipped one"
+    fi
+    for file in updater.yaml update-trust.json; do
+        [ "$(/usr/bin/stat -c %a "$TARGET/etc/meltora-runner/$file") $(fake_owner_of "$TARGET/etc/meltora-runner/$file")" = '640 0:991' ] || \
+            fail "$context: $file is not 0640 root:meltora-runner"
+        [ ! -e "$TARGET/etc/meltora-runner/$file.pre-install" ] || fail "$context: $file install backup remains"
+    done
     [ "$(readlink "$TARGET/usr/bin/meltora-runner")" = /opt/meltora-runner/current/meltora-runner ] || fail "$context: /usr/bin/meltora-runner is wrong"
     [ "$(readlink "$TARGET/usr/bin/our-runner")" = /opt/meltora-runner/current/meltora-runner ] || fail "$context: /usr/bin/our-runner is not the compatibility link"
     [ "$(readlink "$TARGET/opt/meltora-runner/current")" = /opt/meltora-runner/versions/0.5.0 ] || fail "$context: new slot is not current"
@@ -213,7 +235,8 @@ for expected in \
     'moved /etc/our-runner to /etc/meltora-runner' \
     'renamed the user and group our-runner to meltora-runner (UID 991 and GID 991 unchanged)' \
     'sudo -u meltora-runner XDG_RUNTIME_DIR=/run/user/991 DOCKER_HOST=unix:///run/user/991/docker.sock meltora-runner doctor --config /etc/meltora-runner/config.yaml' \
-    'sudo systemctl start meltora-runner'; do
+    'sudo systemctl start meltora-runner' \
+    'automatic updates: on (production). Turn off with: sudo meltora-runner auto-update off'; do
     printf '%s\n' "$OUTPUT" | grep -Fq "$expected" || fail "adoption output is missing: $expected
 $OUTPUT"
 done
@@ -291,6 +314,22 @@ refuses_unchanged 'a custom updater trust_file' 'trust_file is /srv/trust.json'
 legacy_host no-legacy-user
 grep -v '^our-runner:' "$TARGET/etc/passwd" > "$TEST_ROOT/passwd" && cat "$TEST_ROOT/passwd" > "$TARGET/etc/passwd"
 refuses_unchanged 'legacy paths without the our-runner user' 'manual recovery'
+
+legacy_host customised-update-files
+LEGACY_STATE=$(state_listing "$TARGET/var/lib/our-runner")
+LEGACY_OPT=$(fake_snapshot "$TARGET/opt/our-runner")
+sed -i 's/^retain_versions: 3$/retain_versions: 5/' "$TARGET/etc/our-runner/updater.yaml"
+printf '%s\n' '{"keys":[]}' > "$TARGET/etc/our-runner/update-trust.json"
+OUTPUT=$(run_installer 2>&1) || fail "adoption with customised update files failed: $OUTPUT"
+EXPECT_KEPT_UPDATE_FILES=1
+assert_adopted 'customised update files'
+EXPECT_KEPT_UPDATE_FILES=0
+for expected in 'kept the customised /etc/meltora-runner/updater.yaml as it is' \
+    'automatic updates: off (stable). Turn on with: sudo meltora-runner auto-update on' \
+    'warning: kept the customised /etc/meltora-runner/update-trust.json; it is not a trust file shipped by a meltora-runner release'; do
+    printf '%s\n' "$OUTPUT" | grep -Fqx "$expected" || fail "adoption with customised update files is missing: $expected
+$OUTPUT"
+done
 
 legacy_host custom-state-dir
 printf '%s\n' 'control_plane_url: https://app.example.test' 'state_dir: /srv/runner-state' > "$TARGET/etc/our-runner/config.yaml"

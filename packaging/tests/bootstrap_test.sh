@@ -156,6 +156,7 @@ bootstrap() {
     env -u MELTORA_RUNNER_VERSION -u OUR_RUNNER_VERSION \
         -u MELTORA_RUNNER_RELEASE_REPOSITORY -u OUR_RUNNER_RELEASE_REPOSITORY \
         -u MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER -u OUR_RUNNER_SETUP_ROOTLESS_DOCKER -u DESTDIR \
+        -u MELTORA_RUNNER_AUTO_UPDATE -u OUR_RUNNER_AUTO_UPDATE \
         PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
         HOME="$TEST_HOME" \
         BOOTSTRAP_TEST_FIXTURES="$FIXTURES" \
@@ -219,6 +220,26 @@ if grep -q 'our-runner' "$OUT"; then
     fail "Linux install: output names our-runner"
 fi
 expect_no_warning "Linux install"
+if grep -q -- '--no-auto-update' "$MARKER"; then
+    fail "Linux install: automatic updates turned off by default"
+fi
+
+expect_success "automatic updates on" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_AUTO_UPDATE=on
+if grep -q -- '--no-auto-update' "$MARKER"; then
+    fail "automatic updates on: --no-auto-update was passed"
+fi
+expect_success "automatic updates off" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_AUTO_UPDATE=off
+grep -q -- '^--no-auto-update --version 0.5.0 ' "$MARKER" || fail "automatic updates off: --no-auto-update not passed: $(cat "$MARKER")"
+expect_no_warning "automatic updates off"
+expect_success "automatic updates off with rootless Docker" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_AUTO_UPDATE=off MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER=1
+grep -q -- '--setup-rootless-docker' "$MARKER" && grep -q -- '--no-auto-update' "$MARKER" || \
+    fail "automatic updates off with rootless Docker: flags not passed: $(cat "$MARKER")"
+for value in maybe OFF 0 false ''; do
+    [ -n "$value" ] || continue
+    expect_refusal "automatic updates $value" 'MELTORA_RUNNER_AUTO_UPDATE must be on or off' \
+        MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_AUTO_UPDATE="$value"
+    expect_no_download "automatic updates $value"
+done
 
 expect_success "legacy version name alone" OUR_RUNNER_VERSION=v0.5.0
 grep -Fq 'OUR_RUNNER_VERSION is deprecated; use MELTORA_RUNNER_VERSION' "$OUT" || fail "legacy version name alone: no deprecation warning"

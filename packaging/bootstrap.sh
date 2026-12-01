@@ -195,6 +195,9 @@ install_linux() {
     installer="$EXTRACT_ROOT/packaging/install.sh"
     [ -f "$installer" ] && [ ! -L "$installer" ] || fail "Linux release is missing packaging/install.sh"
     set -- --version "$VERSION" "$EXTRACT_ROOT/meltora-runner" "$EXTRACT_ROOT/meltora-runner-updater"
+    if [ "$AUTO_UPDATE" = off ]; then
+        set -- --no-auto-update "$@"
+    fi
     if [ "$SETUP_ROOTLESS_DOCKER" = 1 ]; then
         set -- --setup-rootless-docker "$@"
     fi
@@ -246,6 +249,12 @@ renamed_setting VERSION
 REQUESTED_TAG=$SETTING
 renamed_setting SETUP_ROOTLESS_DOCKER
 SETUP_ROOTLESS_DOCKER=${SETTING:-0}
+renamed_setting AUTO_UPDATE
+AUTO_UPDATE=${SETTING:-on}
+case "$AUTO_UPDATE" in
+    on|off) ;;
+    *) fail "MELTORA_RUNNER_AUTO_UPDATE must be on or off" ;;
+esac
 
 [ "$RELEASE_REPOSITORY" != "__MELTORA_RUNNER_RELEASE_""REPOSITORY__" ] || \
     fail "installer template has no release repository; set MELTORA_RUNNER_RELEASE_REPOSITORY"
