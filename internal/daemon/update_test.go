@@ -514,6 +514,38 @@ func TestPendingUpdateWithoutTargetVersionIsDiscardedOnceItsDrainExpired(t *test
 	}
 }
 
+func TestPendingUpdateWithoutTargetVersionBeyondTheMaximumDrainIsRefused(t *testing.T) {
+	for _, phase := range []string{updatePhaseDraining, updatePhasePreparing} {
+		t.Run(phase, func(t *testing.T) {
+			jr, _ := testJobRunner(t)
+			d := jr.d
+			secureUpdateTestState(t, d)
+			now := time.Now()
+			older := &pendingUpdate{
+				UpdateID: "update-older", CommandID: "command-older",
+				DrainDeadline: now.Add(maximumUpdateDrain + time.Hour), Phase: phase,
+			}
+			writeOlderPendingUpdate(t, d.cfg.StateDir, older)
+			loaded, expired, err := restorePendingUpdate(d.cfg.StateDir, now)
+			if err == nil || loaded != nil || expired != nil {
+				t.Fatalf("a pending update without target_version beyond the maximum drain was accepted: loaded=%+v expired=%+v", loaded, expired)
+			}
+			if !strings.Contains(err.Error(), "exceeds maximum drain window") || strings.Contains(err.Error(), "wait until then") {
+				t.Fatalf("refusal does not apply the maximum drain window: %v", err)
+			}
+			if !strings.Contains(err.Error(), filepath.Join(d.cfg.StateDir, pendingUpdateFile)) {
+				t.Fatalf("refusal does not name the pending update file: %v", err)
+			}
+
+			older.DrainDeadline = now.Add(maximumUpdateDrain - time.Minute)
+			writeOlderPendingUpdate(t, d.cfg.StateDir, older)
+			if _, _, err := restorePendingUpdate(d.cfg.StateDir, now); err == nil || !strings.Contains(err.Error(), "wait until then") {
+				t.Fatalf("a deadline inside the maximum drain window lost the wait guidance: %v", err)
+			}
+		})
+	}
+}
+
 func writeOlderPendingUpdate(t *testing.T, stateDir string, pending *pendingUpdate) {
 	t.Helper()
 	raw, err := json.Marshal(pending)

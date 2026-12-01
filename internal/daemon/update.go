@@ -516,6 +516,10 @@ func restorePendingUpdate(stateDir string, now time.Time) (*pendingUpdate, *pend
 		if err := validatePendingUpdateRecord(pending); err != nil {
 			return nil, nil, err
 		}
+		if pending.DrainDeadline.After(now.Add(maximumUpdateDrain)) {
+			return nil, nil, fmt.Errorf("pending update deadline exceeds maximum drain window: %s in phase %s has no target_version and its drain deadline %s is more than %s away; remove %s as the runner user after cancelling the update in the dashboard",
+				pendingUpdateFile, pending.Phase, pending.DrainDeadline.UTC().Format(time.RFC3339), maximumUpdateDrain, filepath.Join(stateDir, pendingUpdateFile))
+		}
 		if pending.DrainDeadline.After(now) {
 			return nil, nil, fmt.Errorf("%s in phase %s has no target_version (an older runner wrote it) and its drain deadline %s has not passed; wait until then, or remove %s as the runner user after cancelling the update in the dashboard",
 				pendingUpdateFile, pending.Phase, pending.DrainDeadline.UTC().Format(time.RFC3339), filepath.Join(stateDir, pendingUpdateFile))
