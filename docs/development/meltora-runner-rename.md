@@ -40,6 +40,9 @@ Coordinator decisions applied: the app wizard shows the one-liner (Q1 b, app sid
 | `c67bf41` | Adoption journal written with `version=2` in one atomic step; an empty journal is removed             |
 | `fb2b078` | Fresh-host doctor creates the enrollment code exclusively; a planted link is never followed           |
 | `0e7914a` | A pending update without `target_version` is bounded by the maximum drain window                     |
+| `058eaa3` | This record: the job_image and low-finding commits and their tests                                   |
+| `2495a2e` | Directed repair F1, F3, INFO: tag-only job image refused by `install.sh` and `bootstrap.sh`; uppercase registry host; `cmp` checks |
+| `b16043e` | Directed repair F2: doctor `job-image` row only under Docker isolation                                |
 
 The bug fixes `ae69e93`, `ec66500` and `5951b3c` are below these commits and unchanged.
 
@@ -224,7 +227,7 @@ Coordinator decision: Option A, the installer writes the release's job image. Co
 | --- | --- | --- |
 | The release stamps the digest from `job-image.txt`; a check fails on a mismatch | `.goreleaser.yml` copies `.release/job-image.txt` into the `linux` archive as `packaging/job-image.txt` (`src`/`dst`/`strip_parent`, like `updater.yaml`). `release_artifacts_test.sh` requires the entry in both Linux archives and `cmp`s it against `.release/job-image.txt`, which it already checks against the `job-image.txt` entry in `checksums.txt`; Darwin archives must not carry it | `release_artifacts_fixture_test.sh`: missing copy (amd64, arm64), a different digest, a copy with a trailing newline, a Darwin copy, the GoReleaser entry and its place in the `linux` block (17 failures against `9b1459a`) |
 | `install.sh` writes `job_image` only on a fresh config or over the `registry.example.com` placeholder; never over an operator value, on reinstall or on adoption | `apply_job_image` after the config is in place: placeholder test is a case-insensitive `registry.example.com/` prefix (covers 0.4.4's `our-runner/job` and the current `meltora-runner/job` placeholder); an existing config is backed up through `back_up_update_file` (`config.yaml` joined `UPDATE_CONFIG_FILES`) and rolled back on failure | `install_job_image_test.sh`: fresh, fresh with flag, fresh without default (warning), snapshot package, placeholder replaced, quoted placeholder, reinstall keeps operator value, reinstall with flag warns; `legacy_adoption_test.sh`: `adopt-operator-job-image`, `adopt-operator-job-image-flag`, `adopt-placeholder-job-image`, `fail-placeholder-job-image` |
-| `--job-image <ref>` with strict OCI validation; digest preferred, tag accepted with a warning | Validated right after argument parsing, before any change: domain, lowercase path components, tag up to 128, `sha256:` digest of 64 lowercase hex, at most 512 bytes, no newline. `bootstrap.sh` passes `MELTORA_RUNNER_JOB_IMAGE` on as `--job-image` | `install_job_image_test.sh`: valid digest and registry-with-port references, tag-only references (warning), 22 invalid references including newline YAML injection, `$(id)`, backticks, quotes, spaces, uppercase path, short digest; missing flag value; a packaged file that is a link, oversized, tag-only or two lines. `bootstrap_test.sh`: "chosen job image" with and without `--no-auto-update` |
+| `--job-image <ref>` with strict OCI validation; digest required (changed from "digest preferred, tag accepted with a warning" by the directed repair below) | Validated right after argument parsing, before any change: domain, lowercase path components, tag up to 128, `sha256:` digest of 64 lowercase hex, at most 512 bytes, no newline. `bootstrap.sh` passes `MELTORA_RUNNER_JOB_IMAGE` on as `--job-image` | `install_job_image_test.sh`: valid digest and registry-with-port references, tag-only references (warning), 22 invalid references including newline YAML injection, `$(id)`, backticks, quotes, spaces, uppercase path, short digest; missing flag value; a packaged file that is a link, oversized, tag-only or two lines. `bootstrap_test.sh`: "chosen job image" with and without `--no-auto-update` |
 | Doctor fails a placeholder row | `9b1459a` | `internal/doctor/job_image_check_test.go`, `cmd/meltora-runner/doctor_check_images_test.go` |
 | Docs | `docs/configuration.md#job_image`, `docs/TESTING.md`, the README block below | not applicable |
 
@@ -234,7 +237,7 @@ Regression guards that cannot fail against the old installer, because the old in
 
 `postinstall.sh` does not write `config.yaml`, so the rule does not apply to it; it was not changed, and the drop-in copies stay identical.
 
-Conflict to note: a tag-only `--job-image` is accepted with a warning as the condition requires, but `internal/config` refuses a non-digest `job_image` under Docker isolation (`job_image must be pinned by sha256 digest for docker isolation`), so such a runner does not start with `isolation: docker`. The warning says so.
+Resolved conflict: `internal/config` refuses a non-digest `job_image` under Docker isolation (`job_image must be pinned by sha256 digest for docker isolation`), and Docker isolation is the only mode that uses `job_image`. A tag-only `--job-image` or `MELTORA_RUNNER_JOB_IMAGE` is therefore refused before any change (directed repair below).
 
 ## Low findings fixed after the job_image work (1 December 2026)
 
@@ -243,6 +246,19 @@ Conflict to note: a tag-only `--job-image` is accepted with a warning as the con
 | `install.sh` created the adoption journal empty and appended `version=2` afterwards; a kill in between left a journal the next run refused as "written by an older installer" | The journal is staged as `.new` with `version=2`, owner root, mode 0600, synced and moved into place. A journal with no `key=` line and no `committed` line is removed with a message, because no step had started (`c67bf41`) | `legacy_adoption_test.sh`: an empty journal ("was refused ... written by an older installer"), kills at `journal-staged` and `journal-created` ("reported success") |
 | `fresh-host-doctor.sh` ran `tee` and `chmod` as the runner on an existing `enrollment-code`, following a planted link before `stat` refused it | The runner removes the path, then creates the file with `sh -c "set -C; umask 077; cat > \"\$1\""`; a failed create stops before enrollment (`fb2b078`) | `fresh_host_doctor_test.sh` now runs the runner's file commands against a real directory: a pre-planted link to an existing file and to a missing file ("the link target outside state/ was written: one-time-code", "a file was created outside state/"), and a link planted right after the removal ("enrollment ran after a link ... was planted") |
 | `restorePendingUpdate` skipped `maximumUpdateDrain` for records without `target_version` | The same bound applies; the error names the file to remove (`0e7914a`) | `TestPendingUpdateWithoutTargetVersionBeyondTheMaximumDrainIsRefused` (draining and preparing) |
+
+## Directed repair after review of 058eaa3 (1 December 2026)
+
+| Finding | Change | Tests (failure against `058eaa3`) |
+| --- | --- | --- |
+| F1 MEDIUM: a tag-only `--job-image` was accepted with a warning, but the runner refuses it under Docker isolation, the only mode that uses `job_image` | `install.sh` refuses any reference without `@sha256:` before any change: "--job-image must be pinned by @sha256:<digest>". `bootstrap.sh` refuses a `MELTORA_RUNNER_JOB_IMAGE` that is not `<name>@sha256:<64 lowercase hex>` before downloading. `docs/configuration.md`, `docs/TESTING.md` and the README block no longer say a tag is usable (`2495a2e`) | `install_job_image_test.sh`: `ghcr.io/acme/runner-job:v0.5.0`, `ghcr.io/acme/runner-job` and `registry.mirror.test:5000/team/runner-job:latest`, each on a fresh and a placeholder host, must fail, print the message and leave `fake_snapshot` unchanged (18 failures). `bootstrap_test.sh`: `:v1`, no tag, and a short digest must be refused with the message and no download (12 failures) |
+| F2 LOW: the doctor `job-image` row failed a placeholder under any isolation | `checkPlaceholderJobImage` returns no row unless `opts.Isolation == "docker"` (`b16043e`) | `TestPlaceholderJobImageIsReportedOnlyUnderDockerIsolation` (`direct` and empty): "isolation \"direct\" reported a job-image row" before the fix |
+| F3 LOW: an uppercase registry host was refused | The domain is labels of `A-Za-z0-9` and `-` with a dot, a port, or `localhost`; the path stays lowercase (`2495a2e`) | valid `Registry.Mirror.TEST:5000/team/runner-job@sha256:...` (4 failures); refused `Acme/runner-job@sha256:...` and `ghcr.io_/runner-job@sha256:...` |
+| INFO: rollback checks used `$(cat ...)`, which drops a final newline | `expect_config` compares `config.yaml` with `cmp` byte for byte; the placeholder rollback runs with and without a final newline; a reinstall over an operator config without a final newline keeps it byte for byte (`2495a2e`) | regression guards: they pass against `058eaa3`, whose rollback already restored the file byte for byte, so they cannot fail there |
+
+The invalid-reference list now uses digest forms (`ghcr.io/Acme/...@sha256:...`, `ghcr.io//...`, `/runner-job@sha256:...`, `@sha256:...`, an oversized name with a digest), so each case still checks the part it names rather than the missing digest; those are regression guards too.
+
+RED was run by overlaying the new tests on a `git archive` of `058eaa3`, with `fail` changed to keep going: `install_job_image` 22 failures, all in the new tag-only and uppercase-host cases. `bootstrap` had 14 failures: the 12 new tag-only cases, plus "invalid signature was accepted" and "invalid signature: release installer ran". Those two come from the keep-going harness running on after the new cases failed. The same case passes in the real suite at `058eaa3` and at `2495a2e`.
 
 ## README: Job image on packaged hosts
 
@@ -266,11 +282,12 @@ example after an upgrade from 0.4.4. It never changes a `job_image` you set.
 
 To use another image, pass `--job-image <ref>` to `install.sh`, or set
 `MELTORA_RUNNER_JOB_IMAGE=<ref>` for the one-line install. Pin it by digest
-(`<registry>/<name>@sha256:<64 hex>`): a tag-only reference is accepted with a
-warning, but the runner refuses it when `isolation` is `docker`.
+(`<registry>/<name>@sha256:<64 hex>`). The runner refuses a `job_image` without
+a digest under Docker isolation, so the installer refuses a tag-only reference
+before it changes anything.
 
-`meltora-runner doctor` fails the `job-image` row while the placeholder is
-still set. See [docs/configuration.md](docs/configuration.md#job_image).
+Under Docker isolation, `meltora-runner doctor` fails the `job-image` row while
+the placeholder is still set. See [docs/configuration.md](docs/configuration.md#job_image).
 ```
 
 ## Release steps

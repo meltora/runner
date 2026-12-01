@@ -321,21 +321,25 @@ packaged `packaging/job-image.txt` into `job_image` and changes no other line;
 `--job-image` overrides it; a package without the file, or with the snapshot
 value `unpublished-snapshot`, keeps the placeholder and warns; an existing
 placeholder (quoted or with a comment) is replaced and the backup is removed; a
-failed install restores the placeholder config; a reinstall keeps an operator's
-`job_image` byte for byte, with or without `--job-image` (which then warns); a
-config without `job_image` is untouched. It also accepts digest references
-(registry with port, tag plus digest, underscores and dots in the path), accepts
-tag-only references with a warning, and refuses before any change an empty value,
+failed install restores the placeholder config, with and without a final
+newline, compared with `cmp`; a reinstall keeps an operator's `job_image` byte
+for byte, with or without `--job-image` (which then warns) and without a final
+newline; a config without `job_image` is untouched. It also accepts digest
+references (registry with port, an uppercase registry host, tag plus digest,
+underscores and dots in the path), refuses tag-only references on a fresh and a
+placeholder host with no change, and refuses before any change an empty value,
 a newline YAML injection, a comment, quotes, `;`, `$(...)`, backticks, `|`, `&`,
-a backslash, spaces, a tab, a short or uppercase digest, an uppercase path, an
-empty path component, a missing name, a leading `-`, more than 512 characters,
-and a packaged `job-image.txt` that is multi-line, tag-only or not a reference.
+a backslash, spaces, a tab, a short or uppercase digest, an uppercase path or
+single-label host, an empty path component, a missing name, a leading `-`, more
+than 512 characters, and a packaged `job-image.txt` that is multi-line,
+tag-only or not a reference.
 `legacy_adoption_test.sh` adopts a 0.4.4 host whose config holds an operator
 `job_image` (kept, also with `--job-image`, which warns), one whose config holds
 the 0.4.4 placeholder (replaced after the path rewrite, original kept in
 `config.yaml.pre-meltora`), and fails such an adoption after the replacement to
 prove the legacy host is restored byte for byte. `bootstrap_test.sh` forwards
-`MELTORA_RUNNER_JOB_IMAGE` as `--job-image`, and passes no flag without it.
+`MELTORA_RUNNER_JOB_IMAGE` as `--job-image`, passes no flag without it, and
+refuses a value without a `@sha256:` digest before any download.
 `release_artifacts_fixture_test.sh` fails the release check when a Linux archive
 lacks `packaging/job-image.txt`, when its copy differs from `.release/job-image.txt`
 (another digest, or a trailing blank line), or when the Darwin archive ships it,

@@ -67,22 +67,23 @@ on a fresh configuration or over the placeholder. When an operator value is
 already set, the installer keeps it and warns that `--job-image` was not
 applied.
 
-The reference is checked before anything changes: lowercase repository path
-components, an optional registry host with port, an optional tag of up to 128
-characters, and an optional `sha256:` digest of 64 lowercase hex characters, at
-most 512 characters in all. Whitespace, newlines, quotes, `$`, backticks and
-other YAML or shell syntax are refused, so the value cannot add keys to
-`config.yaml`.
+The reference is checked before anything changes: an optional registry host
+(letters of either case, with a dot or a port, or `localhost`), lowercase
+repository path components, an optional tag of up to 128 characters, and a
+required `sha256:` digest of 64 lowercase hex characters, at most 512
+characters in all. Whitespace, newlines, quotes, `$`, backticks and other YAML
+or shell syntax are refused, so the value cannot add keys to `config.yaml`.
 
-A digest is preferred. A tag-only reference (`ghcr.io/example/job:1.2`) is
-accepted with a warning, because the runner refuses a non-digest `job_image`
-when `isolation` is `docker`; such a value is only usable with other
-isolation modes.
+The digest is required. `job_image` is used only under Docker isolation, and
+the runner refuses a `job_image` without `@sha256:<digest>` there, so a
+tag-only reference (`ghcr.io/example/job:1.2`) is refused by `install.sh` and by
+the bootstrap before anything is downloaded or changed.
 
 ### Doctor
 
 `meltora-runner doctor --config /etc/meltora-runner/config.yaml` reports a
-`job-image` row that fails while `job_image` is a `registry.example.com`
-placeholder. Its detail names the configuration file and the fix: set
+`job-image` row that fails while `isolation` is `docker` and `job_image` is a
+`registry.example.com` placeholder; other isolation modes get no row. Its
+detail names the configuration file and the fix: set
 `job_image` to the release's `job-image.txt` reference, or rerun the installer
 with `--job-image <ref>`, then restart the service.
