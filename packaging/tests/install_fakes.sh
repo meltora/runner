@@ -73,10 +73,12 @@ EOF
 
     fake_stub cp <<'EOF'
 #!/bin/sh
+preserve=
 for argument in "$@"; do
-    [ "$argument" != -p ] || exec /bin/cp --preserve=xattr "$@"
+    [ "$argument" != -p ] || preserve=--preserve=xattr
 done
-exec /bin/cp "$@"
+/bin/cp $preserve "$@" || exit $?
+fake-swap-check cp "$@"
 EOF
 
     fake_stub fake-owner <<'EOF'
@@ -96,6 +98,12 @@ resolve() {
     [ -n "$id" ] || return 1
     printf '%s\n' "$id"
 }
+"$(dirname "$0")/fake-swap-check" chown "$@"
+no_dereference=0
+if [ "$1" = -h ]; then
+    no_dereference=1
+    shift
+fi
 spec=$1
 shift
 case "$spec" in
@@ -105,6 +113,7 @@ esac
 uid=$(resolve passwd "${spec%%:*}") || { echo "chown: invalid user: '$spec'" >&2; exit 1; }
 gid=$(resolve group "${spec#*:}") || { echo "chown: invalid group: '$spec'" >&2; exit 1; }
 for path in "$@"; do
+    if [ "$no_dereference" -eq 1 ] && [ -L "$path" ]; then continue; fi
     setfattr -n user.fake_owner -v "$uid:$gid" "$path" || exit 1
 done
 EOF
@@ -206,16 +215,81 @@ EOF
     fake_stub runuser <<'EOF'
 #!/bin/sh
 fake-fail-check runuser "$@" || exit 1
-case " $* " in
-    *" docker info "*)
-        if [ "${FAKE_DOCKER_ROOTLESS:-1}" = 1 ]; then
-            printf '%s\n' '["name=seccomp,profile=builtin","name=rootless","name=cgroupns"]'
-        else
-            printf '%s\n' '["name=seccomp,profile=builtin","name=cgroupns"]'
+[ "$1" = -u ] && [ "$3" = -- ] || { echo "runuser stub: unexpected arguments $*" >&2; exit 2; }
+user=$2
+shift 3
+if [ "$1" = env ]; then
+    case " $* " in
+        *" docker info "*)
+            if [ "${FAKE_DOCKER_ROOTLESS:-1}" = 1 ]; then
+                printf '%s\n' '["name=seccomp,profile=builtin","name=rootless","name=cgroupns"]'
+            else
+                printf '%s\n' '["name=seccomp,profile=builtin","name=cgroupns"]'
+            fi
+            ;;
+    esac
+    exit 0
+fi
+ids=$(awk -F: -v name="$user" '$1 == name { print $3 ":" $4; exit }' "$DESTDIR/etc/passwd")
+[ -n "$ids" ] || { echo "runuser: user $user does not exist" >&2; exit 1; }
+created=
+for argument in "$@"; do
+    case "$argument" in
+        "$DESTDIR"/*) ;;
+        *) continue ;;
+    esac
+    lexical=$(realpath -s -m -- "$argument")
+    resolved=$(realpath -m -- "$argument")
+    if [ "$lexical" != "$resolved" ]; then
+        probe=$resolved
+        while [ ! -e "$probe" ] && [ "$probe" != / ]; do probe=$(dirname "$probe"); done
+        if [ "$(fake-owner "$probe")" != "$ids" ]; then
+            printf '%s: Permission denied (%s is not owned by %s)\n' "$argument" "$probe" "$user" >&2
+            exit 1
         fi
-        ;;
+    fi
+    if [ ! -e "$argument" ] && [ ! -L "$argument" ]; then created="$created
+$argument"; fi
+done
+"$@"
+status=$?
+case "$1" in
+    mkdir|install) ;;
+    *) exit "$status" ;;
 esac
+printf '%s\n' "$created" | while IFS= read -r path; do
+    [ -n "$path" ] && [ -e "$path" ] && [ ! -L "$path" ] || continue
+    setfattr -n user.fake_owner -v "$ids" "$path"
+done
+exit "$status"
 EOF
+
+    fake_stub fake-swap-check <<'EOF'
+#!/bin/sh
+[ -n "${FAKE_SWAP:-}" ] || exit 0
+when=${FAKE_SWAP%%|*}
+rest=${FAKE_SWAP#*|}
+path=${rest%%|*}
+target=${rest#*|}
+marker="$DESTDIR/../.fake-swap-done.$(printf '%s' "$path" | cksum | cut -d' ' -f1)"
+[ ! -e "$marker" ] || exit 0
+case "$*" in
+    $when) ;;
+    *) exit 0 ;;
+esac
+[ -e "$path" ] || [ -L "$path" ] || exit 0
+/bin/rm -rf "$path"
+/bin/ln -s "$target" "$path"
+: > "$marker"
+EOF
+
+    for tool in install mkdir; do
+        fake_stub "$tool" <<EOF
+#!/bin/sh
+/usr/bin/$tool "\$@" || exit \$?
+fake-swap-check $tool "\$@"
+EOF
+    done
 
     fake_stub systemctl <<'EOF'
 #!/bin/sh

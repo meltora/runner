@@ -153,9 +153,11 @@ grep -Fqx 'useradd --system --home-dir /var/lib/meltora-runner --shell /usr/sbin
 grep -Fqx 'systemctl enable --now meltora-runner-updater.socket' "$FAKE_LOG" || fail 'updater socket was not started'
 LEGACY_PATHS=$(cd "$TARGET" && find . -name '*our-runner*' ! -path './etc/systemd/system/our-runner.service')
 [ -z "$LEGACY_PATHS" ] || fail "fresh install created legacy paths: $LEGACY_PATHS"
-if grep -Eq '^(usermod|groupmod|loginctl|runuser)' "$FAKE_LOG"; then
-    fail 'fresh install touched account renames, linger or rootless Docker'
+if grep -Eq '^(usermod|groupmod|loginctl)' "$FAKE_LOG"; then
+    fail 'fresh install touched account renames or linger'
 fi
+[ "$(grep '^runuser' "$FAKE_LOG")" = "runuser -u meltora-runner -- install -d -m 0700 $TARGET/var/lib/meltora-runner/state" ] || \
+    fail "fresh install ran something other than creating the state directory as meltora-runner: $(grep '^runuser' "$FAKE_LOG")"
 [ ! -e "$TARGET/etc/subuid" ] && [ ! -e "$TARGET/etc/subgid" ] || fail 'fresh install touched subordinate id files'
 [ ! -e "$TARGET/var/lib/meltora-runner-adoption.journal" ] || fail 'fresh install wrote an adoption journal'
 printf '%s\n' "$OUTPUT" | grep -Fqx 'installed meltora-runner in /opt/meltora-runner/versions/1.2.3' || fail "install output is missing the installed line: $OUTPUT"
@@ -440,5 +442,54 @@ new_host unknown-option
 if run_installer --auto-update-off --version 1.2.3 >/dev/null 2>&1; then
     fail 'an unknown option was accepted'
 fi
+
+victim_host() {
+    new_host "$1"
+    run_installer --version 1.2.3 >/dev/null
+    mkdir -p "$TARGET/etc/victim-dir"
+    chmod 0755 "$TARGET/etc/victim-dir"
+    printf '%s\n' root-secret > "$TARGET/etc/victim-file"
+    chmod 0600 "$TARGET/etc/victim-file"
+    fake_chown "$TARGET" root:root "$TARGET/etc/victim-dir"
+    fake_chown "$TARGET" root:root "$TARGET/etc/victim-file"
+}
+
+assert_victims_unchanged() {
+    for expected in 'etc/victim-dir 755 0:0' 'etc/victim-file 600 0:0'; do
+        path=${expected%% *}
+        [ "$path $(file_mode "$TARGET/$path") $(fake_owner_of "$TARGET/$path")" = "$expected" ] || \
+            fail "$1: root followed a runner-owned link and changed $path to $(file_mode "$TARGET/$path") $(fake_owner_of "$TARGET/$path")"
+    done
+    [ "$(cat "$TARGET/etc/victim-file")" = root-secret ] || fail "$1: the root-owned file was rewritten"
+    if grep -rqs root-secret "$TARGET/var/lib/meltora-runner"; then
+        fail "$1: root copied a root-owned file into the runner home"
+    fi
+}
+
+for victim in victim-dir victim-file; do
+    victim_host "planted-state-$victim"
+    rm -rf "$TARGET/var/lib/meltora-runner/state"
+    ln -s "$TARGET/etc/$victim" "$TARGET/var/lib/meltora-runner/state"
+    if run_installer --version 1.2.3 > "$TEST_ROOT/out" 2>&1; then
+        fail "a reinstall accepted a state directory that is a link to $victim"
+    fi
+    assert_victims_unchanged "planted state link to $victim"
+
+    victim_host "swapped-state-$victim"
+    if FAKE_SWAP="install*meltora-runner/state|$TARGET/var/lib/meltora-runner/state|$TARGET/etc/$victim" \
+        run_installer --version 1.2.3 > "$TEST_ROOT/out" 2>&1; then
+        fail "a reinstall continued after the state directory was swapped for a link to $victim"
+    fi
+    grep -Fq 'refusing to continue' "$TEST_ROOT/out" || fail "the swapped state directory was not reported: $(cat "$TEST_ROOT/out")"
+    assert_victims_unchanged "state swapped for a link to $victim"
+
+    victim_host "late-swapped-state-$victim"
+    if FAKE_SWAP="chown*meltora-runner/state*|$TARGET/var/lib/meltora-runner/state|$TARGET/etc/$victim" \
+        run_installer --version 1.2.3 > "$TEST_ROOT/out" 2>&1; then
+        [ "$(file_mode "$TARGET/var/lib/meltora-runner/state") $(fake_owner_of "$TARGET/var/lib/meltora-runner/state")" = '700 991:991' ] || \
+            fail "a reinstall succeeded without a real meltora-runner state directory"
+    fi
+    assert_victims_unchanged "state swapped for a link to $victim just before root changed its owner"
+done
 
 printf 'service installation tests passed\n'

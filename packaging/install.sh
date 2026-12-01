@@ -343,6 +343,33 @@ run_as_runner() {
         DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$runner_uid/bus" PATH=/usr/sbin:/usr/bin:/sbin:/bin "$@"
 }
 
+as_runner() {
+    if command -v runuser >/dev/null 2>&1; then
+        runuser -u "$RUNNER_USER" -- "$@"
+    elif command -v setpriv >/dev/null 2>&1; then
+        as_uid=$(id -u "$RUNNER_USER") && as_gid=$(getent passwd "$RUNNER_USER" | cut -d: -f4) || return 1
+        printf '%s\n' "$as_uid:$as_gid" | grep -Eqx '[0-9]+:[0-9]+' || return 1
+        setpriv --reuid="$as_uid" --regid="$as_gid" --init-groups -- "$@"
+    else
+        printf 'error: neither runuser nor setpriv is available to act as %s\n' "$RUNNER_USER" >&2
+        return 1
+    fi
+}
+
+verify_runner_owned() {
+    path=$1
+    kind=$2
+    mode=${3:-}
+    if [ -n "$mode" ]; then
+        expected="$kind $(id -u "$RUNNER_USER") $mode"
+        actual=$(stat -c '%F %u %a' "$path" 2>/dev/null) || actual=missing
+    else
+        expected="$kind $(id -u "$RUNNER_USER")"
+        actual=$(stat -c '%F %u' "$path" 2>/dev/null) || actual=missing
+    fi
+    [ "$actual" = "$expected" ] || fail "${path#"$DESTDIR"} is '$actual', expected '$expected'; refusing to continue"
+}
+
 runner_uid_value() {
     runner_uid=$(id -u "$RUNNER_USER")
     printf '%s\n' "$runner_uid" | grep -Eqx '[0-9]+' || fail "cannot read the UID of $RUNNER_USER"
@@ -362,7 +389,7 @@ setup_rootless_docker() {
     install_record rootless_started=1
     systemctl start "user@$runner_uid.service"
     [ -d "$(root_path "/run/user/$runner_uid")" ] || fail "the user manager of $RUNNER_USER did not create /run/user/$runner_uid"
-    if [ ! -f "$RUNNER_HOME/.config/systemd/user/docker.service" ]; then
+    if ! as_runner test -f "$RUNNER_HOME/.config/systemd/user/docker.service"; then
         install_record rootless_installed=1
         run_as_runner "$setuptool" install || \
             fail "dockerd-rootless-setuptool.sh install failed for $RUNNER_USER; read its output above, fix the cause (on Ubuntu 24.04 rootlesskit may need an AppArmor profile) and rerun"
@@ -658,6 +685,8 @@ adoption_preconditions() {
         legacy_local=$(root_path "${LEGACY_STATE_DIR%/}/runner.local.yaml")
         if exists_path "$legacy_local"; then
             [ -f "$legacy_local" ] && [ ! -L "$legacy_local" ] || fail "cannot adopt the legacy install: ${LEGACY_STATE_DIR%/}/runner.local.yaml is not a regular file"
+            [ "$(stat -c %u "$legacy_local")" = "$(id -u "$LEGACY_USER")" ] || \
+                fail "cannot adopt the legacy install: ${LEGACY_STATE_DIR%/}/runner.local.yaml is not owned by $LEGACY_USER; chown it to $LEGACY_USER and rerun"
         fi
         if exists_path "$legacy_local.pre-meltora"; then
             fail_unexplained "${LEGACY_STATE_DIR%/}/runner.local.yaml.pre-meltora already exists"
@@ -803,14 +832,14 @@ adoption_step_5() {
     if splitting_state; then
         [ -d "$RUNNER_HOME" ] && [ ! -L "$RUNNER_HOME" ] || fail "$RUNNER_HOME_PATH disappeared during the adoption"
         ! exists_path "$RUNNER_STATE" || fail "$RUNNER_STATE_PATH appeared during the adoption"
-        owner=$(stat -c '%u:%g' "$RUNNER_HOME")
-        mkdir -m 0700 "$RUNNER_STATE"
-        chown "$owner" "$RUNNER_STATE"
+        verify_runner_owned "$RUNNER_HOME" directory 700
+        as_runner mkdir -m 0700 "$RUNNER_STATE" || fail "$RUNNER_USER could not create $RUNNER_STATE_PATH"
+        verify_runner_owned "$RUNNER_STATE" directory 700
         moved=0
         for entry in "$RUNNER_HOME"/*; do
             exists_path "$entry" || continue
             [ "$entry" != "$RUNNER_STATE" ] || continue
-            mv "$entry" "$RUNNER_STATE/"
+            as_runner mv -T "$entry" "$RUNNER_STATE/${entry##*/}" || fail "$RUNNER_USER could not move ${entry#"$DESTDIR"} into $RUNNER_STATE_PATH"
             moved=$((moved + 1))
             [ "$moved" -ne 1 ] || test_hook step-5-partial
         done
@@ -828,6 +857,21 @@ rewrite_legacy_paths() {
     mv -f "$path.meltora.$$" "$path"
 }
 
+rewrite_runner_file() {
+    path=$1
+    shown=$2
+    verify_runner_owned "$path" 'regular file'
+    as_runner cp -p "$path" "$path.pre-meltora" || fail "$RUNNER_USER could not back up $shown"
+    as_runner cp -p "$path" "$path.meltora.$$" || fail "$RUNNER_USER could not copy $shown"
+    content=$(as_runner cat "$path.pre-meltora") || fail "$RUNNER_USER could not read $shown"
+    printf '%s\n' "$content" | legacy_rewrite "$(journal_value split_state)" | \
+        as_runner sh -c 'cat > "$1"' sh "$path.meltora.$$" || fail "$RUNNER_USER could not rewrite $shown"
+    as_runner mv -fT "$path.meltora.$$" "$path" || fail "$RUNNER_USER could not replace $shown"
+    verify_runner_owned "$path" 'regular file'
+    verify_runner_owned "$path.pre-meltora" 'regular file'
+    as_runner sync "$path" >/dev/null 2>&1 || sync
+}
+
 adoption_step_6() {
     journal_record step=6
     test_hook step-6-recorded
@@ -837,9 +881,7 @@ adoption_step_6() {
     local_path=$(journal_value local)
     if [ -n "$local_path" ]; then
         local_file=$(root_path "$local_path")
-        [ -f "$local_file" ] && [ ! -L "$local_file" ] || fail "$local_path disappeared during the adoption"
-        rewrite_legacy_paths "$local_file"
-        sync_path "$(dirname "$local_file")"
+        rewrite_runner_file "$local_file" "$local_path"
     fi
     if [ -f "$CONFIG_DIR/updater.yaml" ]; then
         copy_atomic "$CONFIG_DIR/updater.yaml" "$CONFIG_DIR/updater.yaml.pre-meltora"
@@ -887,7 +929,7 @@ restore_attributes() {
     [ -e "$path" ] && [ ! -L "$path" ] || return 1
     mode=${attributes%% *}
     owner=${attributes#* }
-    chown "${owner% *}:${owner#* }" "$path" && chmod "$mode" "$path"
+    chown -h "${owner% *}:${owner#* }" "$path" && chmod "$mode" "$path"
 }
 
 undo() {
@@ -902,7 +944,7 @@ undo_step_8() {
     if exists_path "$DROPIN_DIR"; then undo rmdir "$DROPIN_DIR"; fi
     if [ "$(journal_value had_state)" = 1 ] && ! splitting_state && [ "$(journal_value had_state_subdir)" != 1 ] && \
         [ -d "$RUNNER_STATE" ] && [ ! -L "$RUNNER_STATE" ]; then
-        undo rmdir "$RUNNER_STATE"
+        undo as_runner rmdir "$RUNNER_STATE"
     fi
     for unit in $UNITS; do
         systemctl disable "$unit" >/dev/null 2>&1 || true
@@ -961,7 +1003,18 @@ undo_step_6() {
         restore_pre_meltora "$CONFIG_DIR/$name"
     done
     local_path=$(journal_value local)
-    if [ -n "$local_path" ]; then restore_pre_meltora "$(root_path "$local_path")"; fi
+    if [ -n "$local_path" ]; then restore_runner_file "$(root_path "$local_path")"; fi
+}
+
+restore_runner_file() {
+    as_runner rm -f "$1.meltora.$$" || true
+    for leftover in "$1".meltora.*; do
+        [ "$leftover" != "$1.meltora.*" ] || break
+        as_runner rm -f "$leftover" || true
+    done
+    if as_runner test -f "$1.pre-meltora"; then
+        undo as_runner mv -fT "$1.pre-meltora" "$1"
+    fi
 }
 
 undo_step_5() {
@@ -974,9 +1027,9 @@ undo_step_5() {
             ROLLBACK_FAILED=1
             continue
         fi
-        undo mv "$entry" "$RUNNER_HOME/$name"
+        undo as_runner mv -T "$entry" "$RUNNER_HOME/$name"
     done
-    undo rmdir "$RUNNER_STATE"
+    undo as_runner rmdir "$RUNNER_STATE"
     sync_path "$RUNNER_HOME"
 }
 
@@ -1146,7 +1199,6 @@ install_runner() {
     ensure_real_directory "$(dirname "$BIN_LINK")" 0755
     ensure_real_directory "$CONFIG_DIR" 0750
     ensure_real_directory "$RUNNER_HOME" 0700
-    ensure_real_directory "$RUNNER_STATE" 0700
     ensure_real_directory "$UPDATER_STATE" 0700
     ensure_real_directory "$LOG_DIR" 0700
     ensure_real_directory "$SYSTEMD_DIR" 0755
@@ -1155,12 +1207,15 @@ install_runner() {
     if ! user_exists "$RUNNER_USER"; then
         useradd --system --home-dir "$RUNNER_HOME_PATH" --shell /usr/sbin/nologin "$RUNNER_USER"
     fi
-    chown "$RUNNER_USER:$RUNNER_USER" "$RUNNER_HOME" "$RUNNER_STATE" "$LOG_DIR"
-    chown "root:$RUNNER_USER" "$CONFIG_DIR"
-    chown root:root "$INSTALL_ROOT" "$VERSIONS_DIR" "$MIGRATION_DIR" "$UPDATER_STATE"
+    chown -h "$RUNNER_USER:$RUNNER_USER" "$RUNNER_HOME" "$LOG_DIR"
+    chown -h "root:$RUNNER_USER" "$CONFIG_DIR"
+    chown -h root:root "$INSTALL_ROOT" "$VERSIONS_DIR" "$MIGRATION_DIR" "$UPDATER_STATE"
     chmod 0755 "$INSTALL_ROOT" "$VERSIONS_DIR"
-    chmod 0700 "$MIGRATION_DIR" "$UPDATER_STATE" "$RUNNER_HOME" "$RUNNER_STATE" "$LOG_DIR"
+    chmod 0700 "$MIGRATION_DIR" "$UPDATER_STATE" "$RUNNER_HOME" "$LOG_DIR"
     chmod 0750 "$CONFIG_DIR"
+    verify_runner_owned "$RUNNER_HOME" directory 700
+    as_runner install -d -m 0700 "$RUNNER_STATE" || fail "$RUNNER_USER could not create $RUNNER_STATE_PATH"
+    verify_runner_owned "$RUNNER_STATE" directory 700
 
     DROPIN_CHANGED=0
     CREATED_CONFIG=0

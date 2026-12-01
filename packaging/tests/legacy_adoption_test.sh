@@ -427,6 +427,53 @@ legacy_host existing-local-backup
 printf '%s\n' stale > "$TARGET/var/lib/our-runner/runner.local.yaml.pre-meltora"
 refuses_unchanged 'an existing runner.local.yaml.pre-meltora' 'runner.local.yaml.pre-meltora'
 
+plant_victims() {
+    mkdir -p "$TARGET/etc/victim-dir"
+    chmod 0755 "$TARGET/etc/victim-dir"
+    printf '%s\n' root-secret > "$TARGET/etc/victim-file"
+    chmod 0600 "$TARGET/etc/victim-file"
+    fake_chown "$TARGET" root:root "$TARGET/etc/victim-dir"
+    fake_chown "$TARGET" root:root "$TARGET/etc/victim-file"
+}
+
+assert_victims_unchanged() {
+    for expected in 'etc/victim-dir 755 0:0' 'etc/victim-file 600 0:0'; do
+        path=${expected%% *}
+        [ "$path $(/usr/bin/stat -c %a "$TARGET/$path") $(fake_owner_of "$TARGET/$path")" = "$expected" ] || \
+            fail "$1: root followed a runner-owned link and changed $path"
+    done
+    [ "$(cat "$TARGET/etc/victim-file")" = root-secret ] || fail "$1: the root-owned file was rewritten"
+    if grep -rqs root-secret "$TARGET/var/lib/meltora-runner" "$TARGET/var/lib/our-runner"; then
+        fail "$1: root copied a root-owned file into the runner home"
+    fi
+}
+
+for case in 'mkdir*meltora-runner/state|state|victim-dir' 'mkdir*meltora-runner/state|state|victim-file' \
+    'cp*runner.local.yaml.pre-meltora*|state/runner.local.yaml|victim-file'; do
+    when=${case%%|*}
+    rest=${case#*|}
+    child=${rest%%|*}
+    victim=${rest#*|}
+    legacy_host "swap-$(printf '%s' "$child-$victim" | tr '/' '-')"
+    plant_victims
+    if FAKE_SWAP="$when|$TARGET/var/lib/meltora-runner/$child|$TARGET/etc/$victim" run_installer > "$TEST_ROOT/out" 2>&1; then
+        fail "adoption continued after $child was swapped for a link to $victim"
+    fi
+    grep -Fq 'rolled back' "$TEST_ROOT/out" || fail "the swap of $child did not roll back: $(cat "$TEST_ROOT/out")"
+    assert_victims_unchanged "adoption with $child swapped for a link to $victim"
+done
+
+legacy_host planted-local-link
+plant_victims
+rm -f "$TARGET/var/lib/our-runner/runner.local.yaml"
+ln -s "$TARGET/etc/victim-file" "$TARGET/var/lib/our-runner/runner.local.yaml"
+refuses_unchanged 'a runner.local.yaml that is a link' 'runner.local.yaml is not a regular file'
+assert_victims_unchanged 'a planted runner.local.yaml link'
+
+legacy_host root-owned-local
+fake_chown "$TARGET" root:root "$TARGET/var/lib/our-runner/runner.local.yaml"
+refuses_unchanged 'a root-owned runner.local.yaml' 'runner.local.yaml is not owned by our-runner'
+
 legacy_host rootless-adoption regular
 printf '%s\n' 'someone:100000:65536' > "$TARGET/etc/subuid"
 printf '%s\n' 'someone:100000:65536' > "$TARGET/etc/subgid"
