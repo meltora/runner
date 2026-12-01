@@ -57,13 +57,14 @@ func TestEveryRefusalCaseHasAnEventSafeErrorCode(t *testing.T) {
 func TestErrorCodeKeepsTheExistingCodesAndFallsBackToUpdateFailed(t *testing.T) {
 	t.Parallel()
 	cases := map[error]string{
-		ErrAlreadyInstalled:     "already_installed",
-		ErrEquivocation:         "equivocation",
-		ErrTransactionMismatch:  "transaction_mismatch",
-		ErrNoPreparedUpdate:     "not_prepared",
-		ErrSuppressed:           "release_suppressed",
-		ErrRateLimited:          "rate_limited",
-		errors.New("disk full"): "update_failed",
+		ErrAlreadyInstalled:    "already_installed",
+		ErrEquivocation:        "equivocation",
+		ErrTransactionMismatch: "transaction_mismatch",
+		ErrNoPreparedUpdate:    "not_prepared",
+		ErrSuppressed:          "release_suppressed",
+		ErrRateLimited:         "rate_limited",
+		fmt.Errorf("x: %w", ErrTargetVersionMismatch):              "target_version_mismatch",
+		errors.New("disk full"):                                    "update_failed",
 		fmt.Errorf("catalog: %w", ErrCatalogUnreachable):           "update_failed",
 		fmt.Errorf("x: %w", updatecatalog.ErrMalformed):            "update_failed",
 		fmt.Errorf("x: %w", updatecatalog.ErrVersionGate):          "update_failed",

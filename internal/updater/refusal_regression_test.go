@@ -32,6 +32,7 @@ type refusalCase struct {
 	observed     func(m updatecatalog.Manifest) durableState
 	manifestFrom string
 	redirect     bool
+	target       string
 	want         error
 	wantText     string
 }
@@ -210,7 +211,11 @@ func runRefusalCase(t *testing.T, tc refusalCase, expectSuccess bool) {
 	updaterBefore := mustReadlink(t, filepath.Join(dir, "updater-current"))
 	slotsBefore := slotNames(t, filepath.Join(dir, "versions"))
 
-	_, err := c.Prepare(context.Background(), manifest.ReleaseID)
+	target := tc.target
+	if target == "" {
+		target = manifest.Version
+	}
+	_, err := c.Prepare(context.Background(), appUpdateID, target)
 	if expectSuccess {
 		if err != nil {
 			t.Fatalf("genuine release refused: %v", err)

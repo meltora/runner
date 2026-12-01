@@ -34,7 +34,7 @@ const (
 )
 
 type updateIPC interface {
-	Prepare(context.Context, string, string) (updateipc.Response, error)
+	Prepare(context.Context, string, string, string) (updateipc.Response, error)
 	Activate(context.Context, string, string) (updateipc.Response, error)
 	Health(context.Context, string, string, string) (updateipc.Response, error)
 	Status(context.Context, string, string) (updateipc.Response, error)
@@ -42,6 +42,7 @@ type updateIPC interface {
 
 type pendingUpdate struct {
 	UpdateID      string    `json:"update_id"`
+	TargetVersion string    `json:"target_version,omitempty"`
 	CommandID     string    `json:"command_id"`
 	DrainDeadline time.Time `json:"drain_deadline"`
 	Phase         string    `json:"phase"`
@@ -52,7 +53,10 @@ func validateUpdateCommand(cmd v1.CommandPayload, now time.Time) error {
 	if cmd.Command != v1.CmdUpdate {
 		return fmt.Errorf("not an update command")
 	}
-	if err := validation.ID("update_id", cmd.UpdateID); err != nil {
+	if err := validation.UpdateID(cmd.UpdateID); err != nil {
+		return err
+	}
+	if err := validation.TargetVersion(cmd.TargetVersion); err != nil {
 		return err
 	}
 	if cmd.Job != nil || cmd.JobID != "" || cmd.AttemptID != "" || cmd.FencingToken != 0 ||
@@ -77,6 +81,12 @@ func (d *Daemon) beginUpdateDrain(commandID string, cmd v1.CommandPayload, now t
 	if err := validation.ID("command_id", commandID); err != nil {
 		return err
 	}
+	d.jobMu.Lock()
+	coalesced, err := d.coalesceUpdateLocked(cmd)
+	d.jobMu.Unlock()
+	if coalesced || err != nil {
+		return err
+	}
 	if err := d.admitUpdate(); err != nil {
 		return err
 	}
@@ -85,15 +95,12 @@ func (d *Daemon) beginUpdateDrain(commandID string, cmd v1.CommandPayload, now t
 		deadline = *cmd.DrainDeadline
 	}
 	pending := &pendingUpdate{
-		UpdateID: cmd.UpdateID, CommandID: commandID, DrainDeadline: deadline.UTC(), Phase: updatePhaseDraining,
+		UpdateID: cmd.UpdateID, TargetVersion: cmd.TargetVersion, CommandID: commandID, DrainDeadline: deadline.UTC(), Phase: updatePhaseDraining,
 	}
 	d.jobMu.Lock()
 	defer d.jobMu.Unlock()
-	if d.updateDrain != nil {
-		if d.updateDrain.UpdateID == cmd.UpdateID {
-			return nil
-		}
-		return fmt.Errorf("runner is already draining for update %s", d.updateDrain.UpdateID)
+	if coalesced, err := d.coalesceUpdateLocked(cmd); coalesced || err != nil {
+		return err
 	}
 	if err := persistPendingUpdate(d.cfg.StateDir, pending); err != nil {
 		return fmt.Errorf("persist update drain: %w", err)
@@ -101,6 +108,19 @@ func (d *Daemon) beginUpdateDrain(commandID string, cmd v1.CommandPayload, now t
 	d.updateDrain = pending
 	d.signalUpdateLocked()
 	return nil
+}
+
+func (d *Daemon) coalesceUpdateLocked(cmd v1.CommandPayload) (bool, error) {
+	if d.updateDrain == nil {
+		return false, nil
+	}
+	if d.updateDrain.UpdateID != cmd.UpdateID {
+		return true, fmt.Errorf("runner is already draining for update %s", d.updateDrain.UpdateID)
+	}
+	if d.updateDrain.TargetVersion != "" && d.updateDrain.TargetVersion != cmd.TargetVersion {
+		return true, fmt.Errorf("update %s is already draining for another target version", cmd.UpdateID)
+	}
+	return true, nil
 }
 
 func (d *Daemon) markUpdateAckAttempted(updateID string) error {
@@ -242,7 +262,7 @@ func (d *Daemon) processPendingUpdate(ctx context.Context) error {
 		}
 		alreadyPrepared := statusErr == nil && status.OK && status.Phase == updatePhasePrepared && status.UpdateID == pending.UpdateID
 		if !alreadyPrepared {
-			response, err := d.updateIPC.Prepare(updateCtx, updateRequestID(d.runnerID, pending.UpdateID, updateipc.ActionPrepare), pending.UpdateID)
+			response, err := d.updateIPC.Prepare(updateCtx, updateRequestID(d.runnerID, pending.UpdateID, updateipc.ActionPrepare), pending.UpdateID, pending.TargetVersion)
 			if err != nil {
 				return d.failPendingUpdate(updateCtx, pending.UpdateID, updatePhaseFailed, "updater_unavailable", err)
 			}
@@ -500,8 +520,13 @@ func validatePendingUpdate(pending *pendingUpdate) error {
 	if pending == nil {
 		return fmt.Errorf("pending update is required")
 	}
-	if err := validation.ID("update_id", pending.UpdateID); err != nil {
+	if err := validation.UpdateID(pending.UpdateID); err != nil {
 		return err
+	}
+	if pending.TargetVersion != "" || pending.Phase == updatePhaseDraining || pending.Phase == updatePhasePreparing {
+		if err := validation.TargetVersion(pending.TargetVersion); err != nil {
+			return err
+		}
 	}
 	if err := validation.ID("command_id", pending.CommandID); err != nil {
 		return err

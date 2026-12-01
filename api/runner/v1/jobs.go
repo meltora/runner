@@ -127,6 +127,7 @@ type CommandPayload struct {
 	Decision                                 string                                             `json:"decision,omitempty"`
 	DecidedBy                                string                                             `json:"decided_by,omitempty"`
 	UpdateID                                 string                                             `json:"update_id,omitempty"`
+	TargetVersion                            string                                             `json:"target_version,omitempty"`
 	DrainDeadline                            *time.Time                                         `json:"drain_deadline,omitempty"`
 	SourcePublication                        *SourcePublicationOperation                        `json:"source_publication,omitempty"`
 	ProviderReviewerAssignment               *ProviderReviewerAssignmentOperation               `json:"provider_reviewer_assignment,omitempty"`

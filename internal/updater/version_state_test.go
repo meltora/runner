@@ -34,7 +34,7 @@ func TestCurrentRunnerVersionSlotFormsAndCatalogPolicy(t *testing.T) {
 	manual := createTestSlot(t, core, "2.3.4")
 	replaceTestLink(t, core.cfg.CurrentLink, manual)
 	clock.now = clock.now.Add(2 * time.Minute)
-	if _, err := core.Prepare(context.Background(), rel.ReleaseID); err != nil {
+	if _, err := core.Prepare(context.Background(), rel.ReleaseID, rel.Version); err != nil {
 		t.Fatal(err)
 	}
 	if catalog.query.RunnerVersion != "2.3.4" || catalog.query.UpdaterVersion != "0.1.0" {
@@ -99,7 +99,7 @@ func TestRecoverInterruptedPreparationAndActivation(t *testing.T) {
 	rel := releaseFor(archive, 2, "2.0.0")
 	svc := &fakeService{}
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, svc, &fakeClock{now: time.Now()})
-	preparing := durableState{Schema: 1, Phase: PhasePreparing, UpdateID: rel.ReleaseID, PendingSequence: rel.Sequence, PendingDigest: rel.PayloadDigest, PendingVersion: rel.Version, ObservedSequence: rel.Sequence, ObservedReleaseID: rel.ReleaseID, ObservedDigest: rel.PayloadDigest}
+	preparing := durableState{Schema: 1, Phase: PhasePreparing, UpdateID: rel.ReleaseID, PendingSequence: rel.Sequence, PendingDigest: rel.PayloadDigest, PendingVersion: rel.Version, PendingReleaseID: rel.ReleaseID, ObservedSequence: rel.Sequence, ObservedReleaseID: rel.ReleaseID, ObservedDigest: rel.PayloadDigest}
 	if err := core.saveState(preparing); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestRecoverInterruptedPreparationAndActivation(t *testing.T) {
 	if err != nil || state.Phase != PhaseIdle {
 		t.Fatalf("state=%+v err=%v", state, err)
 	}
-	if _, err := core.Prepare(context.Background(), rel.ReleaseID); err != nil {
+	if _, err := core.Prepare(context.Background(), rel.ReleaseID, rel.Version); err != nil {
 		t.Fatal(err)
 	}
 	state, err = core.loadState()
@@ -144,7 +144,7 @@ func TestStageQuarantinesInactiveSlotButNeverActiveUpdater(t *testing.T) {
 			if active {
 				replaceTestLink(t, core.cfg.UpdaterCurrentLink, filepath.Join(slot, "meltora-runner-updater"))
 			}
-			_, err := core.Prepare(context.Background(), rel.ReleaseID)
+			_, err := core.Prepare(context.Background(), rel.ReleaseID, rel.Version)
 			if active && err == nil {
 				t.Fatal("active updater slot quarantined")
 			}
@@ -175,7 +175,7 @@ func TestActivationStopFailureRestoresRunnerWithoutSwitch(t *testing.T) {
 	svc := &fakeService{stopErr: errors.New("stop")}
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, svc, &fakeClock{now: time.Now()})
 	old := mustReadlink(t, core.cfg.CurrentLink)
-	if _, err := core.Prepare(context.Background(), rel.ReleaseID); err != nil {
+	if _, err := core.Prepare(context.Background(), rel.ReleaseID, rel.Version); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := core.Activate(context.Background(), rel.ReleaseID); err == nil {
@@ -226,7 +226,7 @@ func TestAbortRestoreFailureRemainsRecoverable(t *testing.T) {
 	rel := releaseFor(archive, 8, "8.0.0")
 	svc := &fakeService{stopErr: errors.New("stop"), startErr: errors.New("start")}
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, svc, &fakeClock{now: time.Now()})
-	if _, err := core.Prepare(context.Background(), rel.ReleaseID); err != nil {
+	if _, err := core.Prepare(context.Background(), rel.ReleaseID, rel.Version); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := core.Activate(context.Background(), rel.ReleaseID); err == nil {
@@ -245,7 +245,7 @@ func TestStatusPerformsExpiredHealthRollback(t *testing.T) {
 	rel := releaseFor(archive, 9, "9.0.0")
 	clock := &fakeClock{now: time.Now()}
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, clock)
-	if _, err := core.Prepare(context.Background(), rel.ReleaseID); err != nil {
+	if _, err := core.Prepare(context.Background(), rel.ReleaseID, rel.Version); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := core.Activate(context.Background(), rel.ReleaseID); err != nil {
@@ -267,7 +267,7 @@ func TestHealthRetryFinishesDurableUpdaterCommit(t *testing.T) {
 	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 10, "10.0.0")
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
-	if _, err := core.Prepare(context.Background(), rel.ReleaseID); err != nil {
+	if _, err := core.Prepare(context.Background(), rel.ReleaseID, rel.Version); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := core.Activate(context.Background(), rel.ReleaseID); err != nil {

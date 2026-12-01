@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "type": "command",
+  "id": "cmd-0008",
+  "sent_at": "2026-08-07T12:12:00Z",
+  "runner_id": "runner-1",
+  "payload": {
+    "command": "update",
+    "update_id": "update-2026-08-07",
+    "target_version": "0.5.1",
+    "drain_deadline": "2026-08-07T18:00:00Z"
+  }
+}

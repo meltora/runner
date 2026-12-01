@@ -32,7 +32,7 @@ func (c *countingArtifacts) Calls() int {
 
 func rollBackRelease(t *testing.T, c *Coordinator, clock *fakeClock, rel Release) {
 	t.Helper()
-	if _, err := c.Prepare(context.Background(), rel.ReleaseID); err != nil {
+	if _, err := c.Prepare(context.Background(), rel.ReleaseID, rel.Version); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Activate(context.Background(), rel.ReleaseID); err != nil {
@@ -73,7 +73,7 @@ func TestRolledBackArtifactIsSuppressedUnderAnySequenceUntilAnotherArtifactInsta
 	c.artifacts = fetcher
 	clock.now = clock.now.Add(2 * time.Hour)
 	callsBefore := len(service.Calls())
-	if _, err := c.Prepare(context.Background(), refreshed.ReleaseID); !errors.Is(err, ErrSuppressed) {
+	if _, err := c.Prepare(context.Background(), refreshed.ReleaseID, refreshed.Version); !errors.Is(err, ErrSuppressed) {
 		t.Fatalf("refreshed manifest for the rolled back archive err=%v", err)
 	}
 	if fetcher.Calls() != 0 {
@@ -98,7 +98,7 @@ func TestRolledBackArtifactIsSuppressedUnderAnySequenceUntilAnotherArtifactInsta
 	c.catalog = fakeCatalog{release: relB}
 	c.artifacts = fetcherB
 	clock.now = clock.now.Add(2 * time.Hour)
-	if _, err := c.Prepare(context.Background(), relB.ReleaseID); err != nil {
+	if _, err := c.Prepare(context.Background(), relB.ReleaseID, relB.Version); err != nil {
 		t.Fatalf("new archive refused: %v", err)
 	}
 	if fetcherB.Calls() != 1 {

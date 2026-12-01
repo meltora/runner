@@ -137,7 +137,7 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) func() {
 		_ = updateipc.EncodeResponse(conn, inspectResponse(st))
 		return nil
 	case updateipc.ActionPrepare:
-		st, err := s.Coordinator.Prepare(ctx, req.UpdateID)
+		st, err := s.Coordinator.Prepare(ctx, req.UpdateID, req.TargetVersion)
 		if err != nil {
 			s.report("prepare_failed", err)
 		}
@@ -145,11 +145,11 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) func() {
 		return nil
 	case updateipc.ActionStatus:
 		st, err := s.Coordinator.Status(ctx)
-		if err == nil && st.Phase == PhaseIdle && st.ReleaseID == req.UpdateID {
+		if err == nil && st.Phase == PhaseIdle && st.InstalledUpdateID == req.UpdateID {
 			_ = updateipc.EncodeResponse(conn, updateipc.Response{SchemaVersion: updateipc.SchemaVersion, OK: true, Phase: "healthy", UpdateID: req.UpdateID})
 			return nil
 		}
-		if err == nil && st.Phase == PhaseIdle && st.FailedReleaseID == req.UpdateID {
+		if err == nil && st.Phase == PhaseIdle && st.FailedUpdateID == req.UpdateID {
 			_ = updateipc.EncodeResponse(conn, updateipc.Response{SchemaVersion: updateipc.SchemaVersion, OK: true, Phase: "rolled_back", UpdateID: req.UpdateID})
 			return nil
 		}
@@ -250,6 +250,8 @@ func errorCode(err error) string {
 		return "release_suppressed"
 	case errors.Is(err, ErrRateLimited):
 		return "rate_limited"
+	case errors.Is(err, ErrTargetVersionMismatch):
+		return "target_version_mismatch"
 	case errors.Is(err, updatecatalog.ErrUnsigned), errors.Is(err, updatecatalog.ErrInsufficientSignatures):
 		return "manifest_signature_invalid"
 	case errors.Is(err, updatecatalog.ErrManifestTimeWindow):

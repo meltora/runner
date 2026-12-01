@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -30,10 +31,10 @@ type fakeUpdateIPC struct {
 	ackSeen     func() bool
 }
 
-func (f *fakeUpdateIPC) Prepare(_ context.Context, requestID, updateID string) (updateipc.Response, error) {
+func (f *fakeUpdateIPC) Prepare(_ context.Context, requestID, updateID, targetVersion string) (updateipc.Response, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.requests = append(f.requests, updateipc.Request{SchemaVersion: 1, RequestID: requestID, Action: updateipc.ActionPrepare, UpdateID: updateID})
+	f.requests = append(f.requests, updateipc.Request{SchemaVersion: 1, RequestID: requestID, Action: updateipc.ActionPrepare, UpdateID: updateID, TargetVersion: targetVersion})
 	return updateipc.Response{SchemaVersion: 1, OK: f.prepareOK, Phase: "prepared", UpdateID: updateID, ErrorCode: failureCode(f.prepareOK)}, f.prepareErr
 }
 
@@ -82,7 +83,128 @@ func failureCode(ok bool) string {
 
 func updateCommand(id string) v1.CommandPayload {
 	deadline := time.Now().Add(time.Hour)
-	return v1.CommandPayload{Command: v1.CmdUpdate, UpdateID: id, DrainDeadline: &deadline}
+	return v1.CommandPayload{Command: v1.CmdUpdate, UpdateID: id, TargetVersion: "0.5.1", DrainDeadline: &deadline}
+}
+
+const goldenUpdateCommandPath = "../../api/runner/v1/testdata/command--update.json"
+
+func TestGoldenAppUpdateCommandDecodesAndValidates(t *testing.T) {
+	raw, err := os.ReadFile(goldenUpdateCommandPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envelope v1.Envelope
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := decodeCommandPayload(envelope.Payload)
+	if err != nil {
+		t.Fatalf("golden app update payload rejected: %v", err)
+	}
+	if cmd.Command != v1.CmdUpdate || cmd.UpdateID != "update-2026-08-07" || cmd.TargetVersion != "0.5.1" || cmd.DrainDeadline == nil {
+		t.Fatalf("cmd=%+v", cmd)
+	}
+	sentAt := time.Date(2026, 8, 7, 12, 12, 0, 0, time.UTC)
+	if err := validateUpdateCommand(cmd, sentAt); err != nil {
+		t.Fatalf("golden app update command invalid: %v", err)
+	}
+}
+
+func TestUpdateCommandRequiresAStrictTargetVersion(t *testing.T) {
+	for _, target := range []string{"", "v0.5.1", "0.5", "0.5.1-rc.1", "0.05.1", "2147483648.0.0", strings.Repeat("1", 33)} {
+		cmd := updateCommand("update-1")
+		cmd.TargetVersion = target
+		if err := validateUpdateCommand(cmd, time.Now()); err == nil {
+			t.Fatalf("target_version %q accepted", target)
+		}
+	}
+	for _, id := range []string{"", ".", "..", "-update", "a b", "a/b", strings.Repeat("a", 129)} {
+		cmd := updateCommand(id)
+		if err := validateUpdateCommand(cmd, time.Now()); err == nil {
+			t.Fatalf("update_id %q accepted", id)
+		}
+	}
+	if err := validateUpdateCommand(updateCommand(strings.Repeat("a", 128)), time.Now()); err != nil {
+		t.Fatalf("128 character update id rejected: %v", err)
+	}
+}
+
+func TestDuplicateUpdateCoalescesBeforeTheAutoUpdateGate(t *testing.T) {
+	jr, _ := testJobRunner(t)
+	d := jr.d
+	secureUpdateTestState(t, d)
+	cmd := updateCommand("update-1")
+	if err := d.beginUpdateDrain("command-1", cmd, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	useTestUpdaterConfig(t, d, strings.Replace(testEnabledUpdaterConfig, "enabled: true", "enabled: false", 1), 0o640)
+	if err := d.beginUpdateDrain("command-2", cmd, time.Now()); err != nil {
+		t.Fatalf("redelivered update refused after auto-update was turned off: %v", err)
+	}
+	other := cmd
+	other.TargetVersion = "0.5.2"
+	if err := d.beginUpdateDrain("command-3", other, time.Now()); err == nil {
+		t.Fatal("same update id with another target version coalesced")
+	}
+	if err := d.beginUpdateDrain("command-4", updateCommand("update-2"), time.Now()); err == nil {
+		t.Fatal("different update replaced an active drain")
+	}
+	pending, err := loadPendingUpdate(d.cfg.StateDir)
+	if err != nil || pending == nil || pending.UpdateID != "update-1" || pending.TargetVersion != "0.5.1" || pending.CommandID != "command-1" {
+		t.Fatalf("pending=%+v err=%v", pending, err)
+	}
+}
+
+func TestPreparePassesTheCommandTargetVersionToTheUpdater(t *testing.T) {
+	jr, _ := testJobRunner(t)
+	d := jr.d
+	secureUpdateTestState(t, d)
+	fake := &fakeUpdateIPC{prepareOK: true, activateOK: true}
+	d.updateIPC = fake
+	if err := d.beginUpdateDrain("command-1", updateCommand("update-1"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.markUpdateAckAttempted("update-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.processPendingUpdate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	var prepared *updateipc.Request
+	for i := range fake.requests {
+		if fake.requests[i].Action == updateipc.ActionPrepare {
+			prepared = &fake.requests[i]
+		}
+	}
+	if prepared == nil || prepared.UpdateID != "update-1" || prepared.TargetVersion != "0.5.1" {
+		t.Fatalf("prepare request=%+v", prepared)
+	}
+}
+
+func TestPendingUpdateTargetVersionIsRequiredBeforePreparation(t *testing.T) {
+	base := pendingUpdate{UpdateID: "update-1", CommandID: "command-1", DrainDeadline: time.Now().Add(time.Hour), TargetVersion: "0.5.1"}
+	for _, phase := range []string{updatePhaseDraining, updatePhasePreparing} {
+		missing := base
+		missing.Phase = phase
+		missing.TargetVersion = ""
+		if err := validatePendingUpdate(&missing); err == nil {
+			t.Fatalf("%s pending update without target accepted", phase)
+		}
+	}
+	bad := base
+	bad.Phase = updatePhaseActivating
+	bad.TargetVersion = "v0.5.1"
+	if err := validatePendingUpdate(&bad); err == nil {
+		t.Fatal("malformed pending target accepted")
+	}
+	legacy := base
+	legacy.Phase = updatePhaseActivating
+	legacy.TargetVersion = ""
+	if err := validatePendingUpdate(&legacy); err != nil {
+		t.Fatalf("activating pending update without target rejected: %v", err)
+	}
 }
 
 func secureUpdateTestState(t *testing.T, d *Daemon) {

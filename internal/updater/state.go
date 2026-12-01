@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/example/app-runner/internal/validation"
 )
 
 func (c *Coordinator) statePath() string { return filepath.Join(c.cfg.StateDir, "state.json") }
@@ -77,6 +79,12 @@ func (c *Coordinator) validateState(s durableState) error {
 	if failedCount == 0 && (s.FailedArtifactDigest != "" || s.FailedVersion != "" || !s.FailedAt.IsZero()) {
 		return fmt.Errorf("failure details without a failed release")
 	}
+	if s.FailedUpdateID != "" && (failedCount == 0 || validation.UpdateID(s.FailedUpdateID) != nil) {
+		return fmt.Errorf("invalid failed update id")
+	}
+	if s.InstalledUpdateID != "" && (s.Sequence == 0 || validation.UpdateID(s.InstalledUpdateID) != nil) {
+		return fmt.Errorf("invalid installed update id")
+	}
 	if s.FailedArtifactDigest != "" && !validDigest(s.FailedArtifactDigest) {
 		return fmt.Errorf("invalid failed artifact digest")
 	}
@@ -102,16 +110,19 @@ func (c *Coordinator) validateState(s durableState) error {
 			}
 		}
 	}
-	if s.UpdateID != "" && !safeComponent(s.UpdateID) {
+	if s.UpdateID != "" && validation.UpdateID(s.UpdateID) != nil {
 		return fmt.Errorf("invalid update id in state")
 	}
 	if s.PendingVersion != "" && !safeComponent(s.PendingVersion) {
 		return fmt.Errorf("invalid pending version in state")
 	}
-	pendingMeta := s.UpdateID != "" && s.PendingSequence > 0 && validDigest(s.PendingDigest) && s.PendingVersion != ""
+	if s.PendingReleaseID != "" && !safeComponent(s.PendingReleaseID) {
+		return fmt.Errorf("invalid pending release id in state")
+	}
+	pendingMeta := s.UpdateID != "" && s.PendingReleaseID != "" && s.PendingSequence > 0 && validDigest(s.PendingDigest) && s.PendingVersion != ""
 	switch s.Phase {
 	case PhaseIdle:
-		if s.UpdateID != "" || s.PendingSequence != 0 || s.PendingDigest != "" || s.PendingArtifactDigest != "" || s.PendingVersion != "" || s.PendingPath != "" || s.PreviousTarget != "" || !s.HealthDeadline.IsZero() {
+		if s.UpdateID != "" || s.PendingReleaseID != "" || s.PendingSequence != 0 || s.PendingDigest != "" || s.PendingArtifactDigest != "" || s.PendingVersion != "" || s.PendingPath != "" || s.PreviousTarget != "" || !s.HealthDeadline.IsZero() {
 			return fmt.Errorf("idle state retains transaction fields")
 		}
 	case PhasePreparing:
@@ -131,7 +142,7 @@ func (c *Coordinator) validateState(s durableState) error {
 			return fmt.Errorf("invalid health state")
 		}
 	case PhaseCommittingUpdater:
-		if !pendingMeta || s.PendingPath == "" || s.PreviousTarget == "" || s.Sequence != s.PendingSequence || s.ReleaseID != s.UpdateID {
+		if !pendingMeta || s.PendingPath == "" || s.PreviousTarget == "" || s.Sequence != s.PendingSequence || s.ReleaseID != s.PendingReleaseID || s.InstalledUpdateID != s.UpdateID {
 			return fmt.Errorf("invalid updater commit state")
 		}
 	}

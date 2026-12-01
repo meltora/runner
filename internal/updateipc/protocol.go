@@ -28,13 +28,15 @@ const (
 )
 
 // Request is intentionally capability-poor. In particular it has no URL,
-// path, service, key, channel, target version, sequence, or force field.
+// path, service, key, channel, sequence, or force field. The prepare target
+// version only narrows what the signed manifest may install.
 // Privileged update policy belongs exclusively to the root updater.
 type Request struct {
 	SchemaVersion int    `json:"schema_version"`
 	RequestID     string `json:"request_id"`
 	Action        Action `json:"action"`
 	UpdateID      string `json:"update_id"`
+	TargetVersion string `json:"target_version,omitempty"`
 	RunnerVersion string `json:"runner_version,omitempty"`
 }
 
@@ -61,13 +63,20 @@ func (r Request) Validate() error {
 		return err
 	}
 	if r.Action == ActionInspect {
-		if r.UpdateID != "" || r.RunnerVersion != "" {
-			return fmt.Errorf("inspect requests carry no update_id or runner_version")
+		if r.UpdateID != "" || r.RunnerVersion != "" || r.TargetVersion != "" {
+			return fmt.Errorf("inspect requests carry no update_id, target_version or runner_version")
 		}
 		return nil
 	}
-	if err := validation.ID("update_id", r.UpdateID); err != nil {
+	if err := validation.UpdateID(r.UpdateID); err != nil {
 		return err
+	}
+	if r.Action == ActionPrepare {
+		if err := validation.TargetVersion(r.TargetVersion); err != nil {
+			return err
+		}
+	} else if r.TargetVersion != "" {
+		return fmt.Errorf("target_version is only valid for prepare requests")
 	}
 	switch r.Action {
 	case ActionPrepare, ActionActivate, ActionStatus:

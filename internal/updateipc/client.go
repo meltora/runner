@@ -24,8 +24,8 @@ func NewClient(socketPath string) *Client {
 	return &Client{SocketPath: socketPath, Timeout: 5 * time.Second, PrepareTimeout: 20 * time.Minute, ExpectedServerUID: -1}
 }
 
-func (c *Client) Prepare(ctx context.Context, requestID, updateID string) (Response, error) {
-	return c.call(ctx, Request{SchemaVersion: SchemaVersion, RequestID: requestID, Action: ActionPrepare, UpdateID: updateID})
+func (c *Client) Prepare(ctx context.Context, requestID, updateID, targetVersion string) (Response, error) {
+	return c.call(ctx, Request{SchemaVersion: SchemaVersion, RequestID: requestID, Action: ActionPrepare, UpdateID: updateID, TargetVersion: targetVersion})
 }
 
 func (c *Client) Activate(ctx context.Context, requestID, updateID string) (Response, error) {

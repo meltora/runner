@@ -52,14 +52,14 @@ func TestServerUsesSharedBoundedProtocolAndAsyncActivation(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(ctx, ln) }()
 	client := updateipc.NewClient(socket)
-	prepared, err := client.Prepare(ctx, "request-1", rel.ReleaseID)
+	prepared, err := client.Prepare(ctx, "request-1", appUpdateID, rel.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !prepared.OK || prepared.Phase != string(PhasePrepared) {
+	if !prepared.OK || prepared.Phase != string(PhasePrepared) || prepared.UpdateID != appUpdateID {
 		t.Fatalf("prepare=%+v", prepared)
 	}
-	activated, err := client.Activate(ctx, "request-2", rel.ReleaseID)
+	activated, err := client.Activate(ctx, "request-2", appUpdateID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestServerUsesSharedBoundedProtocolAndAsyncActivation(t *testing.T) {
 	if len(svc.Calls()) < 2 {
 		t.Fatal("activation did not run asynchronously")
 	}
-	health, err := client.Health(ctx, "request-3", rel.ReleaseID, rel.Version)
+	health, err := client.Health(ctx, "request-3", appUpdateID, rel.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,11 +96,11 @@ func TestServerUsesSharedBoundedProtocolAndAsyncActivation(t *testing.T) {
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	done2 := make(chan error, 1)
 	go func() { done2 <- server.Serve(ctx2, ln2) }()
-	reconciled, err := client.Status(ctx2, "request-4", rel.ReleaseID)
+	reconciled, err := client.Status(ctx2, "request-4", appUpdateID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reconciled.OK || reconciled.Phase != "healthy" || reconciled.UpdateID != rel.ReleaseID {
+	if !reconciled.OK || reconciled.Phase != "healthy" || reconciled.UpdateID != appUpdateID {
 		t.Fatalf("reconcile=%+v", reconciled)
 	}
 	cancel2()
@@ -150,7 +150,7 @@ func TestServerReturnsAsyncActivationFailure(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(context.Background(), ln) }()
 	client := updateipc.NewClient(socket)
-	if _, err := client.Prepare(context.Background(), "request-a", rel.ReleaseID); err != nil {
+	if _, err := client.Prepare(context.Background(), "request-a", rel.ReleaseID, rel.Version); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.Activate(context.Background(), "request-b", rel.ReleaseID); err != nil {

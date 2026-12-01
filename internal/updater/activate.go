@@ -70,7 +70,8 @@ func (c *Coordinator) rollback(ctx context.Context, state durableState, cause er
 	state.FailedSequence = state.PendingSequence
 	state.FailedDigest = state.PendingDigest
 	state.FailedReason = boundedError(cause)
-	state.FailedReleaseID = state.UpdateID
+	state.FailedReleaseID = state.PendingReleaseID
+	state.FailedUpdateID = state.UpdateID
 	state.FailedArtifactDigest = state.PendingArtifactDigest
 	state.FailedVersion = state.PendingVersion
 	state.FailedAt = c.clock.Now().UTC()

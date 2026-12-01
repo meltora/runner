@@ -24,14 +24,15 @@ const (
 )
 
 var (
-	ErrAlreadyInstalled    = errors.New("release is already installed")
-	ErrEquivocation        = errors.New("release sequence equivocation")
-	ErrNoPreparedUpdate    = errors.New("no prepared update")
-	ErrTransactionMismatch = errors.New("update transaction mismatch")
-	ErrSuppressed          = errors.New("release is suppressed after rollback")
-	ErrRateLimited         = errors.New("update preparation is rate limited")
-	ErrOriginNotAllowed    = errors.New("origin is not allowed")
-	ErrArtifactIntegrity   = errors.New("artifact integrity check failed")
+	ErrAlreadyInstalled      = errors.New("release is already installed")
+	ErrEquivocation          = errors.New("release sequence equivocation")
+	ErrNoPreparedUpdate      = errors.New("no prepared update")
+	ErrTransactionMismatch   = errors.New("update transaction mismatch")
+	ErrSuppressed            = errors.New("release is suppressed after rollback")
+	ErrRateLimited           = errors.New("update preparation is rate limited")
+	ErrOriginNotAllowed      = errors.New("origin is not allowed")
+	ErrArtifactIntegrity     = errors.New("artifact integrity check failed")
+	ErrTargetVersionMismatch = errors.New("signed manifest version does not match the requested target version")
 )
 
 type Phase string
@@ -138,17 +139,19 @@ type Dependencies struct {
 }
 
 type Status struct {
-	Phase           Phase     `json:"phase"`
-	UpdateID        string    `json:"update_id,omitempty"`
-	Version         string    `json:"version,omitempty"`
-	ReleaseID       string    `json:"release_id,omitempty"`
-	Sequence        uint64    `json:"sequence,omitempty"`
-	HealthDeadline  time.Time `json:"health_deadline,omitempty"`
-	LastError       string    `json:"last_error,omitempty"`
-	FailedReleaseID string    `json:"failed_release_id,omitempty"`
-	FailedVersion   string    `json:"failed_version,omitempty"`
-	FailedAt        time.Time `json:"failed_at,omitempty"`
-	FailedReason    string    `json:"failed_reason,omitempty"`
+	Phase             Phase     `json:"phase"`
+	UpdateID          string    `json:"update_id,omitempty"`
+	Version           string    `json:"version,omitempty"`
+	ReleaseID         string    `json:"release_id,omitempty"`
+	Sequence          uint64    `json:"sequence,omitempty"`
+	HealthDeadline    time.Time `json:"health_deadline,omitempty"`
+	LastError         string    `json:"last_error,omitempty"`
+	FailedReleaseID   string    `json:"failed_release_id,omitempty"`
+	FailedVersion     string    `json:"failed_version,omitempty"`
+	FailedAt          time.Time `json:"failed_at,omitempty"`
+	FailedReason      string    `json:"failed_reason,omitempty"`
+	InstalledUpdateID string    `json:"installed_update_id,omitempty"`
+	FailedUpdateID    string    `json:"failed_update_id,omitempty"`
 }
 
 type durableState struct {
@@ -165,6 +168,9 @@ type durableState struct {
 	PendingSequence       uint64    `json:"pending_sequence,omitempty"`
 	PendingDigest         string    `json:"pending_digest,omitempty"`
 	PendingVersion        string    `json:"pending_version,omitempty"`
+	PendingReleaseID      string    `json:"pending_release_id,omitempty"`
+	InstalledUpdateID     string    `json:"installed_update_id,omitempty"`
+	FailedUpdateID        string    `json:"failed_update_id,omitempty"`
 	PendingArtifactDigest string    `json:"pending_artifact_digest,omitempty"`
 	PendingPath           string    `json:"pending_path,omitempty"`
 	PreviousTarget        string    `json:"previous_target,omitempty"`

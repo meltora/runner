@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/example/app-runner/internal/validation"
 )
 
 type Coordinator struct {
@@ -119,7 +121,13 @@ func safeComponent(v string) bool {
 	return true
 }
 
-func (c *Coordinator) Prepare(ctx context.Context, requestedUpdateID string) (Status, error) {
+func (c *Coordinator) Prepare(ctx context.Context, requestedUpdateID, targetVersion string) (Status, error) {
+	if err := validation.UpdateID(requestedUpdateID); err != nil {
+		return Status{}, fmt.Errorf("%w: %v", ErrTransactionMismatch, err)
+	}
+	if err := validation.TargetVersion(targetVersion); err != nil {
+		return Status{}, fmt.Errorf("%w: %v", ErrTransactionMismatch, err)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	unlock, err := c.processLock()
@@ -134,12 +142,24 @@ func (c *Coordinator) Prepare(ctx context.Context, requestedUpdateID string) (St
 		return Status{}, err
 	}
 	if state.Phase != PhaseIdle {
+		if requestedUpdateID == state.UpdateID && targetVersion != state.PendingVersion {
+			return statusFrom(state), fmt.Errorf("%w: update id is in flight for another target version", ErrTransactionMismatch)
+		}
+		if requestedUpdateID == state.UpdateID && state.Phase == PhasePrepared {
+			return statusFrom(state), nil
+		}
 		return statusFrom(state), fmt.Errorf("update transaction is %s", state.Phase)
 	}
-	if requestedUpdateID != "" && requestedUpdateID == state.ReleaseID {
+	if requestedUpdateID == state.InstalledUpdateID {
+		if targetVersion != state.Version {
+			return statusFrom(state), fmt.Errorf("%w: update id was installed for another target version", ErrTransactionMismatch)
+		}
 		return statusFrom(state), ErrAlreadyInstalled
 	}
-	if requestedUpdateID != "" && requestedUpdateID == state.FailedReleaseID {
+	if requestedUpdateID == state.FailedUpdateID {
+		if targetVersion != state.FailedVersion {
+			return statusFrom(state), fmt.Errorf("%w: update id was rolled back for another target version", ErrTransactionMismatch)
+		}
 		return statusFrom(state), ErrSuppressed
 	}
 	now := c.clock.Now()
@@ -175,13 +195,17 @@ func (c *Coordinator) Prepare(ctx context.Context, requestedUpdateID string) (St
 		_ = c.saveState(state)
 		return Status{}, err
 	}
-	if requestedUpdateID == "" || requestedUpdateID != rel.ReleaseID {
+	if rel.Version != targetVersion {
 		incrementFailures(&state)
 		_ = c.saveState(state)
-		return Status{}, ErrTransactionMismatch
+		return Status{}, fmt.Errorf("%w: manifest offers %s, update requested %s", ErrTargetVersionMismatch, rel.Version, targetVersion)
+	}
+	if rel.Version == runnerVersion {
+		return statusFrom(state), ErrAlreadyInstalled
 	}
 	state.Phase = PhasePreparing
-	state.UpdateID = rel.ReleaseID
+	state.UpdateID = requestedUpdateID
+	state.PendingReleaseID = rel.ReleaseID
 	state.PendingSequence = rel.Sequence
 	state.PendingDigest = rel.PayloadDigest
 	state.PendingVersion = rel.Version
@@ -354,7 +378,8 @@ func (c *Coordinator) Health(ctx context.Context, updateID, version string) erro
 	state.Sequence = state.PendingSequence
 	state.PayloadDigest = state.PendingDigest
 	state.Version = state.PendingVersion
-	state.ReleaseID = state.UpdateID
+	state.ReleaseID = state.PendingReleaseID
+	state.InstalledUpdateID = state.UpdateID
 	state.LastError = ""
 	if err := c.saveState(state); err != nil {
 		return err
@@ -433,6 +458,7 @@ func (c *Coordinator) finishUpdaterCommit(state durableState) error {
 	state.FailedDigest = ""
 	state.FailedReason = ""
 	state.FailedReleaseID = ""
+	state.FailedUpdateID = ""
 	state.FailedArtifactDigest = ""
 	state.FailedVersion = ""
 	state.FailedAt = time.Time{}
@@ -485,7 +511,7 @@ func (c *Coordinator) hit(name string) error {
 	return c.failpoint(name)
 }
 func statusFrom(s durableState) Status {
-	return Status{Phase: s.Phase, UpdateID: s.UpdateID, ReleaseID: s.ReleaseID, FailedReleaseID: s.FailedReleaseID, FailedVersion: s.FailedVersion, FailedAt: s.FailedAt, FailedReason: s.FailedReason, Version: first(s.PendingVersion, s.Version), Sequence: max(s.PendingSequence, s.Sequence), HealthDeadline: s.HealthDeadline, LastError: s.LastError}
+	return Status{Phase: s.Phase, UpdateID: s.UpdateID, ReleaseID: s.ReleaseID, FailedReleaseID: s.FailedReleaseID, InstalledUpdateID: s.InstalledUpdateID, FailedUpdateID: s.FailedUpdateID, FailedVersion: s.FailedVersion, FailedAt: s.FailedAt, FailedReason: s.FailedReason, Version: first(s.PendingVersion, s.Version), Sequence: max(s.PendingSequence, s.Sequence), HealthDeadline: s.HealthDeadline, LastError: s.LastError}
 }
 func first(a, b string) string {
 	if a != "" {
@@ -504,6 +530,7 @@ func (s *durableState) clearPending() {
 	s.PendingSequence = 0
 	s.PendingDigest = ""
 	s.PendingVersion = ""
+	s.PendingReleaseID = ""
 	s.PendingArtifactDigest = ""
 	s.PendingPath = ""
 	s.PreviousTarget = ""

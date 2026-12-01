@@ -198,7 +198,7 @@ func TestServerHealthDeadlineTimerRollsBackAndExits(t *testing.T) {
 	clock := &serveStartupClock{pending: activatedAt, expired: activatedAt.Add(time.Hour), pendingReads: math.MaxInt}
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, clock)
 	core.cfg.HealthTimeout = 30 * time.Millisecond
-	if _, err := core.Prepare(context.Background(), rel.ReleaseID); err != nil {
+	if _, err := core.Prepare(context.Background(), rel.ReleaseID, rel.Version); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := core.Activate(context.Background(), rel.ReleaseID); err != nil {

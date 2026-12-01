@@ -103,7 +103,7 @@ func TestPrepareActivateHealthAndSequencePersistence(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1_800_000_000, 0)}
 	c := newTestCoordinator(t, dir, fakeCatalog{release: release}, fakeArtifacts{body: archive}, service, clock)
 
-	prepared, err := c.Prepare(context.Background(), release.ReleaseID)
+	prepared, err := c.Prepare(context.Background(), release.ReleaseID, release.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestPrepareActivateHealthAndSequencePersistence(t *testing.T) {
 	}
 
 	c2 := newTestCoordinator(t, dir, fakeCatalog{release: release}, fakeArtifacts{body: archive}, service, clock)
-	if _, err := c2.Prepare(context.Background(), release.ReleaseID); !errors.Is(err, ErrAlreadyInstalled) {
+	if _, err := c2.Prepare(context.Background(), release.ReleaseID, release.Version); !errors.Is(err, ErrAlreadyInstalled) {
 		t.Fatalf("replay error = %v", err)
 	}
 }
@@ -187,7 +187,7 @@ func TestPreparePropagatesDownloadAndPreflightFailures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := c.Prepare(context.Background(), rel.ReleaseID); err == nil {
+			if _, err := c.Prepare(context.Background(), rel.ReleaseID, rel.Version); err == nil {
 				t.Fatal("failure ignored")
 			}
 			state, err := c.loadState()
@@ -204,7 +204,7 @@ func TestPrepareRejectsAnArchiveWithTheLegacyBinaryNames(t *testing.T) {
 	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("x"), "our-runner-updater": []byte("y")})
 	rel := releaseFor(archive, 1, "2.0.0")
 	c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
-	_, err := c.Prepare(context.Background(), rel.ReleaseID)
+	_, err := c.Prepare(context.Background(), rel.ReleaseID, rel.Version)
 	if err == nil || !strings.Contains(err.Error(), "archive must contain exactly meltora-runner and meltora-runner-updater") {
 		t.Fatalf("legacy archive err = %v", err)
 	}
@@ -223,7 +223,7 @@ func TestPrepareRejectsUnsafeArchivesAndEquivocation(t *testing.T) {
 			archive := makeArchive(t, files)
 			rel := releaseFor(archive, 1, "2.0.0")
 			c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
-			if _, err := c.Prepare(context.Background(), rel.ReleaseID); err == nil {
+			if _, err := c.Prepare(context.Background(), rel.ReleaseID, rel.Version); err == nil {
 				t.Fatal("unsafe archive accepted")
 			}
 		})
@@ -234,7 +234,7 @@ func TestPrepareRejectsUnsafeArchivesAndEquivocation(t *testing.T) {
 	rel := releaseFor(first, 9, "9.0.0")
 	clock := &fakeClock{now: time.Now()}
 	c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: first}, &fakeService{}, clock)
-	if _, err := c.Prepare(context.Background(), rel.ReleaseID); err != nil {
+	if _, err := c.Prepare(context.Background(), rel.ReleaseID, rel.Version); err != nil {
 		t.Fatal(err)
 	}
 	state, _ := c.loadState()
@@ -251,7 +251,7 @@ func TestPrepareRejectsUnsafeArchivesAndEquivocation(t *testing.T) {
 	c.catalog = fakeCatalog{release: evil}
 	c.artifacts = fakeArtifacts{body: second}
 	clock.now = clock.now.Add(2 * time.Minute)
-	if _, err := c.Prepare(context.Background(), evil.ReleaseID); !errors.Is(err, ErrEquivocation) {
+	if _, err := c.Prepare(context.Background(), evil.ReleaseID, evil.Version); !errors.Is(err, ErrEquivocation) {
 		t.Fatalf("equivocation error = %v", err)
 	}
 }
@@ -280,7 +280,7 @@ func TestActivationFailureAndExpiredHealthRollback(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1_800_000_000, 0)}
 	service := &fakeService{}
 	c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, service, clock)
-	if _, err := c.Prepare(context.Background(), rel.ReleaseID); err != nil {
+	if _, err := c.Prepare(context.Background(), rel.ReleaseID, rel.Version); err != nil {
 		t.Fatal(err)
 	}
 	_, err = c.Activate(context.Background(), rel.ReleaseID)
@@ -316,14 +316,14 @@ func TestActivationFailureAndExpiredHealthRollback(t *testing.T) {
 	}
 	cancel()
 	<-done
-	if _, err := c.Prepare(context.Background(), rel.ReleaseID); !errors.Is(err, ErrSuppressed) {
+	if _, err := c.Prepare(context.Background(), rel.ReleaseID, rel.Version); !errors.Is(err, ErrSuppressed) {
 		t.Fatalf("rolled back release not suppressed: %v", err)
 	}
 	newArchive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("newer"), "meltora-runner-updater": []byte("newer")})
 	newRelease := releaseFor(newArchive, 3, "3.0.0")
 	c.catalog = fakeCatalog{release: newRelease}
 	c.artifacts = fakeArtifacts{body: newArchive}
-	if _, err := c.Prepare(context.Background(), newRelease.ReleaseID); err != nil {
+	if _, err := c.Prepare(context.Background(), newRelease.ReleaseID, newRelease.Version); err != nil {
 		t.Fatalf("newer release suppressed: %v", err)
 	}
 }
@@ -334,7 +334,7 @@ func TestHealthRequiresExactTransactionAndVersion(t *testing.T) {
 	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 3, "3.0.0")
 	c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
-	if _, err := c.Prepare(context.Background(), rel.ReleaseID); err != nil {
+	if _, err := c.Prepare(context.Background(), rel.ReleaseID, rel.Version); err != nil {
 		t.Fatal(err)
 	}
 	a, err := c.Activate(context.Background(), rel.ReleaseID)
@@ -369,7 +369,7 @@ func TestActivationFailpointsRestorePreviousService(t *testing.T) {
 			rel := releaseFor(archive, 4, "4.0.0")
 			svc := &fakeService{}
 			c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, svc, &fakeClock{now: time.Now()})
-			if _, err := c.Prepare(context.Background(), rel.ReleaseID); err != nil {
+			if _, err := c.Prepare(context.Background(), rel.ReleaseID, rel.Version); err != nil {
 				t.Fatal(err)
 			}
 			c.failpoint = func(got string) error {
@@ -402,7 +402,7 @@ func TestPrepareFailsBeforeStagingOnLowDiskAndBoundsTotalExtraction(t *testing.T
 			c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
 			before := mustReadlink(t, filepath.Join(dir, "current"))
 			configure(c)
-			if _, err := c.Prepare(context.Background(), rel.ReleaseID); err == nil {
+			if _, err := c.Prepare(context.Background(), rel.ReleaseID, rel.Version); err == nil {
 				t.Fatal("resource policy failure ignored")
 			}
 			if got := mustReadlink(t, filepath.Join(dir, "current")); got != before {
@@ -418,17 +418,17 @@ func TestPrepareFailureBackoffIsDurableAndBounded(t *testing.T) {
 	clock := &fakeClock{now: time.Now()}
 	catalog := &countingCatalog{err: errors.New("offline")}
 	c := newTestCoordinator(t, dir, catalog, fakeArtifacts{}, &fakeService{}, clock)
-	if _, err := c.Prepare(context.Background(), "release-1"); err == nil {
+	if _, err := c.Prepare(context.Background(), "release-1", "1.0.0"); err == nil {
 		t.Fatal("catalog failure ignored")
 	}
-	if _, err := c.Prepare(context.Background(), "release-1"); !errors.Is(err, ErrRateLimited) {
+	if _, err := c.Prepare(context.Background(), "release-1", "1.0.0"); !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("second prepare=%v", err)
 	}
 	if catalog.calls != 1 {
 		t.Fatalf("network calls=%d", catalog.calls)
 	}
 	clock.now = clock.now.Add(3 * time.Minute)
-	if _, err := c.Prepare(context.Background(), "release-1"); err == nil {
+	if _, err := c.Prepare(context.Background(), "release-1", "1.0.0"); err == nil {
 		t.Fatal("catalog failure ignored after backoff")
 	}
 	if catalog.calls != 2 {
@@ -453,7 +453,7 @@ func TestUpdaterLinkCommitsOnlyAfterDurableRunnerHealth(t *testing.T) {
 			rel := releaseFor(archive, 11, "11.0.0")
 			c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
 			oldUpdater := mustReadlink(t, filepath.Join(dir, "updater-current"))
-			if _, err := c.Prepare(context.Background(), rel.ReleaseID); err != nil {
+			if _, err := c.Prepare(context.Background(), rel.ReleaseID, rel.Version); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := c.Activate(context.Background(), rel.ReleaseID); err != nil {

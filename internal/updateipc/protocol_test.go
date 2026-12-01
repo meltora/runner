@@ -13,19 +13,26 @@ import (
 )
 
 func TestRequestStrictBoundary(t *testing.T) {
-	valid := `{"schema_version":1,"request_id":"request-1","action":"prepare","update_id":"update-1"}` + "\n"
+	valid := `{"schema_version":1,"request_id":"request-1","action":"prepare","update_id":"update-1","target_version":"0.5.1"}` + "\n"
 	req, err := DecodeRequest(strings.NewReader(valid))
 	if err != nil {
 		t.Fatalf("valid request: %v", err)
 	}
-	if req.Action != ActionPrepare || req.UpdateID != "update-1" {
+	if req.Action != ActionPrepare || req.UpdateID != "update-1" || req.TargetVersion != "0.5.1" {
 		t.Fatalf("request=%+v", req)
 	}
 	invalid := []string{
-		`{"schema_version":1,"request_id":"request-1","action":"prepare","update_id":"update-1","url":"https://attacker.invalid"}` + "\n",
-		`{"schema_version":1,"request_id":"request-1","action":"prepare","update_id":"bad/id"}` + "\n",
-		`{"schema_version":2,"request_id":"request-1","action":"prepare","update_id":"update-1"}` + "\n",
-		`{"schema_version":1,"request_id":"request-1","action":"prepare","action":"activate","update_id":"update-1"}` + "\n",
+		`{"schema_version":1,"request_id":"request-1","action":"prepare","update_id":"update-1","target_version":"0.5.1","url":"https://attacker.invalid"}` + "\n",
+		`{"schema_version":1,"request_id":"request-1","action":"prepare","update_id":"bad/id","target_version":"0.5.1"}` + "\n",
+		`{"schema_version":2,"request_id":"request-1","action":"prepare","update_id":"update-1","target_version":"0.5.1"}` + "\n",
+		`{"schema_version":1,"request_id":"request-1","action":"prepare","action":"activate","update_id":"update-1","target_version":"0.5.1"}` + "\n",
+		`{"schema_version":1,"request_id":"request-1","action":"prepare","update_id":"update-1"}` + "\n",
+		`{"schema_version":1,"request_id":"request-1","action":"prepare","update_id":"update-1","target_version":"v0.5.1"}` + "\n",
+		`{"schema_version":1,"request_id":"request-1","action":"prepare","update_id":"update-1","target_version":"0.5.1-rc.1"}` + "\n",
+		`{"schema_version":1,"request_id":"request-1","action":"activate","update_id":"update-1","target_version":"0.5.1"}` + "\n",
+		`{"schema_version":1,"request_id":"request-1","action":"status","update_id":"update-1","target_version":"0.5.1"}` + "\n",
+		`{"schema_version":1,"request_id":"request-1","action":"health","update_id":"update-1","runner_version":"0.5.1","target_version":"0.5.1"}` + "\n",
+		`{"schema_version":1,"request_id":"request-1","action":"inspect","update_id":"","target_version":"0.5.1"}` + "\n",
 		valid + valid,
 		strings.Repeat("x", MaxMessageBytes+1),
 	}
@@ -64,7 +71,7 @@ func TestClientUsesFixedBoundedProtocol(t *testing.T) {
 
 	client := NewClient(socket)
 	client.Timeout = time.Second
-	response, err := client.Prepare(context.Background(), "request-1", "update-1")
+	response, err := client.Prepare(context.Background(), "request-1", "update-1", "0.5.1")
 	if err != nil {
 		t.Fatalf("Prepare: %v", err)
 	}
@@ -73,7 +80,7 @@ func TestClientUsesFixedBoundedProtocol(t *testing.T) {
 	}
 	select {
 	case request := <-received:
-		if request.SchemaVersion != SchemaVersion || request.Action != ActionPrepare || request.UpdateID != "update-1" || request.RunnerVersion != "" {
+		if request.SchemaVersion != SchemaVersion || request.Action != ActionPrepare || request.UpdateID != "update-1" || request.TargetVersion != "0.5.1" || request.RunnerVersion != "" {
 			t.Fatalf("request=%+v", request)
 		}
 	case <-time.After(time.Second):
@@ -103,7 +110,7 @@ func TestResponseRejectsUnknownOversizedAndMismatchedUpdate(t *testing.T) {
 		}()
 		client := NewClient(socket)
 		client.Timeout = time.Second
-		if _, err := client.Prepare(context.Background(), "request-1", "update-1"); err == nil {
+		if _, err := client.Prepare(context.Background(), "request-1", "update-1", "0.5.1"); err == nil {
 			t.Fatalf("invalid response accepted: %.100q", response)
 		}
 		_ = listener.Close()
