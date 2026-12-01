@@ -12,6 +12,8 @@ import (
 
 var resolveDockerUserMapping = isolation.ResolveUserMapping
 
+var runnerHelperExecutable func() (string, error)
+
 func dockerDaemonRefusal(info isolation.DockerInfo, goos string) error {
 	if info.Available && (goos != "linux" || info.Rootless) {
 		return nil
@@ -36,5 +38,11 @@ func resolveDockerJobUser(cfg config.Config, runnerID string) (isolation.UserMap
 	if err != nil {
 		return isolation.UserMapping{}, nil, fmt.Errorf("resolve the runner state directory: %w", err)
 	}
-	return mapping, isolation.DockerOwnership{Mapping: mapping, Image: cfg.JobImage, StateDir: filepath.Clean(stateDir)}, nil
+	ownership := isolation.DockerOwnership{
+		Mapping: mapping, Image: cfg.JobImage, StateDir: filepath.Clean(stateDir), Executable: runnerHelperExecutable,
+	}
+	if err := ownership.VerifyHelperExecutable(); err != nil {
+		return isolation.UserMapping{}, nil, err
+	}
+	return mapping, ownership, nil
 }

@@ -350,14 +350,14 @@ func TestRunExecutesCompleteConfiguredPreflight(t *testing.T) {
 	if report.ExitCode() != 0 {
 		t.Fatalf("preflight failed:\n%s", Format(report))
 	}
-	if len(report.Checks) != 14 {
-		t.Fatalf("checks = %d, want 14", len(report.Checks))
+	if len(report.Checks) != 15 {
+		t.Fatalf("checks = %d, want 15", len(report.Checks))
 	}
 	names := make([]string, len(report.Checks))
 	for index, check := range report.Checks {
 		names[index] = check.Name
 	}
-	if joined := strings.Join(names, " "); !strings.Contains(joined, "binary-git git-version binary-docker docker-mode docker-user-mapping restricted-egress job-image-sandbox job-image-provider-cli check-images disk-space") {
+	if joined := strings.Join(names, " "); !strings.Contains(joined, "binary-git git-version binary-docker docker-mode docker-user-mapping restricted-egress job-image-sandbox job-image-provider-cli job-runner-helper check-images disk-space") {
 		t.Fatalf("check order = %s", joined)
 	}
 }

@@ -91,6 +91,7 @@ func runSystemChecks(ctx context.Context, opts Options) Report {
 	r.Checks = append(r.Checks, checkRestrictedNetwork(ctx, opts))
 	r.Checks = append(r.Checks, checkNestedSandbox(ctx, opts, mapping, mappingErr))
 	r.Checks = append(r.Checks, checkProviderCLI(ctx, opts, mapping, mappingErr))
+	r.Checks = append(r.Checks, checkRunnerHelper(opts, mapping, mappingErr))
 	r.Checks = append(r.Checks, checkCheckImages(ctx, opts))
 	r.Checks = append(r.Checks, checkDisk(opts.StateDir))
 	r.Checks = append(r.Checks, checkClock())

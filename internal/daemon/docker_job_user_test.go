@@ -69,6 +69,55 @@ func TestResolveDockerJobUserBuildsOwnershipOnlyForRootless(t *testing.T) {
 	}
 }
 
+func withRunnerHelper(t *testing.T, mode os.FileMode) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "our-runner")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+	runnerHelperExecutable = func() (string, error) { return path, nil }
+	t.Cleanup(func() { runnerHelperExecutable = nil })
+	return path
+}
+
+func TestResolveDockerJobUserRefusesAHelperTheJobUserCannotRun(t *testing.T) {
+	cfg := enrolledRestrictedDockerConfig(t)
+	resolveDockerUserMapping = func(context.Context, string, string) (isolation.UserMapping, error) {
+		return testRootlessMapping, nil
+	}
+	t.Cleanup(func() { resolveDockerUserMapping = isolation.ResolveUserMapping })
+	for _, mode := range []os.FileMode{0o700, 0o750, 0o644} {
+		path := withRunnerHelper(t, mode)
+		_, _, err := resolveDockerJobUser(cfg, "runner-1")
+		if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "cannot be run by the job user") {
+			t.Fatalf("mode %04o: err = %v", mode, err)
+		}
+	}
+	withRunnerHelper(t, 0o755)
+	if _, ownership, err := resolveDockerJobUser(cfg, "runner-1"); err != nil || ownership == nil {
+		t.Fatalf("ownership=%v err=%v", ownership, err)
+	}
+	resolveDockerUserMapping = func(context.Context, string, string) (isolation.UserMapping, error) {
+		return testIdentityMapping, nil
+	}
+	withRunnerHelper(t, 0o700)
+	if _, _, err := resolveDockerJobUser(cfg, "runner-1"); err != nil {
+		t.Fatalf("identity mapping refused an unused helper: %v", err)
+	}
+}
+
+func TestNewRefusesAHelperTheJobUserCannotRun(t *testing.T) {
+	installMappingDocker(t, rootlessMapOutput())
+	path := withRunnerHelper(t, 0o700)
+	_, err := New(enrolledRestrictedDockerConfig(t), nil)
+	if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "chmod 0755") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestResolveDockerJobUserRefusesWithTheReason(t *testing.T) {
 	cfg := enrolledRestrictedDockerConfig(t)
 	for _, reason := range []error{isolation.ErrHostRoot, errors.New("the daemon's subordinate id range does not map the job user 10001")} {

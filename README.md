@@ -1608,6 +1608,15 @@ When a provider exits unsuccessfully, the `agent exited` log carries a
 redacted, bounded tail of its unstructured output, and the job's failure
 message names the option when the CLI reported `unknown option '<name>'`.
 
+With a rootless Docker daemon, the Claude login exchange and the scheduled
+login refresh mount the runner's own executable read-only into a container and
+run it as the job user. `our-runner start` refuses to start, and `doctor
+--config` reports the `job-runner-helper` row as Fail, when that executable is
+not a regular file the job user can execute (for example a `0700` binary owned
+by the runner's host user); the message names the path, its mode and owner, and
+suggests `chmod 0755`. An installed runner is `0755`. The row is Skip for other
+Docker user mappings, which do not use the helper.
+
 The mock control plane and development-only direct isolation are documented in
 [`docs/TESTING.md`](docs/TESTING.md). A release is not production-approved until
 tests, race detection, vet, dependency vulnerability scanning, static security
