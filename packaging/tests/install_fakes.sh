@@ -1,3 +1,4 @@
+#!/bin/sh
 fake_stub() {
     cat > "$FAKE_BIN/$1"
     chmod 0755 "$FAKE_BIN/$1"

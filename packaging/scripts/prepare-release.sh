@@ -102,10 +102,10 @@ if grep -Eq '__MELTORA_RUNNER_RELEASE_(REPOSITORY|TAG)__' "$OUTPUT.tmp"; then
     rm -f "$OUTPUT.tmp"
     fail "an installer placeholder was not replaced"
 fi
-grep -Fqx "DEFAULT_RELEASE_REPOSITORY=$REPOSITORY" "$OUTPUT.tmp" && grep -Fqx "DEFAULT_RELEASE_TAG=$TAG" "$OUTPUT.tmp" || {
+if ! grep -Fqx "DEFAULT_RELEASE_REPOSITORY=$REPOSITORY" "$OUTPUT.tmp" || ! grep -Fqx "DEFAULT_RELEASE_TAG=$TAG" "$OUTPUT.tmp"; then
     rm -f "$OUTPUT.tmp"
     fail "the installer template does not declare the release repository and tag placeholders"
-}
+fi
 sh -n "$OUTPUT.tmp"
 chmod 0755 "$OUTPUT.tmp"
 mv "$OUTPUT.tmp" "$OUTPUT"
