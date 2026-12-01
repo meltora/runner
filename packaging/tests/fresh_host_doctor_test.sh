@@ -30,7 +30,7 @@ stub() {
 stub id 'case "$*" in "-u") printf "%s\n" "${FRESH_TEST_EUID:-0}" ;; "-u meltora-runner") printf "%s\n" 991 ;; *) exit 1 ;; esac'
 stub install 'printf "install %s\n" "$*" >> "$FRESH_TEST_LOG"'
 stub systemctl 'case "$*" in "is-enabled meltora-runner.service") printf "%s\n" "${FRESH_TEST_SERVICE_STATE:-enabled}" ;; "is-active meltora-runner-updater.socket") printf "%s\n" "${FRESH_TEST_SOCKET_STATE:-active}" ;; *) exit 1 ;; esac'
-for tool in curl tar machinectl loginctl dockerd-rootless-setuptool.sh newuidmap newgidmap docker; do
+for tool in curl tar loginctl dockerd-rootless-setuptool.sh newuidmap newgidmap docker; do
     stub "$tool" 'exit 0'
 done
 cat > "$FAKE_BIN/runuser" <<'EOF'
@@ -100,7 +100,7 @@ expect_refused() {
 reset() {
     printf 'ID=ubuntu\nVERSION_ID="24.04"\n' > "$OS_RELEASE"
     green_doctor
-    for tool in machinectl newuidmap; do
+    for tool in newuidmap newgidmap; do
         stub "$tool" 'exit 0'
     done
 }
@@ -110,11 +110,11 @@ run_check || fail "green host refused: $(cat "$TEST_ROOT/out")"
 grep -Fq 'fresh-host doctor: green for meltora-runner 1.2.3' "$TEST_ROOT/out" || fail "green verdict missing: $(cat "$TEST_ROOT/out")"
 grep -Fq 'restricted-egress' "$TEST_ROOT/out" || fail "warnings are not reported"
 grep -Fqx 'installer version=v1.2.3 rootless=1' "$LOG" || fail "installer did not run pinned with rootless Docker setup: $(cat "$LOG")"
-grep -Fq 'enroll --state-dir /var/lib/meltora-runner --code-file /var/lib/meltora-runner/enrollment-code --url https://control.example.test' "$LOG" || \
-    fail "enrollment did not run as meltora-runner with the code file: $(cat "$LOG")"
-grep -Fq 'XDG_RUNTIME_DIR=/run/user/991 DOCKER_HOST=unix:///run/user/991/docker.sock /opt/meltora-runner/current/meltora-runner doctor --state-dir /var/lib/meltora-runner' "$LOG" || \
-    fail "doctor did not use the runner user's rootless Docker socket: $(cat "$LOG")"
-grep -Fq 'rm -f /var/lib/meltora-runner/enrollment-code' "$LOG" || fail "the enrollment code was not removed"
+grep -Fq 'enroll --state-dir /var/lib/meltora-runner/state --code-file /var/lib/meltora-runner/state/enrollment-code --url https://control.example.test' "$LOG" || \
+    fail "enrollment did not run as meltora-runner with the code file in the state directory: $(cat "$LOG")"
+grep -Fq 'XDG_RUNTIME_DIR=/run/user/991 DOCKER_HOST=unix:///run/user/991/docker.sock /opt/meltora-runner/current/meltora-runner doctor --state-dir /var/lib/meltora-runner/state' "$LOG" || \
+    fail "doctor did not use the runner user's rootless Docker socket and state directory: $(cat "$LOG")"
+grep -Fq 'rm -f /var/lib/meltora-runner/state/enrollment-code' "$LOG" || fail "the enrollment code was not removed"
 installer_line=$(grep -n '^installer version=' "$LOG" | cut -d: -f1)
 doctor_line=$(grep -n ' doctor ' "$LOG" | cut -d: -f1)
 [ "$installer_line" -lt "$doctor_line" ] || fail "doctor ran before the installer"
@@ -134,7 +134,7 @@ reset
 if INTERRUPT_ENROLL=1 run_check; then
     fail "an interrupted enrollment was reported green"
 fi
-grep -Fq 'rm -f /var/lib/meltora-runner/enrollment-code' "$LOG" || fail "an interrupted run left the enrollment code copy: $(cat "$LOG")"
+grep -Fq 'rm -f /var/lib/meltora-runner/state/enrollment-code' "$LOG" || fail "an interrupted run left the enrollment code copy: $(cat "$LOG")"
 grep -q ' doctor ' "$LOG" && fail "doctor ran after an interrupted enrollment"
 interrupted=$(sed -n 's/^installer path=//p' "$LOG")
 [ ! -e "$interrupted" ] || fail "an interrupted run left the private installer copy: $interrupted"
@@ -184,8 +184,8 @@ printf 'ID=debian\n' > "$OS_RELEASE"
 expect_refused "a non-Ubuntu host" "Ubuntu"
 
 reset
-rm "$FAKE_BIN/machinectl" "$FAKE_BIN/newuidmap"
-expect_refused "a host without rootless prerequisites" "missing commands: machinectl newuidmap"
+rm "$FAKE_BIN/newuidmap" "$FAKE_BIN/newgidmap"
+expect_refused "a host without rootless prerequisites" "missing commands: newuidmap newgidmap"
 grep -q '^installer ' "$LOG" && fail "the installer ran without rootless prerequisites"
 
 reset

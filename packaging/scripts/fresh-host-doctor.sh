@@ -2,7 +2,7 @@
 set -eu
 umask 077
 
-STATE_DIR=/var/lib/meltora-runner
+STATE_DIR=/var/lib/meltora-runner/state
 RUNNER=/opt/meltora-runner/current/meltora-runner
 CODE_TARGET="$STATE_DIR/enrollment-code"
 OS_RELEASE=${FRESH_HOST_OS_RELEASE:-/etc/os-release}
@@ -58,10 +58,10 @@ os_id=$(sed -n 's/^ID=//p' "$OS_RELEASE" | tr -d '"' | head -n 1)
 [ "$os_id" = ubuntu ] || fail "the first supported host is Ubuntu; this host reports ID=${os_id:-unknown}"
 
 missing=
-for tool in curl tar systemctl loginctl machinectl dockerd-rootless-setuptool.sh newuidmap newgidmap docker runuser sha256sum install; do
+for tool in curl tar systemctl loginctl dockerd-rootless-setuptool.sh newuidmap newgidmap docker runuser sha256sum install; do
     command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
 done
-[ -z "$missing" ] || fail "missing commands:$missing (install docker-ce docker-ce-rootless-extras uidmap systemd-container first)"
+[ -z "$missing" ] || fail "missing commands:$missing (install docker-ce docker-ce-rootless-extras uidmap first)"
 
 WORK=$(mktemp -d)
 code_installed=0
