@@ -1,30 +1,30 @@
 version: 2
-project_name: our-runner
+project_name: meltora-runner
 
 before:
   hooks:
     - sh packaging/scripts/prepare-release.sh "{{ .Tag }}" "{{ .IsSnapshot }}"
 
 builds:
-  - id: our-runner-linux
-    main: ./cmd/our-runner
-    binary: our-runner
+  - id: meltora-runner-linux
+    main: ./cmd/meltora-runner
+    binary: meltora-runner
     env: [CGO_ENABLED=0]
     goos: [linux]
     goarch: [amd64, arm64]
     ldflags:
-      - -s -w -X github.com/example/app-runner/internal/daemon.Version={{.Version}} -X github.com/example/app-runner/internal/daemon.Channel={{ .Env.OUR_RUNNER_CHANNEL }} -X github.com/example/app-runner/internal/daemon.DefaultControlPlaneURL={{ envOrDefault "OUR_RUNNER_CONTROL_PLANE_URL" "" }}
-  - id: our-runner-darwin-development
-    main: ./cmd/our-runner
-    binary: our-runner
+      - -s -w -X github.com/example/app-runner/internal/daemon.Version={{.Version}} -X github.com/example/app-runner/internal/daemon.Channel={{ .Env.MELTORA_RUNNER_CHANNEL }} -X github.com/example/app-runner/internal/daemon.DefaultControlPlaneURL={{ envOrDefault "MELTORA_RUNNER_CONTROL_PLANE_URL" "" }}
+  - id: meltora-runner-darwin-development
+    main: ./cmd/meltora-runner
+    binary: meltora-runner
     env: [CGO_ENABLED=0]
     goos: [darwin]
     goarch: [amd64, arm64]
     ldflags:
-      - -s -w -X github.com/example/app-runner/internal/daemon.Version={{.Version}} -X github.com/example/app-runner/internal/daemon.Channel={{ .Env.OUR_RUNNER_CHANNEL }} -X github.com/example/app-runner/internal/daemon.DefaultControlPlaneURL={{ envOrDefault "OUR_RUNNER_CONTROL_PLANE_URL" "" }}
-  - id: our-runner-updater-linux
-    main: ./cmd/our-runner-updater
-    binary: our-runner-updater
+      - -s -w -X github.com/example/app-runner/internal/daemon.Version={{.Version}} -X github.com/example/app-runner/internal/daemon.Channel={{ .Env.MELTORA_RUNNER_CHANNEL }} -X github.com/example/app-runner/internal/daemon.DefaultControlPlaneURL={{ envOrDefault "MELTORA_RUNNER_CONTROL_PLANE_URL" "" }}
+  - id: meltora-runner-updater-linux
+    main: ./cmd/meltora-runner-updater
+    binary: meltora-runner-updater
     env: [CGO_ENABLED=0]
     goos: [linux]
     goarch: [amd64, arm64]
@@ -41,25 +41,26 @@ builds:
 
 archives:
   - id: linux
-    ids: [our-runner-linux, our-runner-updater-linux]
+    ids: [meltora-runner-linux, meltora-runner-updater-linux]
     formats: [tar.gz]
     files:
-      - packaging/systemd/our-runner.service
-      - packaging/systemd/our-runner-updater.service
-      - packaging/systemd/our-runner-updater.socket
-      - packaging/tmpfiles/our-runner-updater.conf
+      - packaging/systemd/meltora-runner.service
+      - packaging/systemd/meltora-runner-updater.service
+      - packaging/systemd/meltora-runner-updater.socket
+      - packaging/tmpfiles/meltora-runner-updater.conf
       - packaging/install.sh
       - packaging/updater.yaml
       - packaging/update-trust.json
       - config.example.yaml
       - README.md
   - id: darwin-development
-    ids: [our-runner-darwin-development]
+    ids: [meltora-runner-darwin-development]
     formats: [tar.gz]
     files:
+      - packaging/launchd/dev.meltora.runner.plist
       - README.md
   - id: linux-update
-    ids: [our-runner-linux, our-runner-updater-linux]
+    ids: [meltora-runner-linux, meltora-runner-updater-linux]
     formats: [tar.gz]
     name_template: >-
       {{ .ProjectName }}-update_{{ .Version }}_{{ .Os }}_{{ .Arch }}

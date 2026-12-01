@@ -29,19 +29,19 @@ archive_contains() {
     tar -tzf "$1" | sed 's#^\./##' | grep -Fqx "$2"
 }
 
-linux_archive=$(find_archive 'our-runner_[0-9]*_linux_amd64.tar.gz')
-darwin_archive=$(find_archive 'our-runner_*_darwin_amd64.tar.gz')
-update_archive=$(find_archive 'our-runner-update_*_linux_amd64.tar.gz')
-update_archive_arm64=$(find_archive 'our-runner-update_*_linux_arm64.tar.gz')
+linux_archive=$(find_archive 'meltora-runner_[0-9]*_linux_amd64.tar.gz')
+darwin_archive=$(find_archive 'meltora-runner_*_darwin_amd64.tar.gz')
+update_archive=$(find_archive 'meltora-runner-update_*_linux_amd64.tar.gz')
+update_archive_arm64=$(find_archive 'meltora-runner-update_*_linux_arm64.tar.gz')
 
 for required in \
-    our-runner \
-    our-runner-updater \
+    meltora-runner \
+    meltora-runner-updater \
     packaging/install.sh \
-    packaging/systemd/our-runner.service \
-    packaging/systemd/our-runner-updater.service \
-    packaging/systemd/our-runner-updater.socket \
-    packaging/tmpfiles/our-runner-updater.conf \
+    packaging/systemd/meltora-runner.service \
+    packaging/systemd/meltora-runner-updater.service \
+    packaging/systemd/meltora-runner-updater.socket \
+    packaging/tmpfiles/meltora-runner-updater.conf \
     packaging/updater.yaml \
     packaging/update-trust.json \
     config.example.yaml \
@@ -49,21 +49,21 @@ for required in \
     archive_contains "$linux_archive" "$required" || fail "Linux archive is missing $required"
 done
 
-for required in our-runner README.md; do
+for required in meltora-runner packaging/launchd/dev.meltora.runner.plist README.md; do
     archive_contains "$darwin_archive" "$required" || fail "Darwin archive is missing $required"
 done
 
-for forbidden in our-runner-updater packaging/install.sh packaging/systemd/our-runner.service packaging/systemd/our-runner-updater.service packaging/systemd/our-runner-updater.socket packaging/updater.yaml packaging/update-trust.json config.example.yaml; do
+for forbidden in meltora-runner-updater packaging/install.sh packaging/systemd/meltora-runner.service packaging/systemd/meltora-runner-updater.service packaging/systemd/meltora-runner-updater.socket packaging/updater.yaml packaging/update-trust.json config.example.yaml; do
     if archive_contains "$darwin_archive" "$forbidden"; then
         fail "Darwin archive unexpectedly contains $forbidden"
     fi
 done
 
-expected_update_entries=$(printf '%s\n' our-runner our-runner-updater | sort)
+expected_update_entries=$(printf '%s\n' meltora-runner meltora-runner-updater | sort)
 for minimal_archive in "$update_archive" "$update_archive_arm64"; do
     update_entries=$(tar -tzf "$minimal_archive" | sed 's#^\./##' | sed '/^$/d' | sort)
     [ "$update_entries" = "$expected_update_entries" ] || \
-        fail "minimal update archive must contain exactly our-runner and our-runner-updater: $minimal_archive"
+        fail "minimal update archive must contain exactly meltora-runner and meltora-runner-updater: $minimal_archive"
 done
 
 for forbidden in agentpack; do

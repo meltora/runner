@@ -39,13 +39,13 @@ build_fixture() {
     mkdir -p "$dist" "$fixture/.release"
     printf '#!/bin/sh\n' > "$fixture/.release/install.sh"
     for arch in amd64 arm64; do
-        make_archive "$dist/our-runner_1.2.3_linux_$arch.tar.gz" \
-            our-runner our-runner-updater packaging/install.sh \
-            packaging/systemd/our-runner.service packaging/systemd/our-runner-updater.service \
-            packaging/systemd/our-runner-updater.socket packaging/tmpfiles/our-runner-updater.conf \
+        make_archive "$dist/meltora-runner_1.2.3_linux_$arch.tar.gz" \
+            meltora-runner meltora-runner-updater packaging/install.sh \
+            packaging/systemd/meltora-runner.service packaging/systemd/meltora-runner-updater.service \
+            packaging/systemd/meltora-runner-updater.socket packaging/tmpfiles/meltora-runner-updater.conf \
             packaging/updater.yaml packaging/update-trust.json config.example.yaml README.md
-        make_archive "$dist/our-runner_1.2.3_darwin_$arch.tar.gz" our-runner README.md
-        make_archive "$dist/our-runner-update_1.2.3_linux_$arch.tar.gz" our-runner our-runner-updater
+        make_archive "$dist/meltora-runner_1.2.3_darwin_$arch.tar.gz" meltora-runner packaging/launchd/dev.meltora.runner.plist README.md
+        make_archive "$dist/meltora-runner-update_1.2.3_linux_$arch.tar.gz" meltora-runner meltora-runner-updater
     done
     for target in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
         make_archive "$dist/agentpack_1.2.3_$target.tar.gz" agentpack
@@ -95,10 +95,10 @@ cp "$WORK/checksums.txt" "$fixture/dist/checksums.txt"
 expect_fail "$fixture" "agentpack archive outside checksums" "checksums.txt does not list agentpack_1.2.3_darwin_arm64.tar.gz"
 
 build_fixture "$fixture"
-make_archive "$fixture/dist/our-runner_1.2.3_linux_amd64.tar.gz" \
-    our-runner our-runner-updater agentpack packaging/install.sh \
-    packaging/systemd/our-runner.service packaging/systemd/our-runner-updater.service \
-    packaging/systemd/our-runner-updater.socket packaging/tmpfiles/our-runner-updater.conf \
+make_archive "$fixture/dist/meltora-runner_1.2.3_linux_amd64.tar.gz" \
+    meltora-runner meltora-runner-updater agentpack packaging/install.sh \
+    packaging/systemd/meltora-runner.service packaging/systemd/meltora-runner-updater.service \
+    packaging/systemd/meltora-runner-updater.socket packaging/tmpfiles/meltora-runner-updater.conf \
     packaging/updater.yaml packaging/update-trust.json config.example.yaml README.md
 expect_fail "$fixture" "agentpack inside the runner install archive" "Linux archive unexpectedly contains agentpack"
 
@@ -127,5 +127,23 @@ expect_fail "$fixture" "job image outside checksums" "checksums.txt must contain
 build_fixture "$fixture"
 printf '%s\n' 'ghcr.io/acme/runner-job@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210' > "$fixture/.release/job-image.txt"
 expect_fail "$fixture" "job image changed after checksumming" "job-image.txt checksum does not match the signed manifest input"
+
+GORELEASER="$ROOT/.goreleaser.yml"
+grep -qx 'project_name: meltora-runner' "$GORELEASER" || fail "goreleaser project_name is not meltora-runner"
+for main in ./cmd/meltora-runner ./cmd/meltora-runner-updater; do
+    grep -qx "    main: $main" "$GORELEASER" || fail "goreleaser does not build $main"
+    [ -d "$ROOT/${main#./}" ] || fail "goreleaser main $main does not exist"
+done
+grep -Fq '.Env.MELTORA_RUNNER_CHANNEL' "$GORELEASER" || fail "goreleaser does not read MELTORA_RUNNER_CHANNEL"
+grep -Fq '"MELTORA_RUNNER_CONTROL_PLANE_URL"' "$GORELEASER" || fail "goreleaser does not read MELTORA_RUNNER_CONTROL_PLANE_URL"
+if grep -n 'our-runner\|OUR_RUNNER' "$GORELEASER"; then
+    fail "goreleaser still names the legacy runner"
+fi
+sed -n 's/^      - \(packaging\/[^ ]*\)$/\1/p' "$GORELEASER" > "$WORK/goreleaser-files"
+[ -s "$WORK/goreleaser-files" ] || fail "goreleaser archive file list is empty"
+while IFS= read -r listed; do
+    [ -f "$ROOT/$listed" ] || fail "goreleaser archives a missing file: $listed"
+done < "$WORK/goreleaser-files"
+grep -qx 'packaging/launchd/dev.meltora.runner.plist' "$WORK/goreleaser-files" || fail "goreleaser does not ship the launchd plist"
 
 printf 'release artifact fixture tests passed\n'
