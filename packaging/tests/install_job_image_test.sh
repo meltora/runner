@@ -88,10 +88,19 @@ existing_config() {
         'isolation: docker' "job_image: $1" 'job_cpus: 4'
 }
 
+without_final_newline() {
+    printf '%s' "$(cat)"
+}
+
+expect_config() {
+    cat > "$TEST_ROOT/expected-config"
+    cmp -s "$TEST_ROOT/expected-config" "$(config)" || fail "$1: config.yaml is not byte for byte as expected: $(od -c "$(config)" | tail -n 3)"
+}
+
 new_host fresh
 install_from "$PACKAGE" || fail "fresh install failed: $(cat "$OUT")"
 assert_job_image "$RELEASED" 'fresh install'
-[ "$(cat "$(config)")" = "$(example_with "$RELEASED")" ] || fail 'fresh install changed more than the job_image line'
+example_with "$RELEASED" | expect_config 'fresh install changed more than the job_image line'
 assert_output "set job_image in /etc/meltora-runner/config.yaml to $RELEASED" 'fresh install'
 assert_no_output 'warning' 'fresh install'
 [ ! -e "$(config).pre-install" ] || fail 'fresh install left a config backup'
@@ -117,57 +126,77 @@ new_host placeholder
 existing_config "$PLACEHOLDER" | write_config
 install_from "$PACKAGE" || fail "install over a placeholder config failed: $(cat "$OUT")"
 assert_job_image "$RELEASED" 'placeholder config'
-[ "$(cat "$(config)")" = "$(existing_config "$RELEASED")" ] || fail "placeholder config: other lines changed: $(cat "$(config)")"
+existing_config "$RELEASED" | expect_config 'placeholder config: other lines changed'
 assert_output "replaced the placeholder job_image in /etc/meltora-runner/config.yaml with $RELEASED" 'placeholder config'
 [ ! -e "$(config).pre-install" ] || fail 'placeholder config: the backup was left behind'
 
 new_host quoted-placeholder
 printf '%s\n' 'isolation: docker' 'job_image: "registry.example.com/runner/job@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" # example' | write_config
 install_from "$PACKAGE" --job-image "$CHOSEN" || fail "install over a quoted placeholder failed: $(cat "$OUT")"
-[ "$(cat "$(config)")" = "$(printf '%s\n' 'isolation: docker' "job_image: $CHOSEN")" ] || fail "quoted placeholder was not replaced: $(cat "$(config)")"
+printf '%s\n' 'isolation: docker' "job_image: $CHOSEN" | expect_config 'quoted placeholder was not replaced'
 
-new_host placeholder-rollback
-existing_config "$PLACEHOLDER" | write_config
-if FAKE_FAIL='systemctl+daemon-reload' install_from "$PACKAGE"; then
-    fail 'placeholder rollback: the injected failure was ignored'
-fi
-[ "$(cat "$(config)")" = "$(existing_config "$PLACEHOLDER")" ] || fail "placeholder rollback: config.yaml was not restored: $(cat "$(config)")"
-[ ! -e "$(config).pre-install" ] || fail 'placeholder rollback: the backup was left behind'
+for ending in newline none; do
+    new_host "placeholder-rollback-$ending"
+    if [ "$ending" = newline ]; then
+        existing_config "$PLACEHOLDER" | write_config
+    else
+        existing_config "$PLACEHOLDER" | without_final_newline | write_config
+    fi
+    cp "$(config)" "$TEST_ROOT/rollback-before"
+    if FAKE_FAIL='systemctl+daemon-reload' install_from "$PACKAGE"; then
+        fail "placeholder rollback ($ending): the injected failure was ignored"
+    fi
+    expect_config "placeholder rollback ($ending): config.yaml was not restored" < "$TEST_ROOT/rollback-before"
+    [ ! -e "$(config).pre-install" ] || fail "placeholder rollback ($ending): the backup was left behind"
+done
 
 new_host reinstall
 install_from "$PACKAGE" || fail "first install failed: $(cat "$OUT")"
 existing_config "$OPERATOR" | write_config
 BEFORE=$(fake_snapshot "$TARGET")
 install_from "$PACKAGE" || fail "reinstall failed: $(cat "$OUT")"
-[ "$(cat "$(config)")" = "$(existing_config "$OPERATOR")" ] || fail "reinstall changed the operator's job_image: $(cat "$(config)")"
+existing_config "$OPERATOR" | expect_config "reinstall changed the operator's job_image"
 [ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail 'reinstall changed the host'
 assert_no_output 'job_image' 'reinstall'
 install_from "$PACKAGE" --job-image "$CHOSEN" || fail "reinstall with --job-image failed: $(cat "$OUT")"
-[ "$(cat "$(config)")" = "$(existing_config "$OPERATOR")" ] || fail "reinstall with --job-image changed the operator's job_image: $(cat "$(config)")"
+existing_config "$OPERATOR" | expect_config "reinstall with --job-image changed the operator's job_image"
 assert_output 'warning: --job-image was not applied: /etc/meltora-runner/config.yaml does not hold the registry.example.com placeholder' 'reinstall with --job-image'
+
+new_host reinstall-without-final-newline
+install_from "$PACKAGE" || fail "first install failed: $(cat "$OUT")"
+existing_config "$OPERATOR" | without_final_newline | write_config
+install_from "$PACKAGE" --job-image "$CHOSEN" || fail "reinstall over a config without a final newline failed: $(cat "$OUT")"
+existing_config "$OPERATOR" | without_final_newline | expect_config 'reinstall over a config without a final newline'
 
 new_host no-job-image-key
 printf '%s\n' 'isolation: direct' 'allow_unsafe_direct: true' | write_config
 install_from "$PACKAGE" || fail "install over a config without job_image failed: $(cat "$OUT")"
-[ "$(cat "$(config)")" = "$(printf '%s\n' 'isolation: direct' 'allow_unsafe_direct: true')" ] || fail "a config without job_image was changed: $(cat "$(config)")"
+printf '%s\n' 'isolation: direct' 'allow_unsafe_direct: true' | expect_config 'a config without job_image was changed'
 
 for valid in \
     "$RELEASED" \
     "$CHOSEN" \
     localhost:5000/runner-job@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
     ghcr.io/acme/runner-job:v0.5.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
-    docker.io/library/runner_job.v2@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef; do
+    docker.io/library/runner_job.v2@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+    Registry.Mirror.TEST:5000/team/runner-job@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef; do
     new_host valid
     install_from "$BARE_PACKAGE" --job-image "$valid" || fail "valid reference $valid was refused: $(cat "$OUT")"
     assert_job_image "$valid" "valid reference $valid"
     assert_no_output 'warning' "valid reference $valid"
 done
 
-for tagged in ghcr.io/acme/runner-job:v0.5.0 ghcr.io/acme/runner-job; do
-    new_host tagged
-    install_from "$PACKAGE" --job-image "$tagged" || fail "tag-only reference $tagged was refused: $(cat "$OUT")"
-    assert_job_image "$tagged" "tag-only reference $tagged"
-    assert_output "warning: --job-image $tagged is not pinned by a sha256 digest" "tag-only reference $tagged"
+for tagged in ghcr.io/acme/runner-job:v0.5.0 ghcr.io/acme/runner-job registry.mirror.test:5000/team/runner-job:latest; do
+    for existing in fresh placeholder; do
+        new_host "tagged-$existing"
+        [ "$existing" = fresh ] || existing_config "$PLACEHOLDER" | write_config
+        BEFORE=$(fake_snapshot "$TARGET")
+        if install_from "$PACKAGE" --job-image "$tagged"; then
+            fail "tag-only reference $tagged was accepted on a $existing host: $(cat "$(config)")"
+        fi
+        assert_output 'error: --job-image must be pinned by @sha256:<digest>' "tag-only reference $tagged on a $existing host"
+        [ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail "tag-only reference $tagged changed a $existing host"
+    done
 done
 
 LONG_NAME=$(printf '%0500d' 0 | tr 0 a)
@@ -190,12 +219,14 @@ for invalid in \
     "ghcr.io/acme/runner-job	tab" \
     'ghcr.io/acme/runner-job@sha256:abc' \
     'ghcr.io/acme/runner-job@sha256:0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef' \
-    'ghcr.io/Acme/runner-job:v1' \
-    'ghcr.io//runner-job:v1' \
-    '/runner-job:v1' \
-    ':v1' \
+    'ghcr.io/Acme/runner-job@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' \
+    'ghcr.io//runner-job@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' \
+    '/runner-job@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' \
+    '@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' \
+    'Acme/runner-job@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' \
+    'ghcr.io_/runner-job@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' \
     '-x' \
-    "ghcr.io/acme/$LONG_NAME:v1"; do
+    "ghcr.io/acme/$LONG_NAME@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"; do
     new_host invalid
     if install_from "$PACKAGE" --job-image "$invalid"; then
         fail "invalid reference '$invalid' was accepted: $(cat "$(config)")"

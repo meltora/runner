@@ -234,6 +234,12 @@ expect_success "chosen job image with automatic updates off" MELTORA_RUNNER_VERS
     MELTORA_RUNNER_JOB_IMAGE="$CHOSEN_JOB_IMAGE"
 grep -Fq -- "--no-auto-update --job-image $CHOSEN_JOB_IMAGE --version 0.5.0 " "$MARKER" || \
     fail "chosen job image with automatic updates off: flags not passed: $(cat "$MARKER")"
+for tagged in registry.mirror.test/team/runner-job:v1 registry.mirror.test/team/runner-job \
+    'registry.mirror.test/team/runner-job@sha256:abc'; do
+    expect_refusal "tag-only job image $tagged" 'MELTORA_RUNNER_JOB_IMAGE must be pinned by @sha256:<digest>' \
+        MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_JOB_IMAGE="$tagged"
+    expect_no_download "tag-only job image $tagged"
+done
 
 expect_success "automatic updates on" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_AUTO_UPDATE=on
 if grep -q -- '--no-auto-update' "$MARKER"; then

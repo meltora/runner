@@ -18,7 +18,8 @@ JOB_IMAGE_FLAG_SET=0
 NEWLINE='
 '
 IMAGE_COMPONENT='[a-z0-9]+(([._]|__|-+)[a-z0-9]+)*'
-IMAGE_DOMAIN='[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?'
+IMAGE_LABEL='[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?'
+IMAGE_DOMAIN="($IMAGE_LABEL(\\.$IMAGE_LABEL)+(:[0-9]{1,5})?|$IMAGE_LABEL:[0-9]{1,5}|localhost)"
 IMAGE_NAME="($IMAGE_DOMAIN/)?$IMAGE_COMPONENT(/$IMAGE_COMPONENT)*"
 IMAGE_TAG='[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}'
 IMAGE_DIGEST='sha256:[a-f0-9]{64}'
@@ -90,9 +91,8 @@ esac
 if [ "$JOB_IMAGE_FLAG_SET" -eq 1 ]; then
     JOB_IMAGE_FORM=$(image_reference_form "$JOB_IMAGE_FLAG") || \
         fail "--job-image must be an OCI image reference such as ghcr.io/owner/image@sha256:<64 lowercase hex digits>: lowercase repository path, optional registry host and tag, at most 512 characters, no whitespace, quotes or shell metacharacters"
-    if [ "$JOB_IMAGE_FORM" = tag ]; then
-        printf 'warning: --job-image %s is not pinned by a sha256 digest; the runner refuses a job_image without @sha256:<digest> when isolation is docker, so jobs will not start until job_image names a digest\n' "$JOB_IMAGE_FLAG" >&2
-    fi
+    [ "$JOB_IMAGE_FORM" = digest ] || \
+        fail "--job-image must be pinned by @sha256:<digest>: $JOB_IMAGE_FLAG names no digest, and the runner refuses a job_image without one under docker isolation, the only mode that uses job_image; nothing was changed"
 fi
 printf '%s\n' "$SLOT" | grep -Eq '^(initial|[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?)$' || \
     fail "version contains unsafe characters"

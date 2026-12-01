@@ -259,6 +259,9 @@ case "$AUTO_UPDATE" in
     *) fail "MELTORA_RUNNER_AUTO_UPDATE must be on or off" ;;
 esac
 JOB_IMAGE=${MELTORA_RUNNER_JOB_IMAGE:-}
+if [ -n "$JOB_IMAGE" ] && ! printf '%s\n' "$JOB_IMAGE" | grep -Eqx '[^[:space:]@]+@sha256:[a-f0-9]{64}'; then
+    fail "MELTORA_RUNNER_JOB_IMAGE must be pinned by @sha256:<digest>; the runner refuses a job_image without one under docker isolation"
+fi
 
 [ "$RELEASE_REPOSITORY" != "__MELTORA_RUNNER_RELEASE_""REPOSITORY__" ] || \
     fail "installer template has no release repository; set MELTORA_RUNNER_RELEASE_REPOSITORY"
