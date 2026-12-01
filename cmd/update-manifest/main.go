@@ -27,9 +27,11 @@ func main() {
 
 func run(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: update-manifest generate|assemble|check-trust [flags]")
+		return fmt.Errorf("usage: update-manifest generate|assemble|check-trust|verify [flags]")
 	}
 	switch args[0] {
+	case "verify":
+		return runVerify(args[1:], stdout)
 	case "generate":
 		return runGenerate(args[1:], stdout)
 	case "assemble":
