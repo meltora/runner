@@ -59,12 +59,54 @@ if [ "${1:-}" = -c ] && [ "${2:-}" = %d ] && [ -n "${FAKE_OTHER_DEVICE:-}" ] && 
     printf '%s\n' 4242
     exit 0
 fi
+if [ "${1:-}" = -c ] && [ "$#" -eq 3 ]; then
+    case "$2" in
+        *%u*|*%g*)
+            owner=$(fake-owner "$3")
+            format=$(printf '%s' "$2" | sed -e "s/%u/${owner%%:*}/g" -e "s/%g/${owner#*:}/g")
+            exec /usr/bin/stat -c "$format" "$3"
+            ;;
+    esac
+fi
 exec /usr/bin/stat "$@"
+EOF
+
+    fake_stub cp <<'EOF'
+#!/bin/sh
+for argument in "$@"; do
+    [ "$argument" != -p ] || exec /bin/cp --preserve=xattr "$@"
+done
+exec /bin/cp "$@"
+EOF
+
+    fake_stub fake-owner <<'EOF'
+#!/bin/sh
+getfattr --absolute-names -n user.fake_owner --only-values "$1" 2>/dev/null || printf '%s' 0:0
 EOF
 
     fake_stub chown <<'EOF'
 #!/bin/sh
-exit 0
+resolve() {
+    case "$2" in
+        *[!0-9]*) ;;
+        '') return 1 ;;
+        *) printf '%s\n' "$2"; return 0 ;;
+    esac
+    id=$(awk -F: -v name="$2" '$1 == name { print $3; exit }' "$DESTDIR/etc/$1")
+    [ -n "$id" ] || return 1
+    printf '%s\n' "$id"
+}
+spec=$1
+shift
+case "$spec" in
+    *:*) ;;
+    *) echo "chown stub: expected owner:group, got $spec" >&2; exit 2 ;;
+esac
+uid=$(resolve passwd "${spec%%:*}") || { echo "chown: invalid user: '$spec'" >&2; exit 1; }
+gid=$(resolve group "${spec#*:}") || { echo "chown: invalid group: '$spec'" >&2; exit 1; }
+for path in "$@"; do
+    setfattr -n user.fake_owner -v "$uid:$gid" "$path" || exit 1
+done
 EOF
 
     fake_stub systemd-tmpfiles <<'EOF'
@@ -199,6 +241,14 @@ fake_host_root() {
     printf '%s\n' 'root:x:0:' > "$root/etc/group"
 }
 
+fake_owner_of() {
+    getfattr --absolute-names -n user.fake_owner --only-values "$1" 2>/dev/null || printf '%s' 0:0
+}
+
+fake_chown() {
+    DESTDIR=$1 "$FAKE_BIN/chown" "$2" "$3"
+}
+
 fake_snapshot() {
     (
         cd "$1" || exit 1
@@ -206,9 +256,9 @@ fake_snapshot() {
             if [ -L "$entry" ]; then
                 printf 'L %s -> %s\n' "$entry" "$(readlink "$entry")"
             elif [ -f "$entry" ]; then
-                printf 'F %s %s %s\n' "$entry" "$(/usr/bin/stat -c %a "$entry")" "$(cksum < "$entry")"
+                printf 'F %s %s %s %s\n' "$entry" "$(/usr/bin/stat -c %a "$entry")" "$(fake_owner_of "$entry")" "$(cksum < "$entry")"
             else
-                printf 'D %s %s\n' "$entry" "$(/usr/bin/stat -c %a "$entry")"
+                printf 'D %s %s %s\n' "$entry" "$(/usr/bin/stat -c %a "$entry")" "$(fake_owner_of "$entry")"
             fi
         done
     )

@@ -51,8 +51,13 @@ legacy_host() {
 
     mkdir -p "$TARGET/etc/our-runner" "$TARGET/var/lib/our-runner/.local/share/docker/volumes" \
         "$TARGET/var/lib/our-runner-updater" "$TARGET/var/log/our-runner" "$TARGET/etc/systemd/system" "$TARGET/etc/tmpfiles.d"
-    chmod 0750 "$TARGET/etc/our-runner"
-    chmod 0700 "$TARGET/var/lib/our-runner" "$TARGET/var/lib/our-runner-updater" "$TARGET/var/log/our-runner"
+    chmod 0755 "$TARGET/etc/our-runner"
+    chmod 0700 "$TARGET/var/lib/our-runner"
+    chmod 0750 "$TARGET/var/lib/our-runner-updater" "$TARGET/var/log/our-runner"
+    fake_chown "$TARGET" our-runner:our-runner "$TARGET/var/lib/our-runner"
+    fake_chown "$TARGET" root:root "$TARGET/etc/our-runner"
+    fake_chown "$TARGET" root:our-runner "$TARGET/var/lib/our-runner-updater"
+    fake_chown "$TARGET" root:our-runner "$TARGET/var/log/our-runner"
     cat > "$TARGET/etc/our-runner/config.yaml" <<'EOF'
 control_plane_url: https://app.example.test
 state_dir: /var/lib/our-runner
@@ -69,7 +74,8 @@ retain_versions: 3
 EOF
     chmod 0600 "$TARGET/etc/our-runner/updater.yaml"
     printf '%s\n' '{"keys":[]}' > "$TARGET/etc/our-runner/update-trust.json"
-    chmod 0600 "$TARGET/etc/our-runner/update-trust.json"
+    chmod 0644 "$TARGET/etc/our-runner/update-trust.json"
+    fake_chown "$TARGET" our-runner:our-runner "$TARGET/etc/our-runner/config.yaml"
     printf '%s\n' private-key > "$TARGET/var/lib/our-runner/runner.key"
     printf '%s\n' certificate > "$TARGET/var/lib/our-runner/runner.crt"
     printf '%s\n' runner-123 > "$TARGET/var/lib/our-runner/runner-id"
@@ -138,6 +144,12 @@ assert_adopted() {
     done
     for directory in etc/our-runner var/lib/our-runner var/lib/our-runner-updater var/log/our-runner; do
         [ ! -e "$TARGET/$directory" ] || fail "$context: $directory was not moved"
+    done
+    for expected in 'etc/meltora-runner 750 0:991' 'var/lib/meltora-runner 700 991:991' \
+        'var/lib/meltora-runner-updater 700 0:0' 'var/log/meltora-runner 700 991:991'; do
+        directory=${expected%% *}
+        [ "$directory $(/usr/bin/stat -c %a "$TARGET/$directory") $(fake_owner_of "$TARGET/$directory")" = "$expected" ] || \
+            fail "$context: $directory is not $expected"
     done
     [ "$(state_listing "$TARGET/var/lib/meltora-runner")" = "$LEGACY_STATE" ] || fail "$context: runner state is not byte-identical after the move"
     [ "$(cat "$TARGET/var/lib/meltora-runner-updater/state.json")" = transaction ] || fail "$context: updater state was not moved"

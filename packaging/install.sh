@@ -458,6 +458,36 @@ adoption_step_6() {
     test_hook step-6-done
 }
 
+adopted_path() {
+    rest=${1#*:}
+    case "$rest" in
+        *:*) root_path "${rest#*:}" ;;
+        *) printf '%s\n' "$CONFIG_DIR/$rest" ;;
+    esac
+}
+
+adoption_record_attributes() {
+    for entry in $LEGACY_DIRECTORIES $CONFIG_FILES; do
+        key=${entry%%:*}
+        path=$(adopted_path "$entry")
+        [ "$(journal_value "had_$key")" = 1 ] || continue
+        [ -e "$path" ] && [ ! -L "$path" ] || fail "$path disappeared during the adoption"
+        attributes=$(stat -c '%a %u %g' "$path")
+        printf '%s\n' "$attributes" | grep -Eqx '[0-7]{3,4} [0-9]+ [0-9]+' || fail "cannot read the mode and owner of $path"
+        journal_record "attributes_$key=$attributes"
+    done
+}
+
+restore_attributes() {
+    path=$1
+    attributes=$2
+    printf '%s\n' "$attributes" | grep -Eqx '[0-7]{3,4} [0-9]+ [0-9]+' || return 1
+    [ -e "$path" ] && [ ! -L "$path" ] || return 1
+    mode=${attributes%% *}
+    owner=${attributes#* }
+    chown "${owner% *}:${owner#* }" "$path" && chmod "$mode" "$path"
+}
+
 undo() {
     "$@" || ROLLBACK_FAILED=1
 }
@@ -493,6 +523,11 @@ undo_step_7() {
         key=${entry%%:*}
         rest=${entry#*:}
         if [ "$(journal_value "had_$key")" != 1 ]; then undo rm -rf "$(root_path "${rest#*:}")"; fi
+    done
+    for entry in $CONFIG_FILES $LEGACY_DIRECTORIES; do
+        key=${entry%%:*}
+        [ "$(journal_value "had_$key")" = 1 ] || continue
+        undo restore_attributes "$(adopted_path "$entry")" "$(journal_value "attributes_$key")"
     done
 }
 
@@ -910,6 +945,7 @@ elif [ -n "$(legacy_paths_present 1)" ]; then
     adoption_step_4
     adoption_step_5
     adoption_step_6
+    adoption_record_attributes
     journal_record step=7
     test_hook step-7-recorded
 fi
