@@ -93,6 +93,11 @@ func checkConfiguredRuntime(opts Options, deps Dependencies) Check {
 		return check
 	}
 	check.Name = "runtime-" + opts.Provider
+	if opts.Isolation == "docker" {
+		check.Status = Skip
+		check.Detail = "under docker isolation the " + opts.Provider + " CLI runs from the job image, not from this host; job-image-provider-cli checks it there"
+		return check
+	}
 	check.Detail = "selected runtime executable is unavailable; install it or check the configured binary"
 	name := opts.Provider
 	if opts.ProviderBinary != "" {

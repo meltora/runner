@@ -147,6 +147,7 @@ func TestDoctorCommandPassesProviderEnvironmentNamesWithoutValues(t *testing.T) 
 	cfg := config.Default()
 	cfg.ControlPlaneURL = "https://control.example"
 	cfg.Provider = "claude"
+	cfg.Isolation = "direct"
 	cfg.ProviderEnvironment = map[string]map[string]string{"claude": {"CLAUDE_CONFIG_DIR": "/private/accounts/xogito"}}
 	var output bytes.Buffer
 	err := cmdDoctorWithDependencies([]string{"--config", "operator.yaml"}, doctorCommandDependencies{
