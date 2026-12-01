@@ -132,6 +132,32 @@ EOF
     fake_stub usermod <<'EOF'
 #!/bin/sh
 fake-fail-check usermod "$@" || exit 1
+case "$1" in
+    --add-subuids|--add-subgids|--del-subuids|--del-subgids)
+        user=
+        eval "user=\${$#}"
+        grep -q "^$user:" "$DESTDIR/etc/passwd" || { echo "usermod: user '$user' does not exist" >&2; exit 6; }
+        while [ "$#" -gt 1 ]; do
+            option=$1 range=$2
+            shift 2
+            start=${range%-*} last=${range#*-}
+            count=$((last - start + 1))
+            case "$option" in
+                *subuids) file="$DESTDIR/etc/subuid" ;;
+                *) file="$DESTDIR/etc/subgid" ;;
+            esac
+            [ -f "$file" ] || { echo "usermod: $file does not exist, you cannot use the flags -v or -V" >&2; exit 1; }
+            case "$option" in
+                --add-*) printf '%s:%s:%s\n' "$user" "$start" "$count" >> "$file" ;;
+                --del-*)
+                    grep -vx "$user:$start:$count" "$file" > "$file.stub" || true
+                    cat "$file.stub" > "$file" && rm -f "$file.stub"
+                    ;;
+            esac
+        done
+        exit 0
+        ;;
+esac
 [ "$1" = -l ] && [ "$3" = -d ] && [ "$#" -eq 5 ] || { echo "usermod stub: unexpected arguments $*" >&2; exit 2; }
 new=$2 home=$4 old=$5
 grep -q "^$old:" "$DESTDIR/etc/passwd" || { echo "usermod: user '$old' does not exist" >&2; exit 6; }
@@ -165,14 +191,30 @@ case "$1" in
 esac
 EOF
 
-    fake_stub machinectl <<'EOF'
-#!/bin/sh
-fake-fail-check machinectl "$@"
-EOF
-
     fake_stub dockerd-rootless-setuptool.sh <<'EOF'
 #!/bin/sh
 exit 0
+EOF
+
+    for tool in newuidmap newgidmap docker; do
+        fake_stub "$tool" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+    done
+
+    fake_stub runuser <<'EOF'
+#!/bin/sh
+fake-fail-check runuser "$@" || exit 1
+case " $* " in
+    *" docker info "*)
+        if [ "${FAKE_DOCKER_ROOTLESS:-1}" = 1 ]; then
+            printf '%s\n' '["name=seccomp,profile=builtin","name=rootless","name=cgroupns"]'
+        else
+            printf '%s\n' '["name=seccomp,profile=builtin","name=cgroupns"]'
+        fi
+        ;;
+esac
 EOF
 
     fake_stub systemctl <<'EOF'
@@ -191,6 +233,19 @@ case "$1" in
     is-enabled)
         [ -e "$marks/$2" ] && exit 0
         exit 1
+        ;;
+    start|stop)
+        case "$2" in
+            user@*.service)
+                uid=${2#user@}
+                uid=${uid%.service}
+                if [ "$1" = start ]; then
+                    mkdir -p "$DESTDIR/run/user/$uid"
+                else
+                    rm -rf "$DESTDIR/run/user/$uid"
+                fi
+                ;;
+        esac
         ;;
     enable|disable)
         action=$1
@@ -236,7 +291,7 @@ fake_package() {
 
 fake_host_root() {
     root=$1
-    mkdir -p "$root/etc" "$root/usr/bin" "$root/var/lib" "$root/var/log" "$root/opt"
+    mkdir -p "$root/etc" "$root/usr/bin" "$root/var/lib" "$root/var/log" "$root/opt" "$root/run/user" "$root/var/lib/systemd/linger"
     printf '%s\n' 'root:x:0:0:root:/root:/bin/sh' > "$root/etc/passwd"
     printf '%s\n' 'root:x:0:' > "$root/etc/group"
 }

@@ -114,7 +114,18 @@ SLOT="$TARGET/opt/meltora-runner/versions/1.2.3"
 [ "$(readlink "$TARGET/opt/meltora-runner/updater-current")" = /opt/meltora-runner/versions/1.2.3/meltora-runner-updater ] || fail 'recovery updater is not pinned to the initial slot'
 [ "$(readlink "$TARGET/usr/bin/meltora-runner")" = /opt/meltora-runner/current/meltora-runner ] || fail '/usr/bin/meltora-runner link is incorrect'
 [ "$(file_mode "$TARGET/etc/meltora-runner")" = 750 ] || fail 'configuration directory is not mode 0750'
-[ "$(file_mode "$TARGET/var/lib/meltora-runner")" = 700 ] || fail 'runner state directory is not mode 0700'
+[ "$(file_mode "$TARGET/var/lib/meltora-runner")" = 700 ] || fail 'runner home directory is not mode 0700'
+[ "$(file_mode "$TARGET/var/lib/meltora-runner/state")" = 700 ] || fail 'runner state directory is not mode 0700'
+[ "$(fake_owner_of "$TARGET/var/lib/meltora-runner/state")" = 991:991 ] || fail 'runner state directory is not owned by meltora-runner'
+grep -Fqx 'state_dir: /var/lib/meltora-runner/state' "$TARGET/etc/meltora-runner/config.yaml" || fail 'the created config.yaml does not keep the state in a subdirectory of the runner home'
+assert_dropin() {
+    dropin="$TARGET/etc/systemd/system/meltora-runner.service.d/docker-host.conf"
+    [ "$(file_mode "$dropin") $(fake_owner_of "$dropin")" = '644 0:0' ] || fail "$1: docker-host.conf is not 0644 root:root"
+    [ "$(cat "$dropin")" = "$(printf '%s\n' '[Unit]' 'Wants=user@991.service' 'After=user@991.service' '' '[Service]' \
+        'Environment=XDG_RUNTIME_DIR=/run/user/991' 'Environment=DOCKER_HOST=unix:///run/user/991/docker.sock' \
+        'BindPaths=-/run/user/991')" ] || fail "$1: docker-host.conf does not name the runner UID: $(cat "$dropin")"
+}
+assert_dropin 'fresh install'
 [ "$(file_mode "$TARGET/var/lib/meltora-runner-updater")" = 700 ] || fail 'updater state directory is not mode 0700'
 [ "$(file_mode "$TARGET/var/log/meltora-runner")" = 700 ] || fail 'log directory is not mode 0700'
 [ "$(file_mode "$TARGET/opt/meltora-runner/migration")" = 700 ] || fail 'migration directory is not mode 0700'
@@ -142,8 +153,8 @@ grep -Fqx 'useradd --system --home-dir /var/lib/meltora-runner --shell /usr/sbin
 grep -Fqx 'systemctl enable --now meltora-runner-updater.socket' "$FAKE_LOG" || fail 'updater socket was not started'
 LEGACY_PATHS=$(cd "$TARGET" && find . -name '*our-runner*' ! -path './etc/systemd/system/our-runner.service')
 [ -z "$LEGACY_PATHS" ] || fail "fresh install created legacy paths: $LEGACY_PATHS"
-if grep -Eq '^(usermod|groupmod|loginctl|machinectl)' "$FAKE_LOG"; then
-    fail 'fresh install touched account renames or linger'
+if grep -Eq '^(usermod|groupmod|loginctl|runuser)' "$FAKE_LOG"; then
+    fail 'fresh install touched account renames, linger or rootless Docker'
 fi
 [ ! -e "$TARGET/etc/subuid" ] && [ ! -e "$TARGET/etc/subgid" ] || fail 'fresh install touched subordinate id files'
 [ ! -e "$TARGET/var/lib/meltora-runner-adoption.journal" ] || fail 'fresh install wrote an adoption journal'
@@ -198,13 +209,21 @@ if run_installer --version '../escape' >/dev/null 2>&1; then
 fi
 
 new_host first-install-failure
+mkdir -p "$TARGET/etc/systemd/system" "$TARGET/etc/tmpfiles.d"
+chmod 0700 "$TARGET/etc/tmpfiles.d"
+chmod 0750 "$TARGET/usr/bin" "$TARGET/etc/systemd/system"
 if FAKE_FAIL='systemctl+daemon-reload' run_installer --version 1.2.3 >/dev/null 2>&1; then
     fail 'injected first-install failure was ignored'
 fi
+for expected in 'etc/tmpfiles.d 700' 'usr/bin 750' 'etc/systemd/system 750'; do
+    [ "${expected%% *} $(file_mode "$TARGET/${expected%% *}")" = "$expected" ] || \
+        fail "failed first install did not restore the mode of ${expected%% *}: $(file_mode "$TARGET/${expected%% *}")"
+done
 for path in opt/meltora-runner/current opt/meltora-runner/updater-current opt/meltora-runner/versions/1.2.3 usr/bin/meltora-runner \
     etc/meltora-runner/config.yaml etc/meltora-runner/updater.yaml etc/meltora-runner/update-trust.json \
     etc/systemd/system/meltora-runner.service etc/systemd/system/meltora-runner-updater.service \
-    etc/systemd/system/meltora-runner-updater.socket etc/tmpfiles.d/meltora-runner-updater.conf; do
+    etc/systemd/system/meltora-runner-updater.socket etc/tmpfiles.d/meltora-runner-updater.conf \
+    etc/systemd/system/meltora-runner.service.d; do
     [ ! -e "$TARGET/$path" ] && [ ! -L "$TARGET/$path" ] || fail "failed first install left $path behind"
 done
 [ ! -e "$TARGET/etc/systemd/system/.enabled" ] || fail 'failed first install left units enabled'
@@ -227,10 +246,92 @@ ln -s versions/1.0.0/meltora-runner-updater "$TARGET/opt/meltora-runner/updater-
 run_installer --version 2.0.0 >/dev/null
 [ "$(readlink "$TARGET/opt/meltora-runner/updater-current")" = /opt/meltora-runner/versions/1.0.0/meltora-runner-updater ] || fail 'relative updater link was not safely normalized'
 
+RUNUSER_PREFIX='runuser -u meltora-runner -- env HOME=/var/lib/meltora-runner XDG_RUNTIME_DIR=/run/user/991 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/991/bus PATH=/usr/sbin:/usr/bin:/sbin:/bin'
+
+assert_rootless_ran() {
+    grep -Fqx 'loginctl enable-linger meltora-runner' "$FAKE_LOG" || fail "$1: linger was not enabled for meltora-runner"
+    grep -Fqx 'systemctl start user@991.service' "$FAKE_LOG" || fail "$1: the user manager of meltora-runner was not started"
+    grep -Fqx "$RUNUSER_PREFIX $FAKE_BIN/dockerd-rootless-setuptool.sh install" "$FAKE_LOG" || fail "$1: the rootless setup tool did not run as meltora-runner: $(cat "$FAKE_LOG")"
+    grep -Fqx "$RUNUSER_PREFIX env DOCKER_HOST=unix:///run/user/991/docker.sock docker info --format {{json .SecurityOptions}}" "$FAKE_LOG" || \
+        fail "$1: rootless Docker was not verified as meltora-runner"
+}
+
+assert_rootless_rolled_back() {
+    [ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || {
+        printf '%s\n' "$BEFORE" > "$TEST_ROOT/before"
+        fake_snapshot "$TARGET" > "$TEST_ROOT/after"
+        diff "$TEST_ROOT/before" "$TEST_ROOT/after" >&2 || true
+        fail "$1 did not restore the host"
+    }
+    grep -Fqx 'systemctl stop user@991.service' "$FAKE_LOG" || fail "$1 did not stop the user manager it started"
+}
+
 new_host rootless
+OUTPUT=$(run_installer --setup-rootless-docker --version 1.2.3)
+assert_rootless_ran 'rootless setup without subordinate ids'
+for file in subuid subgid; do
+    [ "$(cat "$TARGET/etc/$file")" = 'meltora-runner:100000:65536' ] || fail "rootless setup did not allocate /etc/$file: $(cat "$TARGET/etc/$file")"
+    [ "$(file_mode "$TARGET/etc/$file") $(fake_owner_of "$TARGET/etc/$file")" = '644 0:0' ] || fail "/etc/$file is not 0644 root:root"
+done
+grep -Fqx 'usermod --add-subuids 100000-165535 --add-subgids 100000-165535 meltora-runner' "$FAKE_LOG" || fail 'subordinate ids were not allocated with usermod'
+assert_output_line "$OUTPUT" 'rootless Docker is running for meltora-runner at unix:///run/user/991/docker.sock' 'rootless setup'
+assert_dropin 'rootless setup'
+
+new_host rootless-busy-ranges
+printf '%s\n' 'someone:100000:65536' 'other:231072:65536' > "$TARGET/etc/subuid"
+printf '%s\n' 'someone:100000:65536' 'wide:500000:1000' > "$TARGET/etc/subgid"
+chmod 0644 "$TARGET/etc/subuid" "$TARGET/etc/subgid"
 run_installer --setup-rootless-docker --version 1.2.3 >/dev/null
-grep -Fqx 'loginctl enable-linger meltora-runner' "$FAKE_LOG" || fail 'rootless setup did not enable linger for meltora-runner'
-grep -Fqx 'machinectl shell meltora-runner@ /usr/bin/dockerd-rootless-setuptool.sh install' "$FAKE_LOG" || fail 'rootless setup did not run as meltora-runner'
+grep -Fqx 'meltora-runner:501000:65536' "$TARGET/etc/subuid" || fail "subuid range overlaps another range: $(cat "$TARGET/etc/subuid")"
+grep -Fqx 'meltora-runner:501000:65536' "$TARGET/etc/subgid" || fail "subgid range overlaps another range: $(cat "$TARGET/etc/subgid")"
+
+new_host rootless-existing-ids
+printf '%s\n' 'meltora-runner:300000:65536' > "$TARGET/etc/subuid"
+printf '%s\n' 'meltora-runner:300000:65536' > "$TARGET/etc/subgid"
+mkdir -p "$TARGET/var/lib/systemd/linger"
+: > "$TARGET/var/lib/systemd/linger/meltora-runner"
+run_installer --setup-rootless-docker --version 1.2.3 >/dev/null
+if grep -q '^usermod' "$FAKE_LOG"; then fail 'rootless setup reallocated existing subordinate ids'; fi
+if grep -q '^loginctl' "$FAKE_LOG"; then fail 'rootless setup re-enabled linger'; fi
+[ "$(cat "$TARGET/etc/subuid")" = 'meltora-runner:300000:65536' ] || fail 'existing subuid entry changed'
+
+new_host rootless-installed
+mkdir -p "$TARGET/var/lib/meltora-runner/.config/systemd/user"
+: > "$TARGET/var/lib/meltora-runner/.config/systemd/user/docker.service"
+run_installer --setup-rootless-docker --version 1.2.3 >/dev/null
+if grep -q 'dockerd-rootless-setuptool.sh install' "$FAKE_LOG"; then fail 'rootless setup reinstalled an existing rootless Docker'; fi
+grep -Fq 'docker info' "$FAKE_LOG" || fail 'an existing rootless Docker was not verified'
+
+new_host rootless-tool-fails
+run_installer --version 1.2.3 >/dev/null
+BEFORE=$(fake_snapshot "$TARGET")
+: > "$FAKE_LOG"
+if FAKE_FAIL='runuser*dockerd-rootless-setuptool.sh+install' run_installer --setup-rootless-docker --version 2.0.0 > "$TEST_ROOT/out" 2>&1; then
+    fail 'a failed rootless setup tool was ignored'
+fi
+grep -Fq 'dockerd-rootless-setuptool.sh install failed for meltora-runner' "$TEST_ROOT/out" || fail "a failed rootless setup is not reported: $(cat "$TEST_ROOT/out")"
+assert_rootless_rolled_back 'a failed rootless setup tool'
+grep -Fqx 'usermod --del-subuids 100000-165535 meltora-runner' "$FAKE_LOG" || fail 'the allocated subuid range was not released'
+
+new_host rootless-not-rootless
+run_installer --version 1.2.3 >/dev/null
+BEFORE=$(fake_snapshot "$TARGET")
+: > "$FAKE_LOG"
+if FAKE_DOCKER_ROOTLESS=0 run_installer --setup-rootless-docker --version 2.0.0 > "$TEST_ROOT/out" 2>&1; then
+    fail 'a Docker daemon that is not rootless was accepted'
+fi
+grep -Fq 'Docker for meltora-runner is not running rootless' "$TEST_ROOT/out" || fail "a rootful Docker is not reported: $(cat "$TEST_ROOT/out")"
+assert_rootless_rolled_back 'a Docker daemon that is not rootless'
+
+for point in subids docker-host; do
+    new_host "rootless-fail-$point"
+    run_installer --version 1.2.3 >/dev/null
+    BEFORE=$(fake_snapshot "$TARGET")
+    if INSTALL_TEST_HOOK="step-8-$point:fail" run_installer --setup-rootless-docker --version 2.0.0 >/dev/null 2>&1; then
+        fail "failure injected at step-8-$point was ignored"
+    fi
+    [ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail "failure at step-8-$point did not restore the host"
+done
 
 new_host symlinked-root
 mkdir -p "$TEST_ROOT/symlink-target"

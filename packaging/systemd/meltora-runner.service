@@ -13,12 +13,11 @@ Group=meltora-runner
 ExecStart=/opt/meltora-runner/current/meltora-runner start --config /etc/meltora-runner/config.yaml
 Restart=always
 RestartSec=5
-Environment=DOCKER_HOST=unix:///run/user/%U/docker.sock
 UMask=0077
 
 NoNewPrivileges=true
 ProtectSystem=strict
-ProtectHome=true
+ProtectHome=tmpfs
 PrivateTmp=true
 PrivateDevices=true
 ProtectHostname=true

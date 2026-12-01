@@ -92,6 +92,14 @@ EOF
     printf '%s\n' saved-configuration > "$TARGET/var/lib/our-runner/remote-config.json"
     printf '%s\n' docker-volume > "$TARGET/var/lib/our-runner/.local/share/docker/volumes/data"
     chmod 0600 "$TARGET/var/lib/our-runner/runner.key"
+    cat > "$TARGET/var/lib/our-runner/runner.local.yaml" <<'EOF'
+control_plane_url: wss://app.example.test/v1/runners/stream
+state_dir: /var/lib/our-runner
+provider_binaries:
+    claude: /var/lib/our-runner/.local/bin/claude
+EOF
+    chmod 0600 "$TARGET/var/lib/our-runner/runner.local.yaml"
+    fake_chown "$TARGET" our-runner:our-runner "$TARGET/var/lib/our-runner/runner.local.yaml"
     printf '%s\n' transaction > "$TARGET/var/lib/our-runner-updater/state.json"
     printf '%s\n' log-line > "$TARGET/var/log/our-runner/runner.log"
     printf '%s\n' 'd /run/our-runner-updater 0750 root our-runner -' > "$TARGET/etc/tmpfiles.d/our-runner-updater.conf"
@@ -123,13 +131,28 @@ EOF
 run_installer() {
     PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
     DESTDIR="$TARGET" \
-    sh "$INSTALLER" --version 0.5.0 "$PAYLOAD/meltora-runner" "$PAYLOAD/meltora-runner-updater"
+    sh "$INSTALLER" ${INSTALL_FLAGS:-} --version 0.5.0 "$PAYLOAD/meltora-runner" "$PAYLOAD/meltora-runner-updater"
 }
 
 state_listing() {
     (cd "$1" && find . -type f -print | LC_ALL=C sort | while IFS= read -r file; do
         printf '%s %s\n' "$file" "$(cksum < "$file")"
     done)
+}
+
+legacy_layout() {
+    state_listing "$1" | grep -v '^\./runner\.local\.yaml ' | sed -E 's#^\./([^.])#./state/\1#' | LC_ALL=C sort
+}
+
+adopted_layout() {
+    state_listing "$1" | grep -v '^\./state/runner\.local\.yaml' | LC_ALL=C sort
+}
+
+assert_dropin() {
+    dropin="$TARGET/etc/systemd/system/meltora-runner.service.d/docker-host.conf"
+    [ "$(cat "$dropin")" = "$(printf '%s\n' '[Unit]' 'Wants=user@991.service' 'After=user@991.service' '' '[Service]' \
+        'Environment=XDG_RUNTIME_DIR=/run/user/991' 'Environment=DOCKER_HOST=unix:///run/user/991/docker.sock' \
+        'BindPaths=-/run/user/991')" ] || fail "$1: docker-host.conf does not name the runner UID 991: $(cat "$dropin")"
 }
 
 no_meltora_paths() {
@@ -155,20 +178,36 @@ assert_adopted() {
     for directory in etc/our-runner var/lib/our-runner var/lib/our-runner-updater var/log/our-runner; do
         [ ! -e "$TARGET/$directory" ] || fail "$context: $directory was not moved"
     done
-    for expected in 'etc/meltora-runner 750 0:991' 'var/lib/meltora-runner 700 991:991' \
+    for expected in 'etc/meltora-runner 750 0:991' 'var/lib/meltora-runner 700 991:991' 'var/lib/meltora-runner/state 700 991:991' \
         'var/lib/meltora-runner-updater 700 0:0' 'var/log/meltora-runner 700 991:991'; do
         directory=${expected%% *}
         [ "$directory $(/usr/bin/stat -c %a "$TARGET/$directory") $(fake_owner_of "$TARGET/$directory")" = "$expected" ] || \
             fail "$context: $directory is not $expected"
     done
-    [ "$(state_listing "$TARGET/var/lib/meltora-runner")" = "$LEGACY_STATE" ] || fail "$context: runner state is not byte-identical after the move"
+    [ "$(adopted_layout "$TARGET/var/lib/meltora-runner")" = "$LEGACY_STATE" ] || {
+        printf '%s\n' "$LEGACY_STATE" > "$TEST_ROOT/before"
+        adopted_layout "$TARGET/var/lib/meltora-runner" > "$TEST_ROOT/after"
+        diff "$TEST_ROOT/before" "$TEST_ROOT/after" >&2 || true
+        fail "$context: the runner files did not move byte-identical into /var/lib/meltora-runner/state with the dot directories left in the home"
+    }
+    local_file="$TARGET/var/lib/meltora-runner/state/runner.local.yaml"
+    [ "$(cat "$local_file")" = "$(printf '%s\n' \
+        'control_plane_url: wss://app.example.test/v1/runners/stream' \
+        'state_dir: /var/lib/meltora-runner/state' \
+        'provider_binaries:' \
+        '    claude: /var/lib/meltora-runner/.local/bin/claude')" ] || fail "$context: runner.local.yaml paths were not rewritten exactly: $(cat "$local_file")"
+    grep -Fqx 'state_dir: /var/lib/our-runner' "$local_file.pre-meltora" || fail "$context: runner.local.yaml backup is missing"
+    for file in "$local_file" "$local_file.pre-meltora"; do
+        [ "$(/usr/bin/stat -c %a "$file") $(fake_owner_of "$file")" = '600 991:991' ] || fail "$context: $file is not 0600 meltora-runner"
+    done
+    assert_dropin "$context"
     [ "$(cat "$TARGET/var/lib/meltora-runner-updater/state.json")" = transaction ] || fail "$context: updater state was not moved"
     [ "$(cat "$TARGET/var/log/meltora-runner/runner.log")" = log-line ] || fail "$context: logs were not moved"
     [ "$(cat "$TARGET/etc/meltora-runner/config.yaml")" = "$(printf '%s\n' \
         'control_plane_url: https://app.example.test' \
-        'state_dir: /var/lib/meltora-runner' \
+        'state_dir: /var/lib/meltora-runner/state' \
         'agent_pack_trust_file: /etc/meltora-runner/agent-pack-trust.json' \
-        'workspace_root: /var/lib/meltora-runner/workspaces' \
+        'workspace_root: /var/lib/meltora-runner/state/workspaces' \
         'display_name: our-runner on host')" ] || fail "$context: config.yaml paths were not rewritten exactly: $(cat "$TARGET/etc/meltora-runner/config.yaml")"
     grep -Fqx 'state_dir: /var/lib/our-runner' "$TARGET/etc/meltora-runner/config.yaml.pre-meltora" || fail "$context: config.yaml backup is missing"
     if [ "${EXPECT_KEPT_UPDATE_FILES:-0}" = 1 ]; then
@@ -200,7 +239,7 @@ assert_adopted() {
 }
 
 legacy_host adopt
-LEGACY_STATE=$(state_listing "$TARGET/var/lib/our-runner")
+LEGACY_STATE=$(legacy_layout "$TARGET/var/lib/our-runner")
 LEGACY_OPT=$(fake_snapshot "$TARGET/opt/our-runner")
 if FAKE_ACTIVE_UNITS=our-runner.service run_installer > "$TEST_ROOT/out" 2>&1; then
     fail 'adoption ran while the legacy runner was active'
@@ -242,7 +281,7 @@ $OUTPUT"
 done
 
 legacy_host subids-renamed-by-usermod
-LEGACY_STATE=$(state_listing "$TARGET/var/lib/our-runner")
+LEGACY_STATE=$(legacy_layout "$TARGET/var/lib/our-runner")
 LEGACY_OPT=$(fake_snapshot "$TARGET/opt/our-runner")
 FAKE_USERMOD_RENAMES_SUBIDS=1 run_installer >/dev/null 2>&1 || fail 'adoption failed when usermod renamed the subordinate ids'
 assert_adopted 'usermod-renamed subordinate ids'
@@ -316,7 +355,7 @@ grep -v '^our-runner:' "$TARGET/etc/passwd" > "$TEST_ROOT/passwd" && cat "$TEST_
 refuses_unchanged 'legacy paths without the our-runner user' 'manual recovery'
 
 legacy_host customised-update-files
-LEGACY_STATE=$(state_listing "$TARGET/var/lib/our-runner")
+LEGACY_STATE=$(legacy_layout "$TARGET/var/lib/our-runner")
 LEGACY_OPT=$(fake_snapshot "$TARGET/opt/our-runner")
 sed -i 's/^retain_versions: 3$/retain_versions: 5/' "$TARGET/etc/our-runner/updater.yaml"
 printf '%s\n' '{"keys":[]}' > "$TARGET/etc/our-runner/update-trust.json"
@@ -337,30 +376,106 @@ OUTPUT=$(run_installer 2>&1) || fail "adoption with a custom state_dir failed: $
 grep -Fqx 'state_dir: /srv/runner-state' "$TARGET/etc/meltora-runner/config.yaml" || fail 'custom state_dir was not kept as-is'
 printf '%s\n' "$OUTPUT" | grep -Fq 'state_dir is /srv/runner-state' || fail "custom state_dir was not reported: $OUTPUT"
 
-for step in 1 2 3 4 5 6 7; do
+fails_restored() {
+    hook=$1
+    legacy_host "fail-$hook${3:+-preset-modes}" "${2:-ab}"
+    if [ -n "${3:-}" ]; then
+        eval "$3"
+    fi
+    LEGACY=$(fake_snapshot "$TARGET")
+    if INSTALL_TEST_HOOK="$hook:fail" run_installer > "$TEST_ROOT/out" 2>&1; then
+        fail "failure injected at $hook was ignored"
+    fi
+    grep -Fq 'rolled back' "$TEST_ROOT/out" || fail "failure at $hook did not report the rollback: $(cat "$TEST_ROOT/out")"
+    [ "$(fake_snapshot "$TARGET")" = "$LEGACY" ] || {
+        fake_snapshot "$TARGET" > "$TEST_ROOT/after"
+        printf '%s\n' "$LEGACY" > "$TEST_ROOT/before"
+        diff "$TEST_ROOT/before" "$TEST_ROOT/after" >&2 || true
+        fail "failure at $hook did not restore the exact legacy host"
+    }
+    no_meltora_paths "failure at $hook"
+}
+
+for step in 1 2 3 4 5 6 7 8; do
     for point in recorded 'done'; do
-        legacy_host "fail-$step-$point"
-        LEGACY=$(fake_snapshot "$TARGET")
-        if INSTALL_TEST_HOOK="step-$step-$point:fail" run_installer > "$TEST_ROOT/out" 2>&1; then
-            fail "failure injected at step $step ($point) was ignored"
-        fi
-        grep -Fq 'rolled back' "$TEST_ROOT/out" || fail "failure at step $step ($point) did not report the rollback: $(cat "$TEST_ROOT/out")"
-        [ "$(fake_snapshot "$TARGET")" = "$LEGACY" ] || {
-            fake_snapshot "$TARGET" > "$TEST_ROOT/after"
-            printf '%s\n' "$LEGACY" > "$TEST_ROOT/before"
-            diff "$TEST_ROOT/before" "$TEST_ROOT/after" >&2 || true
-            fail "failure at step $step ($point) did not restore the exact legacy host"
-        }
-        no_meltora_paths "failure at step $step ($point)"
+        fails_restored "step-$step-$point"
     done
 done
+for hook in step-4-partial step-5-partial step-8-docker-host; do
+    fails_restored "$hook"
+done
 
-legacy_host fail-partial-move
+fails_restored step-8-docker-host ab 'chmod 0750 "$TARGET/etc/tmpfiles.d" "$TARGET/etc/systemd/system"'
+
+legacy_host custom-state-dir-failure
+printf '%s\n' 'control_plane_url: https://app.example.test' 'state_dir: /srv/runner-state' > "$TARGET/etc/our-runner/config.yaml"
 LEGACY=$(fake_snapshot "$TARGET")
-if INSTALL_TEST_HOOK='step-4-partial:fail' run_installer >/dev/null 2>&1; then
-    fail 'failure during the directory moves was ignored'
+if INSTALL_TEST_HOOK='step-8-docker-host:fail' run_installer >/dev/null 2>&1; then
+    fail 'failure after a custom state_dir adoption was ignored'
 fi
-[ "$(fake_snapshot "$TARGET")" = "$LEGACY" ] || fail 'failure during the directory moves did not restore the legacy host'
+[ "$(fake_snapshot "$TARGET")" = "$LEGACY" ] || fail 'failure with a custom state_dir did not restore the legacy host'
+
+legacy_host legacy-state-subdirectory
+mkdir -p "$TARGET/var/lib/our-runner/state"
+refuses_unchanged 'a legacy home that already has a state directory' '/var/lib/our-runner/state already exists'
+
+legacy_host existing-dropin-directory
+mkdir -p "$TARGET/etc/systemd/system/meltora-runner.service.d"
+refuses_unchanged 'an existing meltora-runner.service.d' 'meltora-runner.service.d'
+
+legacy_host existing-local-backup
+printf '%s\n' stale > "$TARGET/var/lib/our-runner/runner.local.yaml.pre-meltora"
+refuses_unchanged 'an existing runner.local.yaml.pre-meltora' 'runner.local.yaml.pre-meltora'
+
+legacy_host rootless-adoption regular
+printf '%s\n' 'someone:100000:65536' > "$TARGET/etc/subuid"
+printf '%s\n' 'someone:100000:65536' > "$TARGET/etc/subgid"
+: > "$FAKE_LOG"
+INSTALL_FLAGS=--setup-rootless-docker run_installer > "$TEST_ROOT/out" 2>&1 || fail "rootless adoption failed: $(cat "$TEST_ROOT/out")"
+for file in subuid subgid; do
+    [ "$(cat "$TARGET/etc/$file")" = "$(printf '%s\n' 'someone:100000:65536' 'meltora-runner:165536:65536')" ] || \
+        fail "rootless adoption did not allocate the next free range in /etc/$file: $(cat "$TARGET/etc/$file")"
+done
+grep -Fqx 'usermod --add-subuids 165536-231071 --add-subgids 165536-231071 meltora-runner' "$FAKE_LOG" || fail 'rootless adoption did not allocate 165536-231071'
+grep -Fq 'dockerd-rootless-setuptool.sh install' "$FAKE_LOG" || fail 'rootless adoption did not run the rootless setup tool'
+assert_dropin 'rootless adoption'
+
+for hook in step-8-subids 'runuser*dockerd-rootless-setuptool.sh+install'; do
+    legacy_host rootless-failure regular
+    printf '%s\n' 'someone:100000:65536' > "$TARGET/etc/subuid"
+    printf '%s\n' 'someone:100000:65536' > "$TARGET/etc/subgid"
+    LEGACY=$(fake_snapshot "$TARGET")
+    case "$hook" in
+        step-*) INSTALL_FLAGS=--setup-rootless-docker INSTALL_TEST_HOOK="$hook:fail" run_installer > "$TEST_ROOT/out" 2>&1 && fail "rootless failure at $hook was ignored" ;;
+        *) INSTALL_FLAGS=--setup-rootless-docker FAKE_FAIL="$hook" run_installer > "$TEST_ROOT/out" 2>&1 && fail "rootless failure at $hook was ignored" ;;
+    esac
+    grep -Fq 'rolled back' "$TEST_ROOT/out" || fail "rootless failure at $hook did not report the rollback: $(cat "$TEST_ROOT/out")"
+    [ "$(fake_snapshot "$TARGET")" = "$LEGACY" ] || {
+        fake_snapshot "$TARGET" > "$TEST_ROOT/after"
+        printf '%s\n' "$LEGACY" > "$TEST_ROOT/before"
+        diff "$TEST_ROOT/before" "$TEST_ROOT/after" >&2 || true
+        fail "rootless failure at $hook did not restore the exact legacy host"
+    }
+    no_meltora_paths "rootless failure at $hook"
+done
+
+legacy_host rootless-kill regular
+printf '%s\n' 'someone:100000:65536' > "$TARGET/etc/subuid"
+printf '%s\n' 'someone:100000:65536' > "$TARGET/etc/subgid"
+LEGACY=$(fake_snapshot "$TARGET")
+if INSTALL_FLAGS=--setup-rootless-docker INSTALL_TEST_HOOK='step-8-subids:kill' run_installer >/dev/null 2>&1; then
+    fail 'killed rootless run reported success'
+fi
+grep -Fq 'subuids=165536-231071' "$TARGET/$JOURNAL" || fail "the subordinate id allocation was not journaled before the kill: $(cat "$TARGET/$JOURNAL")"
+if FAKE_ACTIVE_UNITS=our-runner.service run_installer > "$TEST_ROOT/out" 2>&1; then
+    fail 'rerun after the rootless kill ignored the active runner'
+fi
+[ "$(fake_snapshot "$TARGET")" = "$LEGACY" ] || {
+    fake_snapshot "$TARGET" > "$TEST_ROOT/after"
+    printf '%s\n' "$LEGACY" > "$TEST_ROOT/before"
+    diff "$TEST_ROOT/before" "$TEST_ROOT/after" >&2 || true
+    fail 'rerun after the rootless kill did not release the subordinate ids and restore the legacy host'
+}
 
 legacy_host fail-regular-binary regular
 LEGACY=$(fake_snapshot "$TARGET")
@@ -371,7 +486,7 @@ fi
 [ ! -L "$TARGET/usr/bin/our-runner" ] && [ "$(cat "$TARGET/usr/bin/our-runner")" = legacy-regular-binary ] || fail 'regular legacy binary was not restored'
 
 legacy_host adopt-regular-binary regular
-LEGACY_STATE=$(state_listing "$TARGET/var/lib/our-runner")
+LEGACY_STATE=$(legacy_layout "$TARGET/var/lib/our-runner")
 run_installer >/dev/null 2>&1 || fail 'adoption of a pre-A/B host failed'
 [ "$(readlink "$TARGET/usr/bin/our-runner")" = /opt/meltora-runner/current/meltora-runner ] || fail 'pre-A/B binary was not replaced by the compatibility link'
 [ "$(cat "$TARGET/opt/meltora-runner/migration/legacy/usr-bin-our-runner")" = legacy-regular-binary ] || fail 'pre-A/B binary was not backed up'
@@ -379,10 +494,11 @@ run_installer >/dev/null 2>&1 || fail 'adoption of a pre-A/B host failed'
 [ ! -e "$TARGET/etc/systemd/system/.enabled/meltora-runner-updater.service" ] || fail 'updater unit was enabled although the legacy one was not'
 [ ! -e "$TARGET/var/lib/systemd/linger/meltora-runner" ] || fail 'linger was enabled although it was off'
 
-for point in 1-recorded 1-done 2-recorded 2-done 3-recorded 3-done 4-recorded 4-partial 4-done 5-recorded 5-done 6-recorded 6-done 7-recorded 7-done; do
+for point in 1-recorded 1-done 2-recorded 2-done 3-recorded 3-done 4-recorded 4-partial 4-done 5-recorded 5-partial 5-done 6-recorded 6-done 7-recorded 7-done \
+    8-recorded 8-docker-host 8-done; do
     legacy_host "kill-$point"
     LEGACY=$(fake_snapshot "$TARGET")
-    LEGACY_STATE=$(state_listing "$TARGET/var/lib/our-runner")
+    LEGACY_STATE=$(legacy_layout "$TARGET/var/lib/our-runner")
     LEGACY_OPT=$(fake_snapshot "$TARGET/opt/our-runner")
     if INSTALL_TEST_HOOK="step-$point:kill" run_installer >/dev/null 2>&1; then
         fail "killed run at $point reported success"

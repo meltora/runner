@@ -41,6 +41,15 @@ expect_only "$RUNNER" ReadWritePaths /var/lib/meltora-runner
 expect_only "$RUNNER" ReadOnlyPaths '/opt/meltora-runner /etc/meltora-runner'
 expect_line "$RUNNER" 'Wants=network-online.target meltora-runner-updater.socket'
 expect_line "$RUNNER" 'ProtectSystem=strict'
+expect_only "$RUNNER" ProtectHome tmpfs
+for file in "$RUNNER" "$UPDATER" "$SOCKET"; do
+    if grep -q '%U' "$file"; then
+        fail "$(basename "$file") uses %U, which is the UID of the system manager (0) in a system unit"
+    fi
+done
+if grep -Eq '^Environment=.*(DOCKER_HOST|XDG_RUNTIME_DIR)' "$RUNNER"; then
+    fail 'the runner unit sets DOCKER_HOST or XDG_RUNTIME_DIR itself; the installer writes them with the runner UID in meltora-runner.service.d/docker-host.conf'
+fi
 [ "$(sed -n '/^\[Install\]$/,$p' "$RUNNER" | grep -c '^Alias=our-runner.service$')" = 1 ] || \
     fail 'meltora-runner.service must declare Alias=our-runner.service under [Install]'
 if grep -Eq '^ConfigurationDirectory=' "$RUNNER"; then

@@ -102,10 +102,19 @@ BIN_TARGET=/opt/meltora-runner/current/meltora-runner
 COMPAT_LINK=$(root_path /usr/bin/our-runner)
 LEGACY_COMPAT_TARGET=/opt/our-runner/current/our-runner
 CONFIG_DIR=$(root_path /etc/meltora-runner)
-RUNNER_STATE=$(root_path /var/lib/meltora-runner)
+RUNNER_HOME_PATH=/var/lib/meltora-runner
+RUNNER_STATE_PATH=/var/lib/meltora-runner/state
+LEGACY_HOME_PATH=/var/lib/our-runner
+RUNNER_HOME=$(root_path "$RUNNER_HOME_PATH")
+RUNNER_STATE=$(root_path "$RUNNER_STATE_PATH")
+SUBID_COUNT=65536
+SUBID_FLOOR=100000
+SUBID_CEILING=4294967294
 UPDATER_STATE=$(root_path /var/lib/meltora-runner-updater)
 LOG_DIR=$(root_path /var/log/meltora-runner)
 SYSTEMD_DIR=$(root_path /etc/systemd/system)
+DROPIN_DIR="$SYSTEMD_DIR/meltora-runner.service.d"
+DROPIN="$DROPIN_DIR/docker-host.conf"
 TMPFILES_DIR=$(root_path /etc/tmpfiles.d)
 TMPFILES_NAME=meltora-runner-updater.conf
 LEGACY_TMPFILES_NAME=our-runner-updater.conf
@@ -130,6 +139,57 @@ INSTALL_STARTED=0
 COMMITTED=0
 ROLLBACK_DIR=
 STATE_DIR_NOTE=
+LEGACY_STATE_DIR=
+INSTALL_RECORD=
+
+install_record() {
+    if [ "$ADOPTING" -eq 1 ]; then
+        journal_record "$1"
+    else
+        INSTALL_RECORD="$INSTALL_RECORD
+$1"
+    fi
+}
+
+record_lines() {
+    if [ "$1" = journal ]; then
+        sed -n "s/^$2=//p" "$JOURNAL"
+    else
+        printf '%s\n' "$INSTALL_RECORD" | sed -n "s/^$2=//p"
+    fi
+}
+
+record_value() {
+    record_lines "$1" "$2" | tail -n 1
+}
+
+record_directory_mode() {
+    directory=$1
+    wanted=${2#0}
+    [ -d "$directory" ] || return 0
+    current=$(stat -c %a "$directory")
+    printf '%s\n' "$current" | grep -Eqx '[0-7]{3,4}' || fail "cannot read the mode of $directory"
+    [ "$current" != "$wanted" ] || return 0
+    source=memory
+    [ "$ADOPTING" -eq 0 ] || source=journal
+    if record_lines "$source" dir_mode | sed 's/^[0-7]*://' | grep -Fqx "$directory"; then
+        return 0
+    fi
+    install_record "dir_mode=$current:$directory"
+}
+
+restore_directory_modes() {
+    record_lines "$1" dir_mode | sed '1!G;h;$!d' | {
+        restored=0
+        while IFS= read -r entry; do
+            [ -n "$entry" ] || continue
+            path=${entry#*:}
+            [ -d "$path" ] && [ ! -L "$path" ] || continue
+            chmod "${entry%%:*}" "$path" || restored=1
+        done
+        return "$restored"
+    }
+}
 
 ensure_real_directory() {
     directory=$1
@@ -137,6 +197,7 @@ ensure_real_directory() {
     if [ -L "$directory" ]; then
         fail "refusing symlinked directory: $directory"
     fi
+    record_directory_mode "$directory" "$mode"
     install -d -m "$mode" "$directory"
     [ -d "$directory" ] && [ ! -L "$directory" ] || fail "unsafe directory boundary: $directory"
 }
@@ -215,6 +276,157 @@ rename_subids() {
         mv -f "$subid_file.meltora.$$" "$subid_file"
         sync_path "$subid_file"
     done
+}
+
+legacy_rewrite() {
+    if [ "$1" = 1 ]; then
+        sed -E -e 's#/var/lib/our-runner-updater#/var/lib/meltora-runner-updater#g' \
+            -e 's#/var/lib/our-runner/\.#/var/lib/meltora-runner/.#g' \
+            -e 's#/var/lib/our-runner([^-A-Za-z0-9_.]|$)#/var/lib/meltora-runner/state\1#g' \
+            -e 's#/etc/our-runner/#/etc/meltora-runner/#g'
+    else
+        sed -e 's|/var/lib/our-runner|/var/lib/meltora-runner|g' -e 's|/etc/our-runner/|/etc/meltora-runner/|g'
+    fi
+}
+
+is_legacy_default_state() {
+    [ "$1" = "$LEGACY_HOME_PATH" ] || [ "$1" = "$LEGACY_HOME_PATH/" ]
+}
+
+subid_entry_present() {
+    [ -f "$1" ] && grep -q "^$RUNNER_USER:" "$1"
+}
+
+next_subid_start() {
+    start=$SUBID_FLOOR
+    for subid_file in $SUBID_FILES; do
+        [ -f "$subid_file" ] || continue
+        end=$(awk -F: '$2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { e = $2 + $3; if (e > m) m = e } END { printf "%.0f\n", m + 0 }' "$subid_file")
+        printf '%s\n' "$end" | grep -Eqx '[0-9]+' || fail "cannot read the ranges in $subid_file"
+        [ "$end" -le "$start" ] || start=$end
+    done
+    printf '%s\n' "$start"
+}
+
+allocate_subids() {
+    for subid_file in $SUBID_FILES; do
+        if exists_path "$subid_file"; then
+            [ -f "$subid_file" ] && [ ! -L "$subid_file" ] || fail "$subid_file must be a regular file"
+        fi
+    done
+    if subid_entry_present "$(root_path /etc/subuid)" && subid_entry_present "$(root_path /etc/subgid)"; then
+        return 0
+    fi
+    start=$(next_subid_start)
+    last=$((start + SUBID_COUNT - 1))
+    [ "$last" -le "$SUBID_CEILING" ] || fail "no free range of $SUBID_COUNT subordinate ids is left above $start in /etc/subuid and /etc/subgid"
+    options=
+    for kind in uid gid; do
+        subid_file=$(root_path "/etc/sub$kind")
+        if subid_entry_present "$subid_file"; then continue; fi
+        if ! exists_path "$subid_file"; then
+            install_record "created_sub$kind=1"
+            (umask 022 && : > "$subid_file")
+            chown root:root "$subid_file"
+            chmod 0644 "$subid_file"
+        fi
+        install_record "sub${kind}s=$start-$last"
+        options="$options --add-sub${kind}s $start-$last"
+    done
+    usermod $options "$RUNNER_USER"
+    echo "allocated subordinate ids $start-$last to $RUNNER_USER"
+    test_hook step-8-subids
+}
+
+run_as_runner() {
+    runuser -u "$RUNNER_USER" -- env HOME="$RUNNER_HOME_PATH" XDG_RUNTIME_DIR="/run/user/$runner_uid" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$runner_uid/bus" PATH=/usr/sbin:/usr/bin:/sbin:/bin "$@"
+}
+
+runner_uid_value() {
+    runner_uid=$(id -u "$RUNNER_USER")
+    printf '%s\n' "$runner_uid" | grep -Eqx '[0-9]+' || fail "cannot read the UID of $RUNNER_USER"
+}
+
+setup_rootless_docker() {
+    for tool in dockerd-rootless-setuptool.sh newuidmap newgidmap docker runuser loginctl; do
+        command -v "$tool" >/dev/null 2>&1 || fail "rootless Docker setup needs $tool; install Docker Engine with docker-ce-rootless-extras and the uidmap package, then rerun"
+    done
+    setuptool=$(command -v dockerd-rootless-setuptool.sh)
+    runner_uid_value
+    allocate_subids
+    if [ ! -e "$LINGER_DIR/$RUNNER_USER" ]; then
+        install_record rootless_linger=1
+        loginctl enable-linger "$RUNNER_USER"
+    fi
+    install_record rootless_started=1
+    systemctl start "user@$runner_uid.service"
+    [ -d "$(root_path "/run/user/$runner_uid")" ] || fail "the user manager of $RUNNER_USER did not create /run/user/$runner_uid"
+    if [ ! -f "$RUNNER_HOME/.config/systemd/user/docker.service" ]; then
+        install_record rootless_installed=1
+        run_as_runner "$setuptool" install || \
+            fail "dockerd-rootless-setuptool.sh install failed for $RUNNER_USER; read its output above, fix the cause (on Ubuntu 24.04 rootlesskit may need an AppArmor profile) and rerun"
+    fi
+    security=$(run_as_runner env "DOCKER_HOST=unix:///run/user/$runner_uid/docker.sock" docker info --format '{{json .SecurityOptions}}') || \
+        fail "docker info failed for $RUNNER_USER after the rootless Docker setup"
+    case "$security" in
+        *name=rootless*) ;;
+        *) fail "Docker for $RUNNER_USER is not running rootless; docker info reports $security" ;;
+    esac
+    echo "rootless Docker is running for $RUNNER_USER at unix:///run/user/$runner_uid/docker.sock"
+}
+
+undo_rootless() {
+    source=$1
+    user_exists "$RUNNER_USER" || return 0
+    runner_uid=$(id -u "$RUNNER_USER")
+    if [ "$(record_value "$source" rootless_installed)" = 1 ] && command -v dockerd-rootless-setuptool.sh >/dev/null 2>&1 && \
+        [ -d "$(root_path "/run/user/$runner_uid")" ]; then
+        run_as_runner "$(command -v dockerd-rootless-setuptool.sh)" uninstall >/dev/null 2>&1 || true
+    fi
+    if [ "$(record_value "$source" rootless_started)" = 1 ]; then
+        systemctl stop "user@$runner_uid.service" >/dev/null 2>&1 || true
+    fi
+    if [ "$(record_value "$source" rootless_linger)" = 1 ] && [ -e "$LINGER_DIR/$RUNNER_USER" ]; then
+        undo loginctl disable-linger "$RUNNER_USER"
+    fi
+    for kind in uid gid; do
+        subid_file=$(root_path "/etc/sub$kind")
+        range=$(record_value "$source" "sub${kind}s")
+        if [ -n "$range" ] && [ -f "$subid_file" ] && \
+            grep -Fqx "$RUNNER_USER:${range%-*}:$SUBID_COUNT" "$subid_file"; then
+            undo usermod "--del-sub${kind}s" "$range" "$RUNNER_USER"
+        fi
+        if [ "$(record_value "$source" "created_sub$kind")" = 1 ] && [ -f "$subid_file" ] && [ ! -s "$subid_file" ]; then
+            undo rm -f "$subid_file"
+        fi
+    done
+}
+
+write_docker_host_dropin() {
+    runner_uid_value
+    if exists_path "$DROPIN_DIR"; then
+        [ -d "$DROPIN_DIR" ] && [ ! -L "$DROPIN_DIR" ] || fail "/etc/systemd/system/meltora-runner.service.d is not a real directory"
+    else
+        install_record dropin_dir_created=1
+    fi
+    ensure_real_directory "$DROPIN_DIR" 0755
+    if exists_path "$DROPIN"; then
+        [ -f "$DROPIN" ] && [ ! -L "$DROPIN" ] || fail "/etc/systemd/system/meltora-runner.service.d/docker-host.conf is not a regular file"
+        [ "$ADOPTING" -eq 1 ] || install -m 0600 "$DROPIN" "$ROLLBACK_DIR/docker-host.conf"
+    fi
+    DROPIN_CHANGED=1
+    staged="$DROPIN.install.$$"
+    rm -f "$staged"
+    printf '%s\n' '[Unit]' "Wants=user@$runner_uid.service" "After=user@$runner_uid.service" '' '[Service]' \
+        "Environment=XDG_RUNTIME_DIR=/run/user/$runner_uid" \
+        "Environment=DOCKER_HOST=unix:///run/user/$runner_uid/docker.sock" \
+        "BindPaths=-/run/user/$runner_uid" > "$staged"
+    chown root:root "$staged"
+    chmod 0644 "$staged"
+    mv -f "$staged" "$DROPIN"
+    sync_path "$DROPIN_DIR"
+    test_hook step-8-docker-host
 }
 
 is_alias_link() {
@@ -383,7 +595,7 @@ adoption_preconditions() {
     for path in /etc/meltora-runner /var/lib/meltora-runner /var/lib/meltora-runner-updater /var/log/meltora-runner \
         /opt/meltora-runner /usr/bin/meltora-runner "/etc/tmpfiles.d/$TMPFILES_NAME" \
         /etc/systemd/system/meltora-runner.service /etc/systemd/system/meltora-runner-updater.service \
-        /etc/systemd/system/meltora-runner-updater.socket; do
+        /etc/systemd/system/meltora-runner-updater.socket /etc/systemd/system/meltora-runner.service.d; do
         if exists_path "$(root_path "$path")"; then
             fail_unexplained "$path already exists while legacy our-runner paths remain"
         fi
@@ -432,9 +644,23 @@ adoption_preconditions() {
         fi
     done
     if [ -f "$legacy_config/config.yaml" ]; then
-        state_dir=$(yaml_value state_dir "$legacy_config/config.yaml")
-        if [ -n "$state_dir" ] && [ "$state_dir" != /var/lib/our-runner ] && [ "$state_dir" != /var/lib/our-runner/ ]; then
-            STATE_DIR_NOTE="state_dir is $state_dir, not /var/lib/our-runner; it was kept as-is, so check that the $RUNNER_USER user can still use it"
+        LEGACY_STATE_DIR=$(yaml_value state_dir "$legacy_config/config.yaml")
+        if [ -n "$LEGACY_STATE_DIR" ] && ! is_legacy_default_state "$LEGACY_STATE_DIR"; then
+            STATE_DIR_NOTE="state_dir is $LEGACY_STATE_DIR, not /var/lib/our-runner; it was kept as-is, so check that the $RUNNER_USER user can still use it"
+        fi
+    fi
+    if [ -n "$LEGACY_STATE_DIR" ]; then
+        printf '%s\n' "$LEGACY_STATE_DIR" | grep -Eqx '/[A-Za-z0-9._/-]*' || \
+            fail "cannot adopt the legacy install: config.yaml state_dir $LEGACY_STATE_DIR is not a plain absolute path"
+        if is_legacy_default_state "$LEGACY_STATE_DIR" && exists_path "$(root_path "$LEGACY_HOME_PATH/state")"; then
+            fail "cannot adopt the legacy install: $LEGACY_HOME_PATH/state already exists, but meltora-runner keeps its state in $RUNNER_STATE_PATH and moves the runner files there; rename $LEGACY_HOME_PATH/state and rerun"
+        fi
+        legacy_local=$(root_path "${LEGACY_STATE_DIR%/}/runner.local.yaml")
+        if exists_path "$legacy_local"; then
+            [ -f "$legacy_local" ] && [ ! -L "$legacy_local" ] || fail "cannot adopt the legacy install: ${LEGACY_STATE_DIR%/}/runner.local.yaml is not a regular file"
+        fi
+        if exists_path "$legacy_local.pre-meltora"; then
+            fail_unexplained "${LEGACY_STATE_DIR%/}/runner.local.yaml.pre-meltora already exists"
         fi
     fi
     if [ -f "$legacy_config/updater.yaml" ]; then
@@ -459,7 +685,7 @@ adoption_begin() {
     (umask 077 && : > "$JOURNAL")
     chown root:root "$JOURNAL"
     chmod 0600 "$JOURNAL"
-    journal_record "version=1"
+    journal_record "version=2"
     journal_record "uid=$legacy_uid"
     journal_record "gid=$legacy_gid"
     journal_record "home=$legacy_home"
@@ -483,6 +709,18 @@ adoption_begin() {
         if [ -f "$(root_path /etc/our-runner)/${entry#*:}" ]; then had=1; fi
         journal_record "had_${entry%%:*}=$had"
     done
+    split=0
+    if [ -n "$LEGACY_STATE_DIR" ] && is_legacy_default_state "$LEGACY_STATE_DIR"; then split=1; fi
+    journal_record "split_state=$split"
+    had_state_subdir=0
+    if [ -d "$(root_path "$LEGACY_HOME_PATH/state")" ]; then had_state_subdir=1; fi
+    journal_record "had_state_subdir=$had_state_subdir"
+    local_path=
+    if [ -n "$LEGACY_STATE_DIR" ] && [ -f "$(root_path "${LEGACY_STATE_DIR%/}/runner.local.yaml")" ]; then
+        adopted_state=$(printf '%s\n' "${LEGACY_STATE_DIR%/}" | legacy_rewrite "$split")
+        if [ "$adopted_state" != "${LEGACY_STATE_DIR%/}" ]; then local_path="$adopted_state/runner.local.yaml"; fi
+    fi
+    journal_record "local=$local_path"
     compat=absent
     if [ -L "$COMPAT_LINK" ]; then
         compat=symlink
@@ -555,15 +793,53 @@ adoption_step_4() {
     test_hook step-4-done
 }
 
+splitting_state() {
+    [ "$(journal_value split_state)" = 1 ] && [ "$(journal_value had_state)" = 1 ]
+}
+
 adoption_step_5() {
     journal_record step=5
     test_hook step-5-recorded
+    if splitting_state; then
+        [ -d "$RUNNER_HOME" ] && [ ! -L "$RUNNER_HOME" ] || fail "$RUNNER_HOME_PATH disappeared during the adoption"
+        ! exists_path "$RUNNER_STATE" || fail "$RUNNER_STATE_PATH appeared during the adoption"
+        owner=$(stat -c '%u:%g' "$RUNNER_HOME")
+        mkdir -m 0700 "$RUNNER_STATE"
+        chown "$owner" "$RUNNER_STATE"
+        moved=0
+        for entry in "$RUNNER_HOME"/*; do
+            exists_path "$entry" || continue
+            [ "$entry" != "$RUNNER_STATE" ] || continue
+            mv "$entry" "$RUNNER_STATE/"
+            moved=$((moved + 1))
+            [ "$moved" -ne 1 ] || test_hook step-5-partial
+        done
+        sync_path "$RUNNER_STATE"
+        sync_path "$RUNNER_HOME"
+    fi
+    test_hook step-5-done
+}
+
+rewrite_legacy_paths() {
+    path=$1
+    copy_atomic "$path" "$path.pre-meltora"
+    cp -p "$path" "$path.meltora.$$"
+    legacy_rewrite "$(journal_value split_state)" < "$path" > "$path.meltora.$$"
+    mv -f "$path.meltora.$$" "$path"
+}
+
+adoption_step_6() {
+    journal_record step=6
+    test_hook step-6-recorded
     if [ -f "$CONFIG_DIR/config.yaml" ]; then
-        copy_atomic "$CONFIG_DIR/config.yaml" "$CONFIG_DIR/config.yaml.pre-meltora"
-        cp -p "$CONFIG_DIR/config.yaml" "$CONFIG_DIR/config.yaml.meltora.$$"
-        sed -e 's|/var/lib/our-runner|/var/lib/meltora-runner|g' -e 's|/etc/our-runner/|/etc/meltora-runner/|g' \
-            "$CONFIG_DIR/config.yaml" > "$CONFIG_DIR/config.yaml.meltora.$$"
-        mv -f "$CONFIG_DIR/config.yaml.meltora.$$" "$CONFIG_DIR/config.yaml"
+        rewrite_legacy_paths "$CONFIG_DIR/config.yaml"
+    fi
+    local_path=$(journal_value local)
+    if [ -n "$local_path" ]; then
+        local_file=$(root_path "$local_path")
+        [ -f "$local_file" ] && [ ! -L "$local_file" ] || fail "$local_path disappeared during the adoption"
+        rewrite_legacy_paths "$local_file"
+        sync_path "$(dirname "$local_file")"
     fi
     if [ -f "$CONFIG_DIR/updater.yaml" ]; then
         copy_atomic "$CONFIG_DIR/updater.yaml" "$CONFIG_DIR/updater.yaml.pre-meltora"
@@ -574,14 +850,14 @@ adoption_step_5() {
         mv -f "$CONFIG_DIR/updater.yaml.meltora.$$" "$CONFIG_DIR/updater.yaml"
     fi
     sync_path "$CONFIG_DIR"
-    test_hook step-5-done
+    test_hook step-6-done
 }
 
-adoption_step_6() {
-    journal_record step=6
-    test_hook step-6-recorded
+adoption_step_7() {
+    journal_record step=7
+    test_hook step-7-recorded
     if [ "$(journal_value linger)" = 1 ]; then loginctl enable-linger "$RUNNER_USER"; fi
-    test_hook step-6-done
+    test_hook step-7-done
 }
 
 adopted_path() {
@@ -618,7 +894,16 @@ undo() {
     "$@" || ROLLBACK_FAILED=1
 }
 
-undo_step_7() {
+undo_step_8() {
+    undo restore_directory_modes journal
+    undo_rootless journal
+    rm -f "$DROPIN".install.* 2>/dev/null || true
+    undo rm -f "$DROPIN"
+    if exists_path "$DROPIN_DIR"; then undo rmdir "$DROPIN_DIR"; fi
+    if [ "$(journal_value had_state)" = 1 ] && ! splitting_state && [ "$(journal_value had_state_subdir)" != 1 ] && \
+        [ -d "$RUNNER_STATE" ] && [ ! -L "$RUNNER_STATE" ]; then
+        undo rmdir "$RUNNER_STATE"
+    fi
     for unit in $UNITS; do
         systemctl disable "$unit" >/dev/null 2>&1 || true
         undo rm -f "$SYSTEMD_DIR/$unit"
@@ -658,19 +943,41 @@ undo_step_7() {
     done
 }
 
-undo_step_6() {
+undo_step_7() {
     if [ "$(journal_value linger)" = 1 ] && [ -e "$LINGER_DIR/$RUNNER_USER" ]; then
         undo loginctl disable-linger "$RUNNER_USER"
     fi
 }
 
-undo_step_5() {
+restore_pre_meltora() {
+    rm -f "$1".meltora.* "$1".pre-meltora.copy.* 2>/dev/null || true
+    if [ -f "$1.pre-meltora" ]; then
+        undo mv -f "$1.pre-meltora" "$1"
+    fi
+}
+
+undo_step_6() {
     for name in config.yaml updater.yaml; do
-        rm -f "$CONFIG_DIR/$name".meltora.* 2>/dev/null || true
-        if [ -f "$CONFIG_DIR/$name.pre-meltora" ]; then
-            undo mv -f "$CONFIG_DIR/$name.pre-meltora" "$CONFIG_DIR/$name"
-        fi
+        restore_pre_meltora "$CONFIG_DIR/$name"
     done
+    local_path=$(journal_value local)
+    if [ -n "$local_path" ]; then restore_pre_meltora "$(root_path "$local_path")"; fi
+}
+
+undo_step_5() {
+    splitting_state || return 0
+    [ -d "$RUNNER_STATE" ] && [ ! -L "$RUNNER_STATE" ] || return 0
+    for entry in "$RUNNER_STATE"/*; do
+        exists_path "$entry" || continue
+        name=${entry##*/}
+        if exists_path "$RUNNER_HOME/$name"; then
+            ROLLBACK_FAILED=1
+            continue
+        fi
+        undo mv "$entry" "$RUNNER_HOME/$name"
+    done
+    undo rmdir "$RUNNER_STATE"
+    sync_path "$RUNNER_HOME"
 }
 
 undo_step_4() {
@@ -726,11 +1033,11 @@ adoption_rollback() {
     ROLLBACK_FAILED=0
     last=$(sed -n 's/^step=//p' "$JOURNAL" | tail -n 1)
     case "$last" in
-        [1-7]) ;;
+        [1-8]) ;;
         "") last=0 ;;
         *) set -e; return 1 ;;
     esac
-    step=7
+    step=8
     while [ "$step" -ge 1 ]; do
         if [ "$last" -ge "$step" ]; then "undo_step_$step"; fi
         step=$((step - 1))
@@ -769,6 +1076,16 @@ install_rollback() {
     restore_link "$CURRENT_LINK" "$PREVIOUS_CURRENT_STATE" "$PREVIOUS_CURRENT_TARGET" || true
     restore_link "$UPDATER_LINK" "$PREVIOUS_UPDATER_STATE" "$PREVIOUS_UPDATER_TARGET" || true
     restore_link "$BIN_LINK" "$PREVIOUS_BIN_STATE" "$BIN_TARGET" || true
+    undo_rootless memory
+    if [ "$DROPIN_CHANGED" -eq 1 ]; then
+        rm -f "$DROPIN".install.* 2>/dev/null || true
+        if [ -f "$ROLLBACK_DIR/docker-host.conf" ]; then
+            install -m 0644 "$ROLLBACK_DIR/docker-host.conf" "$DROPIN" || true
+        else
+            rm -f "$DROPIN" || true
+        fi
+    fi
+    if [ "$(record_value memory dropin_dir_created)" = 1 ]; then rmdir "$DROPIN_DIR" 2>/dev/null || true; fi
     if [ "$UNITS_CHANGED" -eq 1 ]; then
         for unit in $UNITS; do
             if [ -f "$ROLLBACK_DIR/$unit" ]; then
@@ -795,6 +1112,7 @@ install_rollback() {
     [ "$CREATED_CONFIG" -eq 0 ] || rm -f "$CONFIG_DIR/config.yaml"
     [ "$CREATED_UPDATER_CONFIG" -eq 0 ] || rm -f "$CONFIG_DIR/updater.yaml"
     [ "$CREATED_TRUST" -eq 0 ] || rm -f "$CONFIG_DIR/update-trust.json"
+    restore_directory_modes memory || true
     sync -f "$INSTALL_ROOT" >/dev/null 2>&1 || true
     sync -f "$(dirname "$BIN_LINK")" >/dev/null 2>&1 || true
 }
@@ -813,6 +1131,8 @@ on_exit() {
             fi
         elif [ "$INSTALL_STARTED" -eq 1 ]; then
             install_rollback
+        else
+            restore_directory_modes memory
         fi
     fi
     [ -z "$ROLLBACK_DIR" ] || rm -rf "$ROLLBACK_DIR"
@@ -825,6 +1145,7 @@ install_runner() {
     ensure_real_directory "$MIGRATION_DIR" 0700
     ensure_real_directory "$(dirname "$BIN_LINK")" 0755
     ensure_real_directory "$CONFIG_DIR" 0750
+    ensure_real_directory "$RUNNER_HOME" 0700
     ensure_real_directory "$RUNNER_STATE" 0700
     ensure_real_directory "$UPDATER_STATE" 0700
     ensure_real_directory "$LOG_DIR" 0700
@@ -832,15 +1153,16 @@ install_runner() {
     ensure_real_directory "$TMPFILES_DIR" 0755
 
     if ! user_exists "$RUNNER_USER"; then
-        useradd --system --home-dir /var/lib/meltora-runner --shell /usr/sbin/nologin "$RUNNER_USER"
+        useradd --system --home-dir "$RUNNER_HOME_PATH" --shell /usr/sbin/nologin "$RUNNER_USER"
     fi
-    chown "$RUNNER_USER:$RUNNER_USER" "$RUNNER_STATE" "$LOG_DIR"
+    chown "$RUNNER_USER:$RUNNER_USER" "$RUNNER_HOME" "$RUNNER_STATE" "$LOG_DIR"
     chown "root:$RUNNER_USER" "$CONFIG_DIR"
     chown root:root "$INSTALL_ROOT" "$VERSIONS_DIR" "$MIGRATION_DIR" "$UPDATER_STATE"
     chmod 0755 "$INSTALL_ROOT" "$VERSIONS_DIR"
-    chmod 0700 "$MIGRATION_DIR" "$UPDATER_STATE" "$RUNNER_STATE" "$LOG_DIR"
+    chmod 0700 "$MIGRATION_DIR" "$UPDATER_STATE" "$RUNNER_HOME" "$RUNNER_STATE" "$LOG_DIR"
     chmod 0750 "$CONFIG_DIR"
 
+    DROPIN_CHANGED=0
     CREATED_CONFIG=0
     CREATED_UPDATER_CONFIG=0
     CREATED_TRUST=0
@@ -1007,15 +1329,13 @@ install_runner() {
     install -m 0644 "$SCRIPT_DIR/tmpfiles/$TMPFILES_NAME" "$TMPFILES_DIR/$TMPFILES_NAME"
     chown root:root "$TMPFILES_DIR/$TMPFILES_NAME"
     TMPFILES_CHANGED=1
+    write_docker_host_dropin
     sync -f "$CONFIG_DIR"
     sync -f "$SYSTEMD_DIR"
     sync -f "$TMPFILES_DIR"
 
     if [ "$SETUP_ROOTLESS" -eq 1 ]; then
-        command -v dockerd-rootless-setuptool.sh >/dev/null 2>&1 || fail "dockerd-rootless-setuptool.sh not found; install Docker rootless mode first"
-        command -v machinectl >/dev/null 2>&1 || fail "machinectl is required for unattended rootless Docker setup"
-        loginctl enable-linger "$RUNNER_USER" || true
-        machinectl shell "$RUNNER_USER@" /usr/bin/dockerd-rootless-setuptool.sh install
+        setup_rootless_docker
     fi
 
     systemctl daemon-reload
@@ -1059,15 +1379,16 @@ elif [ -n "$(legacy_paths_present 1)" ]; then
     adoption_step_4
     adoption_step_5
     adoption_step_6
+    adoption_step_7
     adoption_record_attributes
-    journal_record step=7
-    test_hook step-7-recorded
+    journal_record step=8
+    test_hook step-8-recorded
 fi
 
 install_runner
 
 if [ "$ADOPTING" -eq 1 ]; then
-    test_hook step-7-done
+    test_hook step-8-done
     journal_record committed
 fi
 COMMITTED=1
@@ -1086,6 +1407,12 @@ if [ "$ADOPTING" -eq 1 ]; then
         rest=${entry#*:}
         if [ "$(journal_value "had_$key")" = 1 ]; then echo "  moved ${rest%%:*} to ${rest#*:}"; fi
     done
+    if splitting_state; then
+        echo "  moved the runner state into $RUNNER_STATE_PATH; $RUNNER_HOME_PATH stays the home of $RUNNER_USER (rootless Docker data and dot directories are unchanged)"
+    fi
+    if [ -n "$(journal_value local)" ]; then
+        echo "  rewrote the paths in $(journal_value local); the original is kept as runner.local.yaml.pre-meltora"
+    fi
     echo "  replaced the legacy units with $UNITS; our-runner.service stays an alias until the next minor release"
     echo "  /usr/bin/our-runner now runs meltora-runner; /opt/our-runner is kept unchanged as the rollback source"
     if [ -n "$STATE_DIR_NOTE" ]; then echo "  $STATE_DIR_NOTE"; fi

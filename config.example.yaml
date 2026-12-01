@@ -1,5 +1,5 @@
 control_plane_url: wss://control-plane.example.com/v1/runners/stream
-state_dir: /var/lib/meltora-runner
+state_dir: /var/lib/meltora-runner/state
 transport: websocket
 isolation: docker
 supervisor: auto
