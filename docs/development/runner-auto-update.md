@@ -149,7 +149,9 @@ environment variables:
     UPDATE_PUBLIC_BASE_URL           https://updates.meltora.dev
     UPDATE_S3_ENDPOINT               https://<cloudflare-account-id>.r2.cloudflarestorage.com
 
-and these environment secrets, an R2 API token limited to the update bucket:
+and these environment secrets, an R2 API token with bucket-scoped Object Read &
+Write on `meltora-runner-updates` (the narrowest R2 token; it can delete, and
+the promotion scripts never do):
 
     UPDATE_S3_ACCESS_KEY_ID
     UPDATE_S3_SECRET_ACCESS_KEY
@@ -164,7 +166,11 @@ Catalogs are published at `updates/<channel>/manifest.json` with
 `updates/artifacts/<tag>/` are immutable. The shipped runner configuration reads
 `https://updates.meltora.dev/updates/<channel>/manifest.json`. The GitHub OIDC
 role needs only `kms:Sign` and `kms:Verify` on the named signing keys. The R2
-token needs object get and put under `updates/` and no delete. Promotion
+token is bucket-scoped Object Read & Write on `meltora-runner-updates`: R2
+tokens cannot be limited to a prefix and cannot exclude delete, so the token
+can delete objects. The promote and refresh jobs never issue a delete, and
+`packaging/tests/promote_update_test.sh` fails if the script or the workflow
+contains one or if a run sends one to the fake bucket. Promotion
 rejects a sequence that is not strictly greater than the published one, except
 for a byte-identical retry. Immutable objects also accept only byte-identical
 retries; conflicting content fails closed. Before anything is uploaded, the

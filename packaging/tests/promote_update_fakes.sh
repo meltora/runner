@@ -85,6 +85,10 @@ case "$service" in
                 printf 'put %s\n' "$key" >> "$FAKE_STATE/puts.log"
                 jq -n --arg etag "\"$(md5sum < "$store" | cut -c1-32)\"" '{ETag: $etag}'
                 ;;
+            delete-object)
+                printf 'delete %s\n' "$key" >> "$FAKE_STATE/deletes.log"
+                rm -f "$store" "$store.meta"
+                ;;
             *) echo "fake aws: unsupported s3api operation $operation" >&2; exit 252 ;;
         esac
         ;;

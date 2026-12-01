@@ -21,6 +21,24 @@ for tool in bash jq openssl go md5sum sha256sum; do
     command -v "$tool" >/dev/null 2>&1 || fail "$tool is required"
 done
 
+DELETE_PATTERN='delete-objects?|rm[[:space:]]+s3://|s3[[:space:]]+rm|DELETE'
+
+issues_delete() {
+    grep -Eqi "$DELETE_PATTERN" "$1"
+}
+
+printf '%s\n' 'aws s3api delete-object --bucket b --key k' > "$TEST_ROOT/delete-probe"
+issues_delete "$TEST_ROOT/delete-probe" || fail "the delete check does not detect delete-object"
+printf '%s\n' 'curl -X DELETE https://example.invalid/k' > "$TEST_ROOT/delete-probe"
+issues_delete "$TEST_ROOT/delete-probe" || fail "the delete check does not detect a DELETE method"
+printf '%s\n' 'aws s3 rm s3://b/k' > "$TEST_ROOT/delete-probe"
+issues_delete "$TEST_ROOT/delete-probe" || fail "the delete check does not detect s3 rm"
+for source in "$PROMOTE" "$REPO_ROOT/.github/workflows/promote-update.yml"; do
+    if issues_delete "$source"; then
+        fail "$(basename "$source") issues a delete; the R2 token can delete, so promotion and refresh must never do it"
+    fi
+done
+
 REPOSITORY=meltora/runner
 FAKE_BIN="$TEST_ROOT/bin"
 FAKE_STATE="$TEST_ROOT/state"
@@ -101,6 +119,9 @@ run_script() {
     for secret in "$R2_SECRET" "$ROLE_SESSION" fake-role-secret fake-gh-token; do
         if grep -Fq "$secret" "$TEST_ROOT/out.log"; then fail "$mode printed a secret"; fi
     done
+    if [ -f "$FAKE_STATE/aws.log" ] && issues_delete "$FAKE_STATE/aws.log"; then
+        fail "$mode sent a delete to the bucket: $(grep -Ei "$DELETE_PATTERN" "$FAKE_STATE/aws.log" | tr '\n' ' ')"
+    fi
     return "$status"
 }
 

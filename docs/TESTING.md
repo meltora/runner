@@ -255,7 +255,11 @@ bind mount.
 The production update-promotion test must use the protected
 `update-production` environment, publish only after a draft release becomes a
 published release, reject a non-increasing sequence, and confirm that the OIDC
-role cannot delete update objects or use unrelated KMS keys.
+role cannot use unrelated KMS keys. The R2 token is bucket-scoped Object Read &
+Write on `meltora-runner-updates`, so it can delete update objects; the
+promotion scripts never issue a delete, and `promote_update_test.sh` fails if
+`promote-update.sh` or `promote-update.yml` contains one or a run sends one to
+the fake bucket.
 `packaging/tests/promote_update_test.sh` runs `promote-update.sh` against fake
 `gh`, `cosign`, `aws` and KMS boundaries. It covers promotion of a published
 release with immutable artifacts and numbered manifests, a `no-store` pointer
