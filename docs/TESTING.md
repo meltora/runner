@@ -40,6 +40,7 @@ sh packaging/tests/prepare_release_test.sh
 sh packaging/tests/published_tag_test.sh
 sh packaging/tests/release_artifacts_fixture_test.sh
 sh packaging/tests/fresh_host_doctor_test.sh
+sh packaging/tests/promote_update_test.sh
 sh packaging/tests/check_image_go_build_test.sh
 docker run --rm -v "$PWD:/work" -w /work \
   -e MELTORA_RUNNER_RELEASE_REPOSITORY=example/app-runner -e MELTORA_RUNNER_CHANNEL=develop -e MELTORA_RUNNER_CONTROL_PLANE_URL=https://control.example.test \
@@ -255,6 +256,33 @@ The production update-promotion test must use the protected
 `update-production` environment, publish only after a draft release becomes a
 published release, reject a non-increasing sequence, and confirm that the OIDC
 role cannot delete update objects or use unrelated KMS keys.
+`packaging/tests/promote_update_test.sh` runs `promote-update.sh` against fake
+`gh`, `cosign`, `aws` and KMS boundaries. It covers promotion of a published
+release with immutable artifacts and numbered manifests, a `no-store` pointer
+and a 46-hour lifetime, an identical retry, the refresh of the current pointer
+without changing its artifacts, and refusal of a non-increasing sequence, a
+conflicting immutable object, an untrusted KMS signature, a downgrade without
+the halt marker, a draft or pre-0.5.0 release, a tag for another channel, an
+unsigned or mismatched checksum file, a base URL with a path, an HTTP S3
+endpoint and invalid inputs. Refusals leave the pointer unchanged and no run
+prints a secret. The release workflow runs it with the other packaging tests.
+Automatic-update coverage in Go:
+`internal/updater/refusal_regression_test.go` drives every supply-chain
+refusal (unsigned or untrusted signatures, revoked or out-of-window keys,
+expired or over-long manifests, wrong channel, downgrade, replay and
+equivocation, disallowed manifest or artifact origins, redirects, size and
+digest mismatches, and wrong archive members) through `Coordinator.Prepare`
+over TLS and proves that the installation is unchanged.
+`internal/updater/refusal_error_code_test.go` maps each refusal to the error
+code the runner reports in its `runner_update` event.
+`internal/updater/artifact_suppression_test.go` proves that a rolled-back
+artifact stays suppressed under any later sequence.
+`internal/updater/server_inspect_test.go` and `internal/updateipc/inspect_test.go`
+cover the read-only `inspect` action. `cmd/meltora-runner/auto_update_test.go`
+covers `meltora-runner auto-update status|on|off`, and
+`internal/doctor/auto_update_check_test.go` covers the doctor `auto-update`,
+`update-manifest` and `updater` rows. The fresh-host doctor test refuses a
+production host whose doctor does not report `auto-update: on`.
 The bootstrap test uses a fake signed release boundary to cover pinned and
 latest Linux installs plus the macOS development path. It proves that a valid
 two-binary Linux archive installs, while a missing updater, checksum mismatch,

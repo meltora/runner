@@ -88,6 +88,7 @@ compat-test internal/updaterconfig/config_test.go:our-runner
 compat-test internal/daemon/state_dir_rename_integration_test.go:"our-runner"
 compat-test internal/doctor/state_dir_check_test.go:"our-runner"
 compat-test internal/updater/coordinator_test.go:our-runner
+compat-test internal/updater/refusal_regression_test.go:our-runner
 compat-test internal/remoteconfig/command_hints_test.go:our-runner
 fixture internal/doctor/doctor_test.go:our-runner-jobs-dev
 fixture internal/isolation/isolation_test.go:our-runner-jobs-dev

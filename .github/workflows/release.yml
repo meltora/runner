@@ -110,6 +110,7 @@ jobs:
           sh packaging/tests/legacy_adoption_test.sh
           sh packaging/tests/release_artifacts_fixture_test.sh
           sh packaging/tests/fresh_host_doctor_test.sh
+          sh packaging/tests/promote_update_test.sh
       - name: Build, push, sign and verify the job image
         shell: bash
         env:
