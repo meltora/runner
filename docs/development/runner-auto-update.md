@@ -10,7 +10,14 @@ file holds the runner-side decisions and the README text that is ready to merge.
 review_ready. The README is not edited in this slice. The two sections below
 replace `## Updates and release integrity` and
 `### Update promotion deployment contract` in `README.md` when the README rename
-pass lands. They use the `meltora-runner` names.
+pass lands. They use the `meltora-runner` names. The second section replaces
+the whole README section, including the line that recommends required
+reviewers on `update-production`.
+
+Directed repair (review of df9c073) is applied: the update command carries the
+target version, the updater keys its transaction on the app's `update_id`, the
+README text below is corrected and completed, and the low findings are fixed or
+documented under "Known limits".
 
 ## Decisions
 
@@ -23,8 +30,10 @@ pass lands. They use the `meltora-runner` names.
   `https://updates.meltora.dev`.
 - Automatic updates are on by default for new installs. `--no-auto-update`
   (installer) and `MELTORA_RUNNER_AUTO_UPDATE=off` (bootstrap) opt out. An
-  upgrade keeps the host's current `enabled` value and keeps a customised
-  `updater.yaml` unchanged.
+  upgrade of a 0.5 host keeps its current `enabled` value and keeps a
+  customised `updater.yaml` unchanged. A 0.4.x default file (legacy digest) is
+  replaced by the shipped file, so updates become on unless the operator opts
+  out.
 - `meltora-runner auto-update on` does not clear the suppression of a
   rolled-back release. Only a later healthy update clears it.
 - `meltora-runner doctor` has no JSON output, so the new rows are text only.
@@ -38,8 +47,98 @@ pass lands. They use the `meltora-runner` names.
   | `manifest_downgrade` | release older than the running version, sequence below the observed one, same sequence with a different payload, release ID reused at a new sequence |
   | `manifest_origin_not_allowed` | manifest or artifact URL outside the allowed origins, a redirect to another origin, a non-HTTPS URL |
   | `artifact_integrity` | size or digest mismatch, wrong archive members, corrupt archive |
+  | `target_version_mismatch` | the signed manifest passed every check above but offers a different version than the command's `target_version` |
   | `already_installed`, `equivocation`, `transaction_mismatch`, `not_prepared`, `release_suppressed`, `rate_limited` | unchanged |
   | `update_failed` | everything else, including an unreachable catalog and a `min_runner` or `min_updater` gate |
+
+  The app treats `target_version_mismatch` as a plain failure of that update.
+  Artifact checks (`manifest_origin_not_allowed` for an artifact URL,
+  `artifact_integrity`) run at download time, after the version match, so a
+  command with the wrong target reports `target_version_mismatch` and nothing
+  is downloaded.
+- The update command is
+  `{"command":"update","update_id":"…","target_version":"X.Y.Z","drain_deadline":"…"}`.
+  `update_id` follows the shared ID rule (1 to 128 characters of
+  `[A-Za-z0-9._-]`, starting with a letter or digit, not `.` or `..`).
+  `target_version` is a strict `X.Y.Z` with no prefix, at most 32 characters and
+  each part at most 2147483647. A command without either is refused. The
+  runner's decoder still rejects unknown fields. `api/runner/v1/testdata/command--update.json`
+  is a byte-identical copy of the app fixture
+  `src/server/runner-protocol/v1/fixtures/valid/command--update.json`.
+- The daemon stores `target_version` in the pending update record next to
+  `update_id` and sends both in the IPC Prepare request:
+  `{"schema_version":1,"request_id":"…","action":"prepare","update_id":"…","target_version":"X.Y.Z"}`.
+  Other IPC actions reject `target_version`.
+- A redelivered command with the same `update_id` coalesces with the running
+  drain before the automatic-update gate, so turning updates off during a drain
+  does not turn a redelivery into a refusal. A different `update_id`, or the
+  same one with another target, is refused while a drain runs.
+- The updater keys its transaction on the app's `update_id`, not on the signed
+  manifest's `release_id`, which changes on every promote and on the 12 hour
+  refresh. Prepare validates both inputs before any lock or state write, runs
+  rate limiting and every manifest check (signature, expiry, channel,
+  downgrade, origin, gates, suppression), then requires the manifest version to
+  equal `target_version`. The release ID of the manifest that was prepared is
+  kept as `pending_release_id`. A healthy update records `installed_update_id`;
+  a rollback records `failed_update_id` with the failed release. Status reports
+  both, so the daemon reconciles an update by its own ID.
+- Reusing an `update_id` with a different target is refused with
+  `transaction_mismatch` and changes nothing, whether the transaction is
+  prepared, waiting for health, installed or rolled back. The same ID and target
+  while prepared returns the prepared status.
+- `meltora-runner auto-update on` refuses an `updater.yaml` that is not owned by
+  root and points to the installer.
+- `release.yml` passes `MELTORA_RUNNER_UPDATE_ORIGIN` (repository variable, default
+  `https://updates.meltora.dev`) to the preflight step and to GoReleaser, whose
+  hook renders `updater.yaml`.
+
+## Known limits
+
+- Moving a host from a staging build to a production build leaves automatic
+  updates off, because the updater refuses a configuration whose channel
+  differs from the build. Check with `meltora-runner auto-update status` after
+  the reinstall and turn them on with `sudo meltora-runner auto-update on`.
+- `inspect` changes nothing itself, but it reads status the same way as the
+  runner, so if a health deadline has passed it completes that rollback.
+- `auto-update off` during a drain or an update fails with "an update is in
+  progress"; it does not cancel the update. Run it again when it finishes.
+- An expired manifest is not re-signed by the updater. The scheduled refresh
+  re-signs the current pointer; if the pointer has already expired, run a fresh
+  `mode: promote` so hosts can update again.
+- `packaging/tests/release_artifacts_test.sh` checks a real GoReleaser `dist/`
+  directory and fails without one. It runs in `release.yml` after GoReleaser;
+  locally, `release_artifacts_fixture_test.sh` covers the same checks.
+- The platform contract (`docs/development/runner-auto-update.md` in the app
+  repository) still recommends required reviewers on `update-production`; that
+  must change there, because the scheduled refresh runs in that environment.
+
+## Directed repair evidence
+
+Changed paths: `internal/validation/update_command.go`,
+`internal/validation/update_command_test.go`, `internal/updateipc/{protocol,client,protocol_test}.go`,
+`internal/updater/{types,coordinator,state,activate,server}.go` and their tests,
+`internal/updater/update_id_test.go`, `api/runner/v1/jobs.go`,
+`api/runner/v1/testdata/command--update.json`, `internal/daemon/update.go`,
+`internal/daemon/update_test.go`, `cmd/meltora-runner/auto_update.go`,
+`cmd/meltora-runner/auto_update_test.go`, `packaging/install.sh`,
+`.github/workflows/release.yml`, `packaging/tests/prepare_release_test.sh`, this
+record.
+
+| Finding | Tests |
+| --- | --- |
+| Target version, update ID keying | `TestAppUpdateIDDrivesTheWholeTransactionIndependentOfReleaseID`, `TestTargetVersionMismatchRefusesWithoutTouchingTheInstallation`, `TestInstalledAndFailedUpdateIDsStayKeyedByUpdateID`, `TestSameUpdateIDAndTargetWhilePreparedIsANoOp`, `TestPreparePassesTheCommandTargetVersionToTheUpdater`, `TestPendingUpdateTargetVersionIsRequiredBeforePreparation`, `TestUpdateCommandRequiresAStrictTargetVersion`, the `target_version_mismatch` case in the refusal error-code table |
+| Reused ID with another target leaves state unchanged | `TestReusingAnUpdateIDWithAnotherTargetLeavesTheTransactionUnchanged` (prepared, awaiting health, installed, rolled back; state bytes identical, no catalog call) |
+| Downgrade, channel and expiry run before the version match | `TestManifestChecksRunBeforeTheTargetVersionMatch` (14 manifest refusals with a wrong target keep their own code; suppression wins over a mismatch) |
+| 12 hour refresh mid-transaction | `TestManifestRefreshMidTransactionDoesNotBreakTheUpdate` |
+| Bounded, safe update ID | `TestPrepareRejectsUnsafeUpdateIDsAndTargetsBeforeAnyWork`, `TestStateRejectsMalformedUpdateIDFields`, validation `update_command_test.go` |
+| Golden app fixture | `TestGoldenAppUpdateCommandDecodesAndValidates` (byte-identical copy of the app fixture) |
+| Duplicate drain before the gate | `TestDuplicateUpdateCoalescesBeforeTheAutoUpdateGate` |
+| Root-owned config for `on` | `TestAutoUpdateOnRefusesAConfigThatIsNotRootOwned`, `TestSystemAutoUpdateHostRequiresRootOwnership` |
+| Update origin in `release.yml` | `packaging/tests/prepare_release_test.sh` (failed before the workflow change, passes after) |
+| Installer next steps | fresh-install output now reads 1, 2, 3 with doctor once; `install_test.sh` passes |
+
+Candidate coverage: the daemon, updater, IPC and validation packages cover every
+new branch above; the README text is documentation only.
 
 ## README: Updates and release integrity
 
@@ -50,8 +149,30 @@ Automatic updates are on by default. A new Linux install sets `enabled: true`
 in `/etc/meltora-runner/updater.yaml` and follows the channel the binary was
 built for. To install with updates off, pass `--no-auto-update` to
 `packaging/install.sh` or set `MELTORA_RUNNER_AUTO_UPDATE=off` for the
-bootstrap script. Reinstalling or upgrading keeps the host's current setting,
-and a customised `updater.yaml` is never overwritten.
+bootstrap script. Reinstalling or upgrading a 0.5 host keeps its current
+setting, and a customised `updater.yaml` is never overwritten. A host installed
+by a 0.4.x installer has the old default file, so the upgrade replaces it with
+the shipped one and updates are on unless you pass `--no-auto-update` or set
+`MELTORA_RUNNER_AUTO_UPDATE=off`.
+
+Automatic updates only cover the Linux system service. A 0.4.x host needs one
+reinstall with the current bootstrap script before it can update itself. A
+macOS install, and a runner started outside the system service (for example a
+binary run from a user's home directory), never updates itself; upgrade it by
+rerunning the bootstrap script.
+
+The packaged Linux install uses these paths:
+
+    /opt/meltora-runner                         version slots and the current link
+    /etc/meltora-runner                         configuration, updater.yaml, update-trust.json
+    /var/lib/meltora-runner                     home of the meltora-runner account
+    /var/lib/meltora-runner/state               runner state
+    /var/lib/meltora-runner-updater             updater transaction state (root only)
+    /etc/systemd/system/meltora-runner.service.d/docker-host.conf
+                                                Docker host for the system service
+
+The service reads its Docker host from the drop-in, so `machinectl` is no
+longer needed to start or inspect it.
 
 Check or change the setting on a host:
 
@@ -63,9 +184,21 @@ Check or change the setting on a host:
 updater phase and installed version, and the last release that was rolled
 back. `on` validates the configuration and the trust file before it writes
 anything, then restarts `meltora-runner-updater.service`. `off` refuses while
-an update is in progress; run it again when the update finishes. Turning
-updates on again does not retry a release that was rolled back on this host;
-that release stays suppressed until a newer one installs and proves healthy.
+an update is in progress, including while the runner drains work for one; it
+does not cancel the update, so run it again when the update finishes. `on`
+also refuses an `updater.yaml` that is not owned by root; rerun the installer
+to repair it. Turning updates on again does not retry a release that was
+rolled back on this host; that release stays suppressed until a newer one
+installs and proves healthy.
+
+To go back to an older release by hand, turn updates off first, then rerun the
+bootstrap script with the older tag:
+
+    sudo meltora-runner auto-update off
+    curl -fsSL https://<installation domain>/install.sh | MELTORA_RUNNER_VERSION=<older tag> bash
+
+The host stays on that release while updates are off. Turning them on again
+moves it forward to the current release of its channel.
 
 `meltora-runner doctor` reports three rows:
 
@@ -82,8 +215,12 @@ channel, a downgrade or a replayed manifest is a failure.
 Updates run in a separate root-owned, socket-activated service. The runner may
 request an update through `/run/meltora-runner-updater/control.sock`, but it
 cannot write `/opt/meltora-runner`, `/etc/meltora-runner`, `/usr/bin` or the
-updater's state. The runner and root can also ask the updater for its state
-through a read-only `inspect` request that never changes it. The updater
+updater's state. Each request names the platform's update ID and the version
+it targets; the updater refuses a signed manifest that offers any other
+version. The runner and root can also ask the updater for its state through an
+`inspect` request. It changes nothing itself, but if a new runner missed its
+health deadline, any status read, including `inspect`, completes that
+rollback. The updater
 receives the systemd listener on file descriptor 3, checks the signed release
 policy, stages both executables in a new immutable version slot, preflights
 them, drains active work and atomically moves `current`. The new runner must
@@ -149,16 +286,15 @@ environment variables:
     UPDATE_PUBLIC_BASE_URL           https://updates.meltora.dev
     UPDATE_S3_ENDPOINT               https://<cloudflare-account-id>.r2.cloudflarestorage.com
 
-and these environment secrets, an R2 API token with bucket-scoped Object Read &
-Write on `meltora-runner-updates` (the narrowest R2 token; it can delete, and
-the promotion scripts never do):
+and these environment secrets, an R2 API token:
 
     UPDATE_S3_ACCESS_KEY_ID
     UPDATE_S3_SECRET_ACCESS_KEY
 
-Required reviewers on `update-production` also hold the scheduled refresh until
-someone approves it. Use a deployment branch rule instead of reviewers, or the
-pointer expires while it waits.
+Do not add required reviewers to `update-production`. The scheduled refresh
+runs in the same environment, so a reviewer rule would hold it until someone
+approves it and the current pointer would expire while it waits. Limit the
+environment with a deployment branch rule for the default branch instead.
 
 `UPDATE_PUBLIC_BASE_URL` is the HTTPS origin served by the bucket, with no path.
 Catalogs are published at `updates/<channel>/manifest.json` with
@@ -166,16 +302,21 @@ Catalogs are published at `updates/<channel>/manifest.json` with
 `updates/artifacts/<tag>/` are immutable. The shipped runner configuration reads
 `https://updates.meltora.dev/updates/<channel>/manifest.json`. The GitHub OIDC
 role needs only `kms:Sign` and `kms:Verify` on the named signing keys. The R2
-token is bucket-scoped Object Read & Write on `meltora-runner-updates`: R2
-tokens cannot be limited to a prefix and cannot exclude delete, so the token
-can delete objects. The promote and refresh jobs never issue a delete, and
+token is bucket-scoped Object Read & Write on `meltora-runner-updates`, the
+narrowest R2 permission that can upload. R2 tokens cannot be limited to a
+prefix and cannot exclude delete, so this token is able to delete objects;
+nothing in the bucket is protected from it. What is guaranteed is that the
+promote and refresh jobs never send a delete:
 `packaging/tests/promote_update_test.sh` fails if the script or the workflow
-contains one or if a run sends one to the fake bucket. Promotion
-rejects a sequence that is not strictly greater than the published one, except
-for a byte-identical retry. Immutable objects also accept only byte-identical
-retries; conflicting content fails closed. Before anything is uploaded, the
-signed manifest is verified against `packaging/update-trust.json` with
-`update-manifest verify`.
+contains a delete command or if a run sends one to the fake bucket. Keep the
+token only in this environment.
+
+Promotion rejects a manifest sequence that is not strictly greater than the
+published one; there is no retry exception for the catalog pointer, and a rerun
+signs a new sequence. Only immutable objects (numbered manifests and artifacts)
+accept a retry, and only with byte-identical content; conflicting content fails
+closed. Before anything is uploaded, the signed manifest is verified against
+`packaging/update-trust.json` with `update-manifest verify`.
 
 Use asymmetric KMS keys with key spec `ECC_NIST_P256`, usage `SIGN_VERIFY` and
 algorithm `ECDSA_SHA_256`. Fill each trust entry's `public_key_b64` from the
