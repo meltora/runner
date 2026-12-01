@@ -15,6 +15,7 @@ type doctorCommandDependencies struct {
 	loadStateDir func(string) (config.Config, error)
 	run          func(context.Context, doctor.Options) doctor.Report
 	output       io.Writer
+	progress     io.Writer
 	autoUpdate   func() *doctor.AutoUpdateProbe
 }
 
@@ -50,6 +51,7 @@ func cmdDoctorWithDependencies(args []string, deps doctorCommandDependencies) er
 	if deps.autoUpdate != nil {
 		opts.AutoUpdate = deps.autoUpdate()
 	}
+	opts.Progress = deps.progress
 	report := deps.run(context.Background(), opts)
 	if _, err := fmt.Fprint(deps.output, doctor.Format(report)); err != nil {
 		return fmt.Errorf("could not write runner diagnostics")

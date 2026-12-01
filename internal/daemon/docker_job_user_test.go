@@ -149,7 +149,18 @@ case "$1" in
   network) echo '` + restrictedNetworkJSON("bridge", "local", "true", "local-dev-egress-not-enforced") + `' ;;
   ps) exit 0 ;;
   rm) exit 0 ;;
-  run) printf '%b' "` + mapOutput + `" ;;
+  image)
+    if [ -e '` + logPath + `.image-missing' ] && ! grep -qx pull '` + logPath + `'; then
+      echo 'No such image' >&2
+      exit 1
+    fi ;;
+  pull) exit 0 ;;
+  run)
+    case " $* " in
+      *" --pull=never "*) ;;
+      *) echo 'Unable to find image locally; pulling inside a probe' >&2; exit 125 ;;
+    esac
+    printf '%b' "` + mapOutput + `" ;;
   *) exit 1 ;;
 esac
 `
@@ -183,11 +194,42 @@ func TestNewResolvesTheRootlessJobUserAfterContainerCleanupAndReclaimsLeftovers(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(strings.Fields(string(calls)), " "); got != "info network ps run run" {
+	if got := strings.Join(strings.Fields(string(calls)), " "); got != "info network ps image run run" {
 		t.Fatalf("docker calls = %q", got)
 	}
 	if _, err := os.Stat(leftover); !os.IsNotExist(err) {
 		t.Fatalf("leftover check home survived start: %v", err)
+	}
+}
+
+func TestNewPullsAMissingJobImageExplicitlyBeforeTheProbes(t *testing.T) {
+	logPath := installMappingDocker(t, rootlessMapOutput())
+	if err := os.WriteFile(logPath+".image-missing", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := New(enrolledRestrictedDockerConfig(t), nil)
+	if err != nil {
+		t.Fatalf("start refused a job image that was not pulled yet: %v", err)
+	}
+	defer closeConstructedDaemon(d)
+	calls, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(strings.Fields(string(calls)), " "); got != "info network ps image pull run" {
+		t.Fatalf("docker calls = %q", got)
+	}
+}
+
+func TestNewRefusesWithTheReasonWhenTheJobImagePullFails(t *testing.T) {
+	installMappingDocker(t, rootlessMapOutput())
+	ensureJobImage = func(context.Context, string, func(string)) (bool, error) {
+		return false, errors.New("pull the job image x: denied")
+	}
+	t.Cleanup(func() { ensureJobImage = isolation.EnsureJobImage })
+	_, err := New(enrolledRestrictedDockerConfig(t), nil)
+	if err == nil || !strings.Contains(err.Error(), "prepare the job image") || !strings.Contains(err.Error(), "denied") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

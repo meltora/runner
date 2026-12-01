@@ -76,7 +76,7 @@ func TestOwnershipHandOffArgvIsExactlyTheContract(t *testing.T) {
 		"-v", layout.workspace + ":" + layout.workspace + ":rw",
 		"-v", layout.home + ":" + layout.home + ":rw",
 		"-v", layout.socket + ":" + layout.socket + ":rw",
-		testOwnershipImage, "sh", "-c", ownershipHandOffScript, "our-runner-ownership", "1", "--",
+		"--pull=never", testOwnershipImage, "sh", "-c", ownershipHandOffScript, "our-runner-ownership", "1", "--",
 		layout.workspace, layout.home, layout.socket,
 	}
 	if len(calls) != 1 || calls[0].name != name || strings.Join(calls[0].args, "\x00") != strings.Join(want, "\x00") {
@@ -108,7 +108,7 @@ func TestOwnershipReclaimArgvAddsOnlyDACReadSearch(t *testing.T) {
 		"--label", "com.ourplatform.runner-id=runner-1", "--label", "com.ourplatform.attempt-id=attempt-1",
 		"-v", layout.checks + ":" + layout.checks + ":rw",
 		"-v", layout.checkHome + ":" + layout.checkHome + ":rw",
-		testOwnershipImage, "chown", "-hR", "0:0", "--", layout.checks, layout.checkHome,
+		"--pull=never", testOwnershipImage, "chown", "-hR", "0:0", "--", layout.checks, layout.checkHome,
 	}
 	if len(calls) != 1 || strings.Join(calls[0].args, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("reclaim argv = %q\nwant %q", calls, want)

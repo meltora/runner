@@ -329,6 +329,11 @@ func NewWithExternalOperationDependencies(
 			_ = lock.Close()
 			return nil, fmt.Errorf("cleanup runner containers: %w", cleanupErr)
 		}
+		if err := ensureDockerJobImage(cfg, logger); err != nil {
+			_ = j.Close()
+			_ = lock.Close()
+			return nil, err
+		}
 		userMapping, ownership, err = resolveDockerJobUser(cfg, runnerID)
 		if err != nil {
 			_ = j.Close()

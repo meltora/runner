@@ -73,6 +73,7 @@ func ProbeNestedSandbox(ctx context.Context, stateDir, image string, mapping Use
 		RunnerID:      "doctor",
 		AttemptID:     attemptID,
 		NestedSandbox: true,
+		PullNever:     true,
 	}
 	command, args, err := (Docker{}).Wrap("codex", []string{
 		"sandbox", "-p", "runner-build", "-P", "runner-job", "-C", workspace, "--",

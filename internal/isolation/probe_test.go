@@ -71,6 +71,30 @@ exit 4`)
 	}
 }
 
+func TestNestedSandboxProbeNeverPullsTheJobImage(t *testing.T) {
+	installFakeDocker(t, `
+if [ "$1" = run ]; then
+  case " $* " in
+    *" --pull=never "*) ;;
+    *) echo "Unable to find image locally" >&2; exit 125 ;;
+  esac
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = -w ]; then
+      shift
+      printf passed > "$1/probe-output"
+      exit 0
+    fi
+    shift
+  done
+  exit 3
+fi
+if [ "$1" = rm ]; then exit 0; fi
+exit 4`)
+	if err := ProbeNestedSandbox(context.Background(), t.TempDir(), "registry.example.test/job@sha256:abc", testIdentityMapping); err != nil {
+		t.Fatalf("ProbeNestedSandbox: %v", err)
+	}
+}
+
 var testIdentityMapping = UserMapping{Mode: UserMappingIdentity, ContainerUID: 1000, ContainerGID: 1000, HostUID: 1000, HostGID: 1000}
 
 func installRootlessProbeDocker(t *testing.T, handOffExit, reclaimExit, removeExit int) string {

@@ -128,7 +128,7 @@ func TestResolveUserMappingRunsOneFixedProbeContainer(t *testing.T) {
 	want := []string{
 		"run", "--rm", "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--network", "none", "--read-only", "--log-driver", "none", "--pids-limit", "16", "--memory", "64m",
-		"--label", "com.ourplatform.runner-id=runner-1", image,
+		"--label", "com.ourplatform.runner-id=runner-1", "--pull=never", image,
 		"sh", "-c", "cat /proc/self/uid_map; echo --; cat /proc/self/gid_map; echo --; id -u runner; id -g runner",
 	}
 	if strings.Join(calls[0], "\x00") != strings.Join(want, "\x00") {

@@ -56,6 +56,25 @@ func TestDoctorCommandPassesValidatedOperatorSetupFacts(t *testing.T) {
 		t.Fatal("unsafe diagnostic output")
 	}
 }
+func TestDoctorCommandStreamsJobImagePullProgressToItsProgressWriter(t *testing.T) {
+	t.Parallel()
+	var progress strings.Builder
+	err := cmdDoctorWithDependencies([]string{"--config", "operator.yaml"}, doctorCommandDependencies{
+		load: func(string) (config.Config, error) { return config.Default(), nil },
+		run: func(_ context.Context, opts doctor.Options) doctor.Report {
+			if opts.Progress == nil {
+				t.Fatal("doctor ran without a progress writer, so a long job image pull is silent")
+			}
+			_, _ = io.WriteString(opts.Progress, "pulling the job image\n")
+			return doctor.Report{}
+		},
+		output: io.Discard, progress: &progress,
+	})
+	if err != nil || progress.String() != "pulling the job image\n" {
+		t.Fatalf("err=%v progress=%q", err, progress.String())
+	}
+}
+
 func TestDoctorCommandPreservesLimitedURLMode(t *testing.T) {
 	t.Parallel()
 	err := cmdDoctorWithDependencies([]string{"--url", "https://control.example", "--state-dir", "/operator/state"}, doctorCommandDependencies{

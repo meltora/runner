@@ -116,7 +116,7 @@ func (o DockerOwnership) helperArgs(request OwnershipRequest, reclaim bool) (str
 	for _, root := range roots {
 		args = append(args, "-v", root+":"+root+":rw")
 	}
-	return name, append(args, o.Image), nil
+	return name, append(args, "--pull=never", o.Image), nil
 }
 
 func (o DockerOwnership) validateHelper(request OwnershipRequest) (string, []string, error) {

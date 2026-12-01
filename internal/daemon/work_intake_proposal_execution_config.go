@@ -209,7 +209,7 @@ func runContainerProviderVersion(ctx context.Context, image, binary string) (str
 	// reference and binary is administrator-configured from the provider allowlist.
 	command := exec.CommandContext(versionCtx, "docker", "run", "--rm", "--network", "none",
 		"--log-driver", "none", "--read-only", "--cap-drop", "ALL",
-		"--security-opt", "no-new-privileges", image, binary, "--version")
+		"--security-opt", "no-new-privileges", "--pull=never", image, binary, "--version")
 	command.Env = isolation.DockerEnvironment()
 	output, err := command.CombinedOutput()
 	return string(output), err

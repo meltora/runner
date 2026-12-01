@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -77,6 +78,7 @@ type Options struct {
 	ClaudeConfigDir             string
 	AutoUpdate                  *AutoUpdateProbe
 	ConfigPath                  string
+	Progress                    io.Writer
 }
 
 func runSystemChecks(ctx context.Context, opts Options) Report {
@@ -94,7 +96,14 @@ func runSystemChecks(ctx context.Context, opts Options) Report {
 	r.Checks = append(r.Checks, checkGitVersion(ctx))
 	r.Checks = append(r.Checks, checkBinary("docker"))
 	r.Checks = append(r.Checks, checkDockerMode(ctx))
-	mappingCheck, mapping, mappingErr := checkDockerUserMapping(ctx, opts)
+	pullCheck, pullErr := checkJobImagePull(ctx, opts)
+	r.Checks = append(r.Checks, pullCheck)
+	mappingCheck := Check{Name: "docker-user-mapping", Status: Fail, Detail: "not tested: the job image is not on this host"}
+	var mapping isolation.UserMapping
+	mappingErr := pullErr
+	if pullErr == nil {
+		mappingCheck, mapping, mappingErr = checkDockerUserMapping(ctx, opts)
+	}
 	r.Checks = append(r.Checks, mappingCheck)
 	r.Checks = append(r.Checks, checkRestrictedNetwork(ctx, opts))
 	r.Checks = append(r.Checks, checkNestedSandbox(ctx, opts, mapping, mappingErr))

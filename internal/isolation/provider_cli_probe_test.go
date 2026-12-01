@@ -30,7 +30,7 @@ func TestProviderCLIProbeRunsOneHardenedContainerAsTheJobUser(t *testing.T) {
 	want := []string{
 		"run", "--rm", "--user", "10001:10001", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--network", "none", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m", "--log-driver", "none",
-		"--pids-limit", "64", "--memory", "1g", "--label", "com.ourplatform.runner-id=runner-1", testProbeImage,
+		"--pids-limit", "64", "--memory", "1g", "--label", "com.ourplatform.runner-id=runner-1", "--pull=never", testProbeImage,
 		"sh", "-c", `"$0" --version && printf "%s\n" "----" && "$0" --help > "${TMPDIR:-/tmp}/provider-cli-help" && cat "${TMPDIR:-/tmp}/provider-cli-help" && printf "\n%s\n" "----end"`, "claude",
 	}
 	if len(calls) != 1 || !reflect.DeepEqual(calls[0], want) {

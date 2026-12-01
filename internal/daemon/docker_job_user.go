@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"time"
 
@@ -12,7 +13,19 @@ import (
 
 var resolveDockerUserMapping = isolation.ResolveUserMapping
 
+var ensureJobImage = isolation.EnsureJobImage
+
 var runnerHelperExecutable func() (string, error)
+
+func ensureDockerJobImage(cfg config.Config, logger *slog.Logger) error {
+	_, err := ensureJobImage(context.Background(), cfg.JobImage, func(message string) {
+		logger.Info(message, "job_image", cfg.JobImage)
+	})
+	if err != nil {
+		return fmt.Errorf("prepare the job image before the Docker probes: %w", err)
+	}
+	return nil
+}
 
 func dockerDaemonRefusal(info isolation.DockerInfo, goos string) error {
 	if info.Available && (goos != "linux" || info.Rootless) {

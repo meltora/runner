@@ -49,7 +49,7 @@ func (p ProviderCLIProber) Probe(ctx context.Context, image, binary, runnerID st
 	args := []string{
 		"run", "--rm", "--user", mapping.User(), "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--network", "none", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m", "--log-driver", "none",
-		"--pids-limit", "64", "--memory", "1g", "--label", "com.ourplatform.runner-id=" + runnerID, image,
+		"--pids-limit", "64", "--memory", "1g", "--label", "com.ourplatform.runner-id=" + runnerID, "--pull=never", image,
 		"sh", "-c", providerCLIProbeScript, binary,
 	}
 	run := p.Run

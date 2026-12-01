@@ -255,7 +255,7 @@ func (r UserMappingResolver) Resolve(ctx context.Context, image, runnerID string
 	args := []string{
 		"run", "--rm", "--user", "0:0", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--network", "none", "--read-only", "--log-driver", "none", "--pids-limit", "16", "--memory", "64m",
-		"--label", "com.ourplatform.runner-id=" + runnerID, image,
+		"--label", "com.ourplatform.runner-id=" + runnerID, "--pull=never", image,
 		"sh", "-c", userMappingScript,
 	}
 	run := r.Run
