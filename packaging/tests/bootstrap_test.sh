@@ -240,6 +240,14 @@ for tagged in registry.mirror.test/team/runner-job:v1 registry.mirror.test/team/
         MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_JOB_IMAGE="$tagged"
     expect_no_download "tag-only job image $tagged"
 done
+PINNED_LINE=registry.mirror.test/team/runner-job@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+for multiline in "registry.mirror.test/team/runner-job:v1
+$PINNED_LINE" "$PINNED_LINE
+registry.mirror.test/team/runner-job:v1"; do
+    expect_refusal "multi-line job image" 'MELTORA_RUNNER_JOB_IMAGE must be pinned by @sha256:<digest>' \
+        MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_JOB_IMAGE="$multiline"
+    expect_no_download "multi-line job image"
+done
 
 expect_success "automatic updates on" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_AUTO_UPDATE=on
 if grep -q -- '--no-auto-update' "$MARKER"; then

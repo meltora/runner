@@ -259,7 +259,8 @@ case "$AUTO_UPDATE" in
     *) fail "MELTORA_RUNNER_AUTO_UPDATE must be on or off" ;;
 esac
 JOB_IMAGE=${MELTORA_RUNNER_JOB_IMAGE:-}
-if [ -n "$JOB_IMAGE" ] && ! printf '%s\n' "$JOB_IMAGE" | grep -Eqx '[^[:space:]@]+@sha256:[a-f0-9]{64}'; then
+JOB_IMAGE_LINES=$(printf '%s\n' "$JOB_IMAGE" | wc -l)
+if [ -n "$JOB_IMAGE" ] && { [ "$JOB_IMAGE_LINES" -ne 1 ] || ! printf '%s\n' "$JOB_IMAGE" | grep -Eqx '[^[:space:]@]+@sha256:[a-f0-9]{64}'; }; then
     fail "MELTORA_RUNNER_JOB_IMAGE must be pinned by @sha256:<digest>; the runner refuses a job_image without one under docker isolation"
 fi
 
