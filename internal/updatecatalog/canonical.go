@@ -154,7 +154,10 @@ func parseEnvelope(data []byte) (Manifest, []Signature, []byte, error) {
 	if err := strictDecode(data, &envelope); err != nil {
 		return Manifest{}, nil, nil, malformed("decode envelope: %v", err)
 	}
-	if envelope.Payload == "" || len(envelope.Signatures) == 0 || len(envelope.Signatures) > 32 {
+	if envelope.Payload != "" && len(envelope.Signatures) == 0 {
+		return Manifest{}, nil, nil, fmt.Errorf("%w: %w: payload and 1-32 signatures are required", ErrMalformed, ErrUnsigned)
+	}
+	if envelope.Payload == "" || len(envelope.Signatures) > 32 {
 		return Manifest{}, nil, nil, malformed("payload and 1-32 signatures are required")
 	}
 	payload, err := base64.StdEncoding.DecodeString(envelope.Payload)

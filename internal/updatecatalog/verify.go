@@ -132,16 +132,16 @@ func newBigInt(value *big.Int) *big.Int {
 
 func enforceManifestPolicy(manifest Manifest, policy VerifyPolicy) error {
 	if manifest.Channel != policy.Channel {
-		return fmt.Errorf("%w: channel %q does not match %q", ErrVersionGate, manifest.Channel, policy.Channel)
+		return fmt.Errorf("%w: %w: channel %q does not match %q", ErrVersionGate, ErrChannelMismatch, manifest.Channel, policy.Channel)
 	}
 	if manifest.IssuedAt.After(policy.Now.Add(policy.ClockSkew)) {
-		return invalid("manifest issued_at is in the future")
+		return fmt.Errorf("%w: %w: manifest issued_at is in the future", ErrInvalidManifest, ErrManifestTimeWindow)
 	}
 	if policy.Now.After(manifest.ExpiresAt.Add(policy.ClockSkew)) {
 		return &ExpiredManifestError{ExpiresAt: manifest.ExpiresAt}
 	}
 	if manifest.ExpiresAt.Sub(manifest.IssuedAt) > policy.MaxLifetime {
-		return invalid("manifest lifetime exceeds %s", policy.MaxLifetime)
+		return fmt.Errorf("%w: %w: manifest lifetime exceeds %s", ErrInvalidManifest, ErrManifestTimeWindow, policy.MaxLifetime)
 	}
 	currentRunner, _ := parseSemanticVersion(policy.RunnerVersion)
 	currentUpdater, _ := parseSemanticVersion(policy.UpdaterVersion)
@@ -155,7 +155,7 @@ func enforceManifestPolicy(manifest Manifest, policy VerifyPolicy) error {
 		return fmt.Errorf("%w: updater %s is below minimum %s", ErrVersionGate, policy.UpdaterVersion, manifest.MinUpdater)
 	}
 	if compareVersions(release, currentRunner) < 0 {
-		return fmt.Errorf("%w: release %s would downgrade runner %s", ErrVersionGate, manifest.Version, policy.RunnerVersion)
+		return fmt.Errorf("%w: %w: release %s would downgrade runner %s", ErrVersionGate, ErrDowngrade, manifest.Version, policy.RunnerVersion)
 	}
 	return nil
 }

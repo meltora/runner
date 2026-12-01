@@ -129,7 +129,7 @@ func (c *Coordinator) extractArchive(path, dst string) error {
 	defer f.Close()
 	gz, err := gzip.NewReader(io.LimitReader(f, c.cfg.MaxArchiveBytes+1))
 	if err != nil {
-		return fmt.Errorf("open archive: %w", err)
+		return fmt.Errorf("%w: open archive: %w", ErrArtifactIntegrity, err)
 	}
 	defer gz.Close()
 	tr := tar.NewReader(gz)
@@ -141,22 +141,22 @@ func (c *Coordinator) extractArchive(path, dst string) error {
 			break
 		}
 		if err != nil {
-			return fmt.Errorf("read archive: %w", err)
+			return fmt.Errorf("%w: read archive: %w", ErrArtifactIntegrity, err)
 		}
 		if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeRegA {
-			return fmt.Errorf("archive member %q is not a regular file", h.Name)
+			return fmt.Errorf("%w: archive member %q is not a regular file", ErrArtifactIntegrity, h.Name)
 		}
 		if h.Name != RunnerBinary && h.Name != UpdaterBinary {
-			return fmt.Errorf("%s; unexpected archive member %q", archiveMembersMessage, h.Name)
+			return fmt.Errorf("%w: %s; unexpected archive member %q", ErrArtifactIntegrity, archiveMembersMessage, h.Name)
 		}
 		if seen[h.Name] {
-			return fmt.Errorf("duplicate archive member %q", h.Name)
+			return fmt.Errorf("%w: duplicate archive member %q", ErrArtifactIntegrity, h.Name)
 		}
 		if h.Size <= 0 || h.Size > c.cfg.MaxFileBytes {
-			return fmt.Errorf("invalid size for %q", h.Name)
+			return fmt.Errorf("%w: invalid size for %q", ErrArtifactIntegrity, h.Name)
 		}
 		if h.Size > c.cfg.MaxExtractedBytes-total {
-			return fmt.Errorf("archive extracted size exceeds policy")
+			return fmt.Errorf("%w: archive extracted size exceeds policy", ErrArtifactIntegrity)
 		}
 		total += h.Size
 		// #nosec G305 -- h.Name was matched exactly against the two flat binary
@@ -183,7 +183,7 @@ func (c *Coordinator) extractArchive(path, dst string) error {
 		seen[h.Name] = true
 	}
 	if len(seen) != len(requiredBinaries) {
-		return errors.New(archiveMembersMessage)
+		return fmt.Errorf("%w: %s", ErrArtifactIntegrity, archiveMembersMessage)
 	}
 	return nil
 }

@@ -10,4 +10,6 @@ func (e *ExpiredManifestError) Error() string {
 	return ErrInvalidManifest.Error() + ": manifest is expired"
 }
 
-func (e *ExpiredManifestError) Unwrap() error { return ErrInvalidManifest }
+func (e *ExpiredManifestError) Unwrap() []error {
+	return []error{ErrInvalidManifest, ErrManifestTimeWindow}
+}

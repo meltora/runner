@@ -30,6 +30,8 @@ var (
 	ErrTransactionMismatch = errors.New("update transaction mismatch")
 	ErrSuppressed          = errors.New("release is suppressed after rollback")
 	ErrRateLimited         = errors.New("update preparation is rate limited")
+	ErrOriginNotAllowed    = errors.New("origin is not allowed")
+	ErrArtifactIntegrity   = errors.New("artifact integrity check failed")
 )
 
 type Phase string

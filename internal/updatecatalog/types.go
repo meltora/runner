@@ -23,6 +23,10 @@ var (
 	ErrEquivocation           = errors.New("update manifest equivocation")
 	ErrNoArtifact             = errors.New("no artifact for platform")
 	ErrVersionGate            = errors.New("update version gate failed")
+	ErrUnsigned               = errors.New("update manifest is unsigned")
+	ErrManifestTimeWindow     = errors.New("update manifest is outside its validity window")
+	ErrChannelMismatch        = errors.New("update manifest channel mismatch")
+	ErrDowngrade              = errors.New("update manifest would downgrade")
 )
 
 type Manifest struct {

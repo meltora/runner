@@ -143,7 +143,7 @@ func (f *HTTPArtifactFetcher) Download(ctx context.Context, rawURL string, size 
 		return fmt.Errorf("artifact status %d", resp.StatusCode)
 	}
 	if resp.ContentLength >= 0 && resp.ContentLength != size {
-		return fmt.Errorf("artifact content length mismatch")
+		return fmt.Errorf("%w: artifact content length mismatch", ErrArtifactIntegrity)
 	}
 	h := newSHA256Writer(dst)
 	n, err := io.Copy(h, io.LimitReader(resp.Body, size+1))
@@ -151,10 +151,10 @@ func (f *HTTPArtifactFetcher) Download(ctx context.Context, rawURL string, size 
 		return err
 	}
 	if n != size {
-		return fmt.Errorf("artifact exact size mismatch")
+		return fmt.Errorf("%w: artifact exact size mismatch", ErrArtifactIntegrity)
 	}
 	if h.Sum() != digest {
-		return fmt.Errorf("artifact digest mismatch")
+		return fmt.Errorf("%w: artifact digest mismatch", ErrArtifactIntegrity)
 	}
 	return nil
 }
@@ -191,7 +191,7 @@ func strictHTTPClient(base *http.Client, origins []string, timeout time.Duration
 			return fmt.Errorf("%w: too many redirects", ErrRedirectRefused)
 		}
 		if _, err := validateHTTPSURL(req.URL.String(), origins); err != nil {
-			return fmt.Errorf("%w: %v", ErrRedirectRefused, err)
+			return fmt.Errorf("%w: %w", ErrRedirectRefused, err)
 		}
 		if prior != nil {
 			return prior(req, via)
@@ -203,7 +203,7 @@ func strictHTTPClient(base *http.Client, origins []string, timeout time.Duration
 func validateHTTPSURL(raw string, origins []string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" {
-		return nil, fmt.Errorf("must be an absolute credential-free HTTPS URL")
+		return nil, fmt.Errorf("%w: must be an absolute credential-free HTTPS URL", ErrOriginNotAllowed)
 	}
 	origin := strings.ToLower(u.Scheme + "://" + u.Host)
 	for _, allowed := range origins {
@@ -212,7 +212,7 @@ func validateHTTPSURL(raw string, origins []string) (*url.URL, error) {
 			return u, nil
 		}
 	}
-	return nil, fmt.Errorf("origin is not allowed")
+	return nil, ErrOriginNotAllowed
 }
 
 type trustDocument struct {

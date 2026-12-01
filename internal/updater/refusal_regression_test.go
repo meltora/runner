@@ -226,6 +226,9 @@ func runRefusalCase(t *testing.T, tc refusalCase, expectSuccess bool) {
 	if tc.wantText != "" && !strings.Contains(err.Error(), tc.wantText) {
 		t.Fatalf("err=%v want text %q", err, tc.wantText)
 	}
+	if got, want := errorCode(err), refusalErrorCodes[tc.name]; got != want {
+		t.Fatalf("errorCode(%v)=%q want %q", err, got, want)
+	}
 	if got := mustReadlink(t, filepath.Join(dir, "current")); got != currentBefore {
 		t.Fatalf("current changed to %q", got)
 	}

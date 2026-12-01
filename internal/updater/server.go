@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/example/app-runner/internal/updatecatalog"
 	"github.com/example/app-runner/internal/updateipc"
 	"github.com/example/app-runner/internal/validation"
 )
@@ -249,6 +250,18 @@ func errorCode(err error) string {
 		return "release_suppressed"
 	case errors.Is(err, ErrRateLimited):
 		return "rate_limited"
+	case errors.Is(err, updatecatalog.ErrUnsigned), errors.Is(err, updatecatalog.ErrInsufficientSignatures):
+		return "manifest_signature_invalid"
+	case errors.Is(err, updatecatalog.ErrManifestTimeWindow):
+		return "manifest_expired"
+	case errors.Is(err, updatecatalog.ErrChannelMismatch):
+		return "manifest_channel_mismatch"
+	case errors.Is(err, updatecatalog.ErrDowngrade), errors.Is(err, updatecatalog.ErrReplay), errors.Is(err, updatecatalog.ErrEquivocation):
+		return "manifest_downgrade"
+	case errors.Is(err, ErrOriginNotAllowed):
+		return "manifest_origin_not_allowed"
+	case errors.Is(err, ErrArtifactIntegrity):
+		return "artifact_integrity"
 	default:
 		return "update_failed"
 	}
