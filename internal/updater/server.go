@@ -9,8 +9,11 @@ import (
 	"os"
 	"regexp"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/example/app-runner/internal/updateipc"
+	"github.com/example/app-runner/internal/validation"
 )
 
 type Peer struct {
@@ -28,9 +31,15 @@ type RunnerAuthorizer struct {
 
 // Authorize relies on kernel SO_PEERCRED plus systemd's exact MainPID. Reading
 // /proc/PID/exe under ProtectProc would require the much broader CAP_SYS_PTRACE.
-func (a *RunnerAuthorizer) Authorize(ctx context.Context, p Peer, _ updateipc.Action) error {
+func (a *RunnerAuthorizer) Authorize(ctx context.Context, p Peer, action updateipc.Action) error {
 	if a == nil || a.ExpectedUID < 0 || a.MainPID == nil {
 		return fmt.Errorf("peer authorization is not configured")
+	}
+	if action == updateipc.ActionInspect {
+		if p.UID != 0 && p.UID != a.ExpectedUID {
+			return fmt.Errorf("peer uid is not authorized")
+		}
+		return nil
 	}
 	if p.UID != a.ExpectedUID {
 		return fmt.Errorf("peer uid is not authorized")
@@ -118,6 +127,14 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) func() {
 	}
 	_ = conn.SetDeadline(time.Time{})
 	switch req.Action {
+	case updateipc.ActionInspect:
+		st, err := s.Coordinator.Status(ctx)
+		if err != nil {
+			s.respond(conn, Status{}, err)
+			return nil
+		}
+		_ = updateipc.EncodeResponse(conn, inspectResponse(st))
+		return nil
 	case updateipc.ActionPrepare:
 		st, err := s.Coordinator.Prepare(ctx, req.UpdateID)
 		if err != nil {
@@ -181,6 +198,40 @@ func (s *Server) respond(conn net.Conn, st Status, err error) {
 	}
 	_ = updateipc.EncodeResponse(conn, resp)
 }
+func inspectResponse(st Status) updateipc.Response {
+	resp := updateipc.Response{SchemaVersion: updateipc.SchemaVersion, OK: true, Phase: string(st.Phase), Version: safeID(st.Version), FailedReleaseID: safeID(st.FailedReleaseID), FailedVersion: safeID(st.FailedVersion), FailedReason: boundedReason(st.FailedReason)}
+	if validation.ID("phase", resp.Phase) != nil {
+		resp.Phase = ""
+	}
+	if !st.FailedAt.IsZero() {
+		resp.FailedAt = st.FailedAt.UTC().Format(time.RFC3339)
+	}
+	return resp
+}
+
+func safeID(value string) string {
+	if value == "" || validation.ID("value", value) != nil {
+		return ""
+	}
+	return value
+}
+
+func boundedReason(reason string) string {
+	cleaned := []rune{}
+	size := 0
+	for _, character := range reason {
+		if !unicode.IsPrint(character) {
+			character = ' '
+		}
+		size += utf8.RuneLen(character)
+		if size > updateipc.MaxFailedReasonBytes {
+			break
+		}
+		cleaned = append(cleaned, character)
+	}
+	return string(cleaned)
+}
+
 func (s *Server) writeError(conn net.Conn, code string) {
 	_ = updateipc.EncodeResponse(conn, updateipc.Response{SchemaVersion: updateipc.SchemaVersion, OK: false, ErrorCode: code})
 }

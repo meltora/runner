@@ -40,6 +40,10 @@ func (c *Client) Status(ctx context.Context, requestID, updateID string) (Respon
 	return c.call(ctx, Request{SchemaVersion: SchemaVersion, RequestID: requestID, Action: ActionStatus, UpdateID: updateID})
 }
 
+func (c *Client) Inspect(ctx context.Context, requestID string) (Response, error) {
+	return c.call(ctx, Request{SchemaVersion: SchemaVersion, RequestID: requestID, Action: ActionInspect})
+}
+
 func (c *Client) call(ctx context.Context, request Request) (Response, error) {
 	if err := request.Validate(); err != nil {
 		return Response{}, err

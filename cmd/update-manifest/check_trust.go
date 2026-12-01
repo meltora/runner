@@ -7,8 +7,8 @@ import (
 	"io"
 	"time"
 
-	"github.com/example/app-runner/internal/safeio"
 	"github.com/example/app-runner/internal/updater"
+	"github.com/example/app-runner/internal/updaterconfig"
 )
 
 const maxTrustBytes = 256 << 10
@@ -20,11 +20,7 @@ func runCheckTrust(args []string, stdout io.Writer) error {
 	if err := flags.Parse(args); err != nil || flags.NArg() != 1 {
 		return fmt.Errorf("usage: update-manifest check-trust [--allow-empty] FILE")
 	}
-	raw, err := safeio.ReadRegularFile(flags.Arg(0), maxTrustBytes, 0o002)
-	if err != nil {
-		return err
-	}
-	trust, err := updater.ParseTrustDocument(raw)
+	summary, err := updaterconfig.CheckTrustFile(flags.Arg(0), time.Now().UTC())
 	if errors.Is(err, updater.ErrTrustEmpty) && *allowEmpty {
 		_, _ = fmt.Fprintln(stdout, "update trust: empty (allowed for this channel; automatic updates stay disabled)")
 		return nil
@@ -32,17 +28,6 @@ func runCheckTrust(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	now := time.Now().UTC()
-	active := 0
-	for _, key := range trust.Keys {
-		if now.Before(key.NotBefore) || !now.Before(key.NotAfter) || (key.RevokedAt != nil && !now.Before(*key.RevokedAt)) {
-			continue
-		}
-		active++
-	}
-	if active < trust.Threshold {
-		return fmt.Errorf("update trust has %d currently valid keys, fewer than the signature threshold %d", active, trust.Threshold)
-	}
-	_, _ = fmt.Fprintf(stdout, "update trust: %d keys, threshold %d, %d currently valid\n", len(trust.Keys), trust.Threshold, active)
+	_, _ = fmt.Fprintf(stdout, "update trust: %d keys, threshold %d, %d currently valid\n", summary.Keys, summary.Threshold, summary.Valid)
 	return nil
 }

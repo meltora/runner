@@ -5,13 +5,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"time"
+	"unicode"
 
 	"github.com/example/app-runner/internal/validation"
 )
 
 const (
-	SchemaVersion   = 1
-	MaxMessageBytes = 16 << 10
+	SchemaVersion        = 1
+	MaxMessageBytes      = 16 << 10
+	MaxFailedReasonBytes = 512
 )
 
 type Action string
@@ -21,6 +24,7 @@ const (
 	ActionActivate Action = "activate"
 	ActionHealth   Action = "health"
 	ActionStatus   Action = "status"
+	ActionInspect  Action = "inspect"
 )
 
 // Request is intentionally capability-poor. In particular it has no URL,
@@ -35,11 +39,16 @@ type Request struct {
 }
 
 type Response struct {
-	SchemaVersion int    `json:"schema_version"`
-	OK            bool   `json:"ok"`
-	Phase         string `json:"phase,omitempty"`
-	UpdateID      string `json:"update_id,omitempty"`
-	ErrorCode     string `json:"error_code,omitempty"`
+	SchemaVersion   int    `json:"schema_version"`
+	OK              bool   `json:"ok"`
+	Phase           string `json:"phase,omitempty"`
+	UpdateID        string `json:"update_id,omitempty"`
+	ErrorCode       string `json:"error_code,omitempty"`
+	Version         string `json:"version,omitempty"`
+	FailedReleaseID string `json:"failed_release_id,omitempty"`
+	FailedVersion   string `json:"failed_version,omitempty"`
+	FailedAt        string `json:"failed_at,omitempty"`
+	FailedReason    string `json:"failed_reason,omitempty"`
 }
 
 func (r Request) Validate() error {
@@ -48,6 +57,12 @@ func (r Request) Validate() error {
 	}
 	if err := validation.ID("request_id", r.RequestID); err != nil {
 		return err
+	}
+	if r.Action == ActionInspect {
+		if r.UpdateID != "" || r.RunnerVersion != "" {
+			return fmt.Errorf("inspect requests carry no update_id or runner_version")
+		}
+		return nil
 	}
 	if err := validation.ID("update_id", r.UpdateID); err != nil {
 		return err
@@ -86,11 +101,38 @@ func (r Response) Validate() error {
 			return err
 		}
 	}
+	if err := r.validateInspectFields(); err != nil {
+		return err
+	}
 	if r.OK && r.ErrorCode != "" {
 		return fmt.Errorf("successful response must not include error_code")
 	}
 	if !r.OK && r.ErrorCode == "" {
 		return fmt.Errorf("failed response requires error_code")
+	}
+	return nil
+}
+
+func (r Response) validateInspectFields() error {
+	for _, field := range []struct{ name, value string }{{"version", r.Version}, {"failed_release_id", r.FailedReleaseID}, {"failed_version", r.FailedVersion}} {
+		if field.value != "" {
+			if err := validation.ID(field.name, field.value); err != nil {
+				return err
+			}
+		}
+	}
+	if r.FailedAt != "" {
+		if _, err := time.Parse(time.RFC3339, r.FailedAt); err != nil || len(r.FailedAt) > 64 {
+			return fmt.Errorf("failed_at must be an RFC 3339 time")
+		}
+	}
+	if len(r.FailedReason) > MaxFailedReasonBytes {
+		return fmt.Errorf("failed_reason exceeds %d bytes", MaxFailedReasonBytes)
+	}
+	for _, character := range r.FailedReason {
+		if !unicode.IsPrint(character) {
+			return fmt.Errorf("failed_reason must be printable text")
+		}
 	}
 	return nil
 }
