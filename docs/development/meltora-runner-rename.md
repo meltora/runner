@@ -43,6 +43,11 @@ Coordinator decisions applied: the app wizard shows the one-liner (Q1 b, app sid
 | `058eaa3` | This record: the job_image and low-finding commits and their tests                                   |
 | `2495a2e` | Directed repair F1, F3, INFO: tag-only job image refused by `install.sh` and `bootstrap.sh`; uppercase registry host; `cmp` checks |
 | `b16043e` | Directed repair F2: doctor `job-image` row only under Docker isolation                                |
+| `afebbe9` | VM defect 1: drop-in waits for a Docker API answer; daemon start retries the Docker probe for 60 s    |
+| `3d22fe2` | VM defect 2: explicit bounded job image pull in daemon start and doctor; `--pull=never` on every probe |
+| `532fa29` | VM defect 3: adoption starts the updater socket it enables; rollback stops it                        |
+| `78e5ba3` | VM defect 4: doctor skips the host `runtime-<provider>` lookup under docker isolation                |
+| `4b4c115` | VM defect 5: the installer names the `job_image` it kept                                              |
 
 The bug fixes `ae69e93`, `ec66500` and `5951b3c` are below these commits and unchanged.
 
@@ -260,6 +265,48 @@ The invalid-reference list now uses digest forms (`ghcr.io/Acme/...@sha256:...`,
 
 RED was run by overlaying the new tests on a `git archive` of `058eaa3`, with `fail` changed to keep going: `install_job_image` 22 failures, all in the new tag-only and uppercase-host cases. `bootstrap` had 14 failures: the 12 new tag-only cases, plus "invalid signature was accepted" and "invalid signature: release installer ran". Those two come from the keep-going harness running on after the new cases failed. The same case passes in the real suite at `058eaa3` and at `2495a2e`.
 
+## Startup defects from the 9974e68 VM proof
+
+The VM proof of `9974e68` (fresh Ubuntu host, packaged install, reboot) found five defects. Each is fixed test-first in its own commit. Every new or changed test was run against `9974e68` by overlaying the `HEAD` test files on a `git archive` of `9974e68`; the failures below come from that run and from the per-defect RED runs before each fix.
+
+| Defect | Fix | Tests | Failure before the fix |
+| --- | --- | --- | --- |
+| 1. Boot race: the drop-in `ExecStartPre` waited only for `/run/user/<uid>/docker.sock` to exist, which happens before the daemon answers; the runner probed Docker once and refused start | `afebbe9`. The drop-in (`install.sh` and `postinstall.sh`, byte-identical) now runs `until /usr/bin/timeout 10 docker --host unix:///run/user/<uid>/docker.sock version >/dev/null 2>&1; do sleep 2; done` under the existing `timeout 90`, below `TimeoutStartSec=120`. `isolation.WaitForDocker` retries the probe with backoff 500 ms, 1 s, 2 s, 4 s, 8 s, 8 s ... for at most `DockerStartupWindow` (60 s), returns at once when Docker answers, honours the context, and the daemon logs each retry | Exact drop-in in `install_test.sh`, `postinstall_test.sh`, `legacy_adoption_test.sh`; `internal/isolation/docker_wait_test.go` (fake clock: backoff sequence, immediate return, the 60 s bound with slow probes, cancellation, `sleepContext`); `TestNewWaitsForARootlessDockerDaemonThatIsStillStarting` (first two `docker info` calls fail) | The three shell tests: "docker-host.conf does not name the runner UID or wait for a Docker API answer" and "drop-in content differs" (old `until test -S` line). `TestNewWaitsFor...`: "start refused while the Docker API was still starting: production Docker isolation requires an available rootless Docker daemon". `docker_wait_test.go`: does not build (`undefined: DockerWaiter`, `DockerStartupWindow`, `sleepContext`) |
+| 2. The first start pulled the 3.15 GB job image implicitly inside the 60 s user-mapping probe and refused start | `3d22fe2`. `isolation.EnsureJobImage` runs `docker image inspect` (30 s bound) and, when the image is missing, `docker pull --quiet` under `JobImagePullTimeout` (30 min), reporting "pulling the job image <ref>; it is not on this host yet, and a first pull can take several minutes (at most 30m0s)" and "pulled the job image <ref> in <n>s". Daemon start calls it after the container cleanup and before the first probe and logs the progress; doctor runs it as the new `job-image-pull` row (between `docker-mode` and `docker-user-mapping`) and streams progress to stderr; a failed pull fails the mapping row without running a container. All probe containers run with `--pull=never`: user mapping, provider CLI, ownership hand-off and reclaim, nested sandbox (`Policy.PullNever`), and the work-intake provider version | `internal/isolation/job_image_pull_test.go`; argv tests `TestResolveUserMappingRunsOneFixedProbeContainer`, `TestProviderCLIProbeRunsOneHardenedContainerAsTheJobUser`, `TestOwnershipHandOffArgvIsExactlyTheContract`, `TestOwnershipReclaimArgvAddsOnlyDACReadSearch`; `TestNestedSandboxProbeNeverPullsTheJobImage`; `TestContainerProviderVersionNeverPullsTheJobImage`; `TestNewPullsAMissingJobImageExplicitlyBeforeTheProbes`, `TestNewRefusesWithTheReasonWhenTheJobImagePullFails`, and the call order in `TestNewResolvesTheRootlessJobUser...` (`info network ps image run run`); `internal/doctor/job_image_pull_check_test.go`; `TestRunExecutesCompleteConfiguredPreflight` (16 rows, new order); `TestDoctorCommandStreamsJobImagePullProgressToItsProgressWriter` | Argv tests: the expected `--pull=never` is missing. `TestContainerProviderVersion...`: "Unable to find image locally" exit 125 from the fake. `TestNewPulls...`: "docker calls = info network ps run"; `TestNewRefusesWith...`: "err = <nil>". `job_image_pull_test.go`, `job_image_pull_check_test.go` and the cmd test do not build (`undefined: JobImagePuller`, `checkJobImagePull`, `ensureJobImage`; unknown field `Progress`, `progress`) |
+| 3. Adoption mirrored the legacy enabled units with plain `systemctl enable`, so the updater socket stayed stopped and the printed doctor step reported the updater as not answering | `532fa29`. The adoption loop runs `systemctl enable --now` for a `.socket` unit and plain `enable` for services. `undo_step_8` stops `meltora-runner-updater.socket` during an adoption rollback before it disables and removes the units | `legacy_adoption_test.sh`: the only `--now` allowed is `systemctl enable --now meltora-runner-updater.socket`, and it is required, with plain `enable` for both services; a pre-A/B host whose legacy socket was not enabled sees no `--now`; a failure injected at `step-8-done` must log `systemctl stop meltora-runner-updater.socket` after the start | "adoption enabled the updater socket without starting it, so the printed doctor step reports the updater as not answering"; with only the rollback stop removed: "a rollback after adoption started the updater socket did not stop it" |
+| 4. Under docker isolation doctor looked up the provider CLI on the host and failed `runtime-codex` on a healthy packaged host | `78e5ba3`. `checkConfiguredRuntime` returns `Skip` for `runtime-<provider>` under docker isolation, naming `job-image-provider-cli` as the check that covers the CLI in the image. Direct (and unset) isolation keeps the host lookup; an unsupported provider still fails `selected-runtime` | `internal/doctor/configured_runtime_test.go`: `TestDockerIsolationSkipsTheHostRuntimeLookup`, `TestDockerIsolationStillFailsAnUnsupportedProvider`, `TestDirectIsolationKeepsTheHostRuntimeLookup` (`direct` and empty). `TestDoctorCommandPassesProviderEnvironmentNamesWithoutValues` now sets `Isolation: direct`, since it relies on a missing host runtime failing | Each provider subtest: "doctor looked up the provider CLI on the host ..." with the runtime row `Fail` |
+| 5. The installer kept an operator's `job_image` silently | `4b4c115`. When `job_image` is set and is not the placeholder, and no `--job-image` warning was printed, `apply_job_image` prints `kept job_image <ref> in /etc/meltora-runner/config.yaml`, adding `; this release ships <ref>` when the packaged image differs | `install_job_image_test.sh`: reinstall over an operator image (line with "this release ships"), reinstall with `--job-image` (warning only, no kept line), reinstall over the released image (kept line without "this release ships"), no `job_image` key (no line). `legacy_adoption_test.sh`: adoption over an operator image prints the exact line and no replaced, set or warning line; the plain-upgrade comparison removes the kept line after asserting it | "reinstall: output is missing 'kept job_image registry.operator.test/jobs/runner@sha256:1111... in /etc/meltora-runner/config.yaml; this release ships ghcr.io/acme/runner-job@sha256:0123...'" and "adoption kept the operator's job_image silently" |
+
+### Decisions
+
+- The job image is pulled by the runner (daemon start and doctor), not by `install.sh`. The installer stays fast and its rollback stays file-only; an operator can add registry credentials for the runner user after install; layers already downloaded survive a restart, so a pull cut short by the 30 minute bound resumes. The bound is long enough for the 3.15 GB image on a slow link and still ends a hung pull.
+- One shared helper (`isolation.EnsureJobImage`) owns the pull; the probes only add `--pull=never`, so a missing image fails fast with Docker's "No such image" instead of pulling under a short probe timeout.
+- Daemon start waits for Docker for 60 s on top of the drop-in's 90 s wait: the drop-in covers boot, the in-process retry covers a restart of `docker.service` while the runner restarts. A rootful daemon that answers is returned at once and still refused by `dockerDaemonRefusal`.
+- The `ExecStartPre` calls a bare `docker`, so it resolves through the service's default `PATH` the same way the runner's own `exec "docker"` does. It contains no `$` or `%`, so systemd does no substitution.
+- The new rollback stop of the updater socket is limited to adoption, where the meltora socket did not exist before the run. A fresh install or upgrade already stops it on rollback when it was not active before (`SOCKET_WAS_ACTIVE`).
+- `login_refresh` and `login_exchange` still run job-time containers without `--pull=never`; they run after start has ensured the image, so they are not probes (follow-up below).
+
+### Verification (2 December 2026, `4b4c115`)
+
+- `gofmt -l .`: empty. `go vet ./...`: passes.
+- `go test -race -count=1 -timeout 20m ./...`: 7461 tests passed in 59 packages.
+- Every `packaging/tests/*_test.sh` passes, except `release_artifacts_test.sh`, which fails only with "no archive matched meltora-runner_[0-9]*_linux_amd64.tar.gz" (no `dist/` here).
+- `shellcheck -x -P SCRIPTDIR` on `packaging/install.sh`, `packaging/bootstrap.sh`, `packaging/scripts/postinstall.sh` and `packaging/scripts/fresh-host-doctor.sh`: clean.
+- `sh scripts/check-legacy-names_test.sh`: passes.
+- `systemd-analyze verify` on `meltora-runner.service` (with `ExecStart=/bin/true`) plus the drop-in generated by `dropin_lines 991`: exit 0, and the drop-in path is loaded.
+- Each intermediate commit was checked from its staged tree (`git checkout-index`): build, vet, the isolation, doctor and cmd packages, the daemon `TestNew*` tests, and the four install shell tests.
+
+### Candidate coverage
+
+Every changed line in `docker_wait.go`, `job_image_pull.go` and `job_image_pull_check.go` is reached by the unit tests above, including the deadline, failure and progress branches. The daemon wiring is covered through `New` against the fake `docker`. The shell changes are covered by the exact drop-in assertions and the adoption, rollback and job_image cases above.
+
+### Only provable on a real VM
+
+- Boot timing: a real reboot of the packaged unit with the new `ExecStartPre`, showing the runner starts once the rootless daemon answers, with no refused start in the journal.
+- A real first pull of the 3.15 GB job image under the daemon and under `meltora-runner doctor`, with the progress lines in the journal and on stderr, and the probes passing afterwards with `--pull=never`.
+- After a real adoption, `systemctl is-active meltora-runner-updater.socket` is `active` and the printed doctor step reports the updater as answering.
+- `meltora-runner doctor` exits 0 on a healthy packaged host under docker isolation (`runtime-codex` skipped).
+
 ## README: Job image on packaged hosts
 
 Replace the sentence "Put that reference in the dashboard's `RUNNER_DEFAULT_JOB_IMAGE`." in the release section with the paragraph below, and add the second block to the Linux install section after the install command.
@@ -301,7 +348,7 @@ the placeholder is still set. See [docs/configuration.md](docs/configuration.md#
 - `goreleaser check` and `release_artifacts_test.sh` against a real `dist/` were not run.
 - `plutil -lint` was not run (no macOS host); `xmllint` reports the plist well formed.
 - Rootless Docker setup ran only against fakes. On Ubuntu 24.04 the AppArmor restriction on unprivileged user namespaces can stop `rootlesskit`; the setup tool then fails, the installer rolls back and reports it, but it does not install the AppArmor profile itself.
-- The drop-in's bounded socket wait (`ExecStartPre`, up to 90 s) is checked by `systemd-analyze verify` and a transient user unit, not yet by a real reboot of the packaged unit.
+- The drop-in's bounded Docker API wait (`ExecStartPre`, up to 90 s) is checked by `systemd-analyze verify`, not yet by a real reboot of the packaged unit (see "Only provable on a real VM").
 - After the state split, `journal.db` and other state files may hold absolute paths under `/var/lib/our-runner`. The runner ID, certificate and key are read relative to `state_dir`; other stored paths were not audited.
 
 ## Follow-up
@@ -314,3 +361,4 @@ the placeholder is still set. See [docs/configuration.md](docs/configuration.md#
 - README.md (README worker): state the home and state split, the drop-in, and that `machinectl` is no longer needed. README.md:1411 described the R2 token in a way that does not match a bucket-scoped Object Read & Write token; align it with `5088ea0`.
 - Resolved: a packaged host gets a real `job_image` from the installer (Option A); see "Packaged job_image default". The README worker applies the "README: Job image on packaged hosts" block.
 - `install.sh` and `postinstall.sh` each write the same drop-in; the three tests keep them equal, but a change must be made in both.
+- Add `--pull=never` to the job-time `login_refresh` and `login_exchange` containers, for consistency with the probes.

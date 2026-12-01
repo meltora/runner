@@ -347,6 +347,32 @@ and fails when `.goreleaser.yml` stops archiving `.release/job-image.txt` as
 `packaging/job-image.txt` in the `linux` archive. In Go,
 `internal/doctor/job_image_check_test.go` fails a `registry.example.com`
 placeholder `job_image` with the fix command and leaves real references alone.
+The startup path found by the 9974e68 VM proof is covered as follows. The
+install, postinstall and adoption tests assert the exact drop-in, whose
+`ExecStartPre` waits up to 90 s for `docker version` to answer on the runner's
+rootless socket, not only for the socket file. `internal/isolation/docker_wait_test.go`
+drives the daemon's Docker retry with a fake clock: backoff 500 ms, 1 s, 2 s up
+to 8 s, an immediate return for a daemon that answers, a 60 s bound even when
+each probe is slow, and a cancelled context. `TestNewWaitsForARootlessDockerDaemonThatIsStillStarting`
+starts the daemon against a fake `docker` whose first two `info` calls fail.
+`internal/isolation/job_image_pull_test.go` covers the explicit job image pull:
+an image already on the host is only inspected, a missing one is pulled with
+`docker pull --quiet` under the 30 minute bound with "pulling" and "pulled"
+progress, a failed or timed-out pull names the image, and an invalid reference
+never reaches `docker`. The probe argv tests (user mapping, provider CLI,
+ownership hand-off and reclaim) and `TestNestedSandboxProbeNeverPullsTheJobImage`
+and `TestContainerProviderVersionNeverPullsTheJobImage` require `--pull=never`
+on every probe container. `TestNewPullsAMissingJobImageExplicitlyBeforeTheProbes`
+and `TestNewRefusesWithTheReasonWhenTheJobImagePullFails` cover daemon start;
+`internal/doctor/job_image_pull_check_test.go` covers the doctor
+`job-image-pull` row, including that a failed pull starts no probe container.
+`internal/doctor/configured_runtime_test.go` skips the host `runtime-<provider>`
+lookup under docker isolation and keeps it under direct isolation.
+`legacy_adoption_test.sh` requires adoption to run `systemctl enable --now` for
+the updater socket only, and a rollback after step 8 to stop it again; it and
+`install_job_image_test.sh` require the "kept job_image <ref>" line when the
+installer keeps an operator's `job_image`, with "this release ships <ref>" when
+the release pins another image.
 The bootstrap test uses a fake signed release boundary to cover pinned and
 latest Linux installs plus the macOS development path. It proves that a valid
 two-binary Linux archive installs, while a missing updater, checksum mismatch,
