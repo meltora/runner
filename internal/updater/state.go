@@ -74,6 +74,18 @@ func (c *Coordinator) validateState(s durableState) error {
 	if failedCount == 4 && (!validDigest(s.FailedDigest) || !safeComponent(s.FailedReleaseID) || len(s.FailedReason) > maxPersistedErrorBytes) {
 		return fmt.Errorf("invalid failed release state")
 	}
+	if failedCount == 0 && (s.FailedArtifactDigest != "" || s.FailedVersion != "" || !s.FailedAt.IsZero()) {
+		return fmt.Errorf("failure details without a failed release")
+	}
+	if s.FailedArtifactDigest != "" && !validDigest(s.FailedArtifactDigest) {
+		return fmt.Errorf("invalid failed artifact digest")
+	}
+	if s.FailedVersion != "" && !safeComponent(s.FailedVersion) {
+		return fmt.Errorf("invalid failed version")
+	}
+	if s.PendingArtifactDigest != "" && !validDigest(s.PendingArtifactDigest) {
+		return fmt.Errorf("invalid pending artifact digest")
+	}
 	if s.ConsecutiveFailures > 32 {
 		return fmt.Errorf("invalid failure counter")
 	}
@@ -99,7 +111,7 @@ func (c *Coordinator) validateState(s durableState) error {
 	pendingMeta := s.UpdateID != "" && s.PendingSequence > 0 && validDigest(s.PendingDigest) && s.PendingVersion != ""
 	switch s.Phase {
 	case PhaseIdle:
-		if s.UpdateID != "" || s.PendingSequence != 0 || s.PendingDigest != "" || s.PendingVersion != "" || s.PendingPath != "" || s.PreviousTarget != "" || !s.HealthDeadline.IsZero() {
+		if s.UpdateID != "" || s.PendingSequence != 0 || s.PendingDigest != "" || s.PendingArtifactDigest != "" || s.PendingVersion != "" || s.PendingPath != "" || s.PreviousTarget != "" || !s.HealthDeadline.IsZero() {
 			return fmt.Errorf("idle state retains transaction fields")
 		}
 	case PhasePreparing:

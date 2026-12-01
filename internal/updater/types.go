@@ -144,30 +144,37 @@ type Status struct {
 	HealthDeadline  time.Time `json:"health_deadline,omitempty"`
 	LastError       string    `json:"last_error,omitempty"`
 	FailedReleaseID string    `json:"failed_release_id,omitempty"`
+	FailedVersion   string    `json:"failed_version,omitempty"`
+	FailedAt        time.Time `json:"failed_at,omitempty"`
+	FailedReason    string    `json:"failed_reason,omitempty"`
 }
 
 type durableState struct {
-	Schema              int       `json:"schema"`
-	Phase               Phase     `json:"phase"`
-	UpdateID            string    `json:"update_id,omitempty"`
-	Version             string    `json:"version,omitempty"`
-	Sequence            uint64    `json:"sequence,omitempty"`
-	ReleaseID           string    `json:"release_id,omitempty"`
-	PayloadDigest       string    `json:"payload_digest,omitempty"`
-	ObservedSequence    uint64    `json:"observed_sequence,omitempty"`
-	ObservedReleaseID   string    `json:"observed_release_id,omitempty"`
-	ObservedDigest      string    `json:"observed_digest,omitempty"`
-	PendingSequence     uint64    `json:"pending_sequence,omitempty"`
-	PendingDigest       string    `json:"pending_digest,omitempty"`
-	PendingVersion      string    `json:"pending_version,omitempty"`
-	PendingPath         string    `json:"pending_path,omitempty"`
-	PreviousTarget      string    `json:"previous_target,omitempty"`
-	HealthDeadline      time.Time `json:"health_deadline,omitempty"`
-	LastError           string    `json:"last_error,omitempty"`
-	FailedSequence      uint64    `json:"failed_sequence,omitempty"`
-	FailedDigest        string    `json:"failed_digest,omitempty"`
-	FailedReason        string    `json:"failed_reason,omitempty"`
-	FailedReleaseID     string    `json:"failed_release_id,omitempty"`
-	LastPrepareAttempt  time.Time `json:"last_prepare_attempt,omitempty"`
-	ConsecutiveFailures uint32    `json:"consecutive_failures,omitempty"`
+	Schema                int       `json:"schema"`
+	Phase                 Phase     `json:"phase"`
+	UpdateID              string    `json:"update_id,omitempty"`
+	Version               string    `json:"version,omitempty"`
+	Sequence              uint64    `json:"sequence,omitempty"`
+	ReleaseID             string    `json:"release_id,omitempty"`
+	PayloadDigest         string    `json:"payload_digest,omitempty"`
+	ObservedSequence      uint64    `json:"observed_sequence,omitempty"`
+	ObservedReleaseID     string    `json:"observed_release_id,omitempty"`
+	ObservedDigest        string    `json:"observed_digest,omitempty"`
+	PendingSequence       uint64    `json:"pending_sequence,omitempty"`
+	PendingDigest         string    `json:"pending_digest,omitempty"`
+	PendingVersion        string    `json:"pending_version,omitempty"`
+	PendingArtifactDigest string    `json:"pending_artifact_digest,omitempty"`
+	PendingPath           string    `json:"pending_path,omitempty"`
+	PreviousTarget        string    `json:"previous_target,omitempty"`
+	HealthDeadline        time.Time `json:"health_deadline,omitempty"`
+	LastError             string    `json:"last_error,omitempty"`
+	FailedSequence        uint64    `json:"failed_sequence,omitempty"`
+	FailedDigest          string    `json:"failed_digest,omitempty"`
+	FailedReason          string    `json:"failed_reason,omitempty"`
+	FailedReleaseID       string    `json:"failed_release_id,omitempty"`
+	FailedArtifactDigest  string    `json:"failed_artifact_digest,omitempty"`
+	FailedVersion         string    `json:"failed_version,omitempty"`
+	FailedAt              time.Time `json:"failed_at,omitempty"`
+	LastPrepareAttempt    time.Time `json:"last_prepare_attempt,omitempty"`
+	ConsecutiveFailures   uint32    `json:"consecutive_failures,omitempty"`
 }

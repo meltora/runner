@@ -185,6 +185,7 @@ func (c *Coordinator) Prepare(ctx context.Context, requestedUpdateID string) (St
 	state.PendingSequence = rel.Sequence
 	state.PendingDigest = rel.PayloadDigest
 	state.PendingVersion = rel.Version
+	state.PendingArtifactDigest = rel.SHA256
 	state.ObservedSequence = rel.Sequence
 	state.ObservedReleaseID = rel.ReleaseID
 	state.ObservedDigest = rel.PayloadDigest
@@ -432,6 +433,9 @@ func (c *Coordinator) finishUpdaterCommit(state durableState) error {
 	state.FailedDigest = ""
 	state.FailedReason = ""
 	state.FailedReleaseID = ""
+	state.FailedArtifactDigest = ""
+	state.FailedVersion = ""
+	state.FailedAt = time.Time{}
 	if err := c.saveState(state); err != nil {
 		return err
 	}
@@ -447,6 +451,9 @@ func (c *Coordinator) validateRelease(r Release, s durableState) error {
 		return fmt.Errorf("release sequence rollback")
 	}
 	if r.Sequence == s.FailedSequence && r.PayloadDigest == s.FailedDigest {
+		return ErrSuppressed
+	}
+	if s.FailedArtifactDigest != "" && r.SHA256 == s.FailedArtifactDigest {
 		return ErrSuppressed
 	}
 	if r.Sequence == s.ObservedSequence {
@@ -478,7 +485,7 @@ func (c *Coordinator) hit(name string) error {
 	return c.failpoint(name)
 }
 func statusFrom(s durableState) Status {
-	return Status{Phase: s.Phase, UpdateID: s.UpdateID, ReleaseID: s.ReleaseID, FailedReleaseID: s.FailedReleaseID, Version: first(s.PendingVersion, s.Version), Sequence: max(s.PendingSequence, s.Sequence), HealthDeadline: s.HealthDeadline, LastError: s.LastError}
+	return Status{Phase: s.Phase, UpdateID: s.UpdateID, ReleaseID: s.ReleaseID, FailedReleaseID: s.FailedReleaseID, FailedVersion: s.FailedVersion, FailedAt: s.FailedAt, FailedReason: s.FailedReason, Version: first(s.PendingVersion, s.Version), Sequence: max(s.PendingSequence, s.Sequence), HealthDeadline: s.HealthDeadline, LastError: s.LastError}
 }
 func first(a, b string) string {
 	if a != "" {
@@ -497,6 +504,7 @@ func (s *durableState) clearPending() {
 	s.PendingSequence = 0
 	s.PendingDigest = ""
 	s.PendingVersion = ""
+	s.PendingArtifactDigest = ""
 	s.PendingPath = ""
 	s.PreviousTarget = ""
 	s.HealthDeadline = time.Time{}

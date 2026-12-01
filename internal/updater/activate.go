@@ -71,6 +71,9 @@ func (c *Coordinator) rollback(ctx context.Context, state durableState, cause er
 	state.FailedDigest = state.PendingDigest
 	state.FailedReason = boundedError(cause)
 	state.FailedReleaseID = state.UpdateID
+	state.FailedArtifactDigest = state.PendingArtifactDigest
+	state.FailedVersion = state.PendingVersion
+	state.FailedAt = c.clock.Now().UTC()
 	if err := c.saveState(state); err != nil {
 		return fmt.Errorf("%v; persist rollback: %w", cause, err)
 	}
