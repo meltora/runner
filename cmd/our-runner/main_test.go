@@ -165,6 +165,19 @@ func TestRunCLICommonDispatch(t *testing.T) {
 	}
 }
 
+func TestRunCLIRefusesConflictingRenamedEnvironmentBeforeAnyCommand(t *testing.T) {
+	t.Setenv("MELTORA_RUNNER_DEVELOPMENT_TRUST_ROOTS_FILE", "/new/roots.json")
+	t.Setenv("OUR_RUNNER_DEVELOPMENT_TRUST_ROOTS_FILE", "/old/roots.json")
+	if err := checkRenamedEnvironment(); err == nil || !strings.Contains(err.Error(), "set only MELTORA_RUNNER_DEVELOPMENT_TRUST_ROOTS_FILE; OUR_RUNNER_DEVELOPMENT_TRUST_ROOTS_FILE is deprecated and differs") {
+		t.Fatalf("conflict was accepted: %v", err)
+	}
+	for _, args := range [][]string{{"version"}, {"doctor"}, {"start"}} {
+		if got := runCLI(args); got != 2 {
+			t.Fatalf("runCLI(%v)=%d want 2", args, got)
+		}
+	}
+}
+
 func TestSupportBundleCommand(t *testing.T) {
 	stateDir := t.TempDir()
 	if err := os.Chmod(stateDir, 0o700); err != nil {

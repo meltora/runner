@@ -82,6 +82,9 @@ func runSystemChecks(ctx context.Context, opts Options) Report {
 	r.Checks = append(r.Checks, checkControlPlaneDNS(opts.ControlPlaneURL))
 	r.Checks = append(r.Checks, checkControlPlaneTCP(ctx, opts.ControlPlaneURL))
 	r.Checks = append(r.Checks, checkCert(opts.StateDir))
+	if check, ok := checkLegacyStateDir(opts.StateDir); ok {
+		r.Checks = append(r.Checks, check)
+	}
 	r.Checks = append(r.Checks, checkBinary("git"))
 	r.Checks = append(r.Checks, checkGitVersion(ctx))
 	r.Checks = append(r.Checks, checkBinary("docker"))

@@ -224,19 +224,13 @@ func Normalize(in Config) Config {
 	return out
 }
 
-func defaultStateDir() string {
-	if d, err := os.UserConfigDir(); err == nil {
-		return filepath.Join(d, "our-runner")
-	}
-	return filepath.Join(os.TempDir(), "our-runner")
-}
-
 func Load(path string) (Config, error) {
 	cfg := Default()
 	data, err := safeio.ReadRegularFile(path, 4<<20, 0o027)
 	if err != nil {
 		return cfg, fmt.Errorf("read private config: %w", err)
 	}
+	cfg.StateDir = ""
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&cfg); err != nil {
@@ -246,7 +240,11 @@ func Load(path string) (Config, error) {
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return cfg, fmt.Errorf("parse config: multiple YAML documents are not allowed")
 	}
+	stateDirOmitted := cfg.StateDir == ""
 	cfg = Normalize(cfg)
+	if stateDirOmitted {
+		WarnIfLegacyDefaultStateDir(cfg.StateDir)
+	}
 	if err := cfg.Validate(); err != nil {
 		return cfg, err
 	}

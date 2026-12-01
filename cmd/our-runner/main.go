@@ -42,6 +42,10 @@ func runCLI(args []string) int {
 		usage()
 		return 2
 	}
+	if err := checkRenamedEnvironment(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 2
+	}
 	var err error
 	switch args[0] {
 	case "help", "--help", "-h":
@@ -178,6 +182,9 @@ func parseFlags(args []string) (flags, error) {
 	}
 	if f.stateDir == "" {
 		f.stateDir = config.Default().StateDir
+		if f.config == "" {
+			config.WarnIfLegacyDefaultStateDir(f.stateDir)
+		}
 	}
 	absolute, err := filepath.Abs(f.stateDir)
 	if err != nil {

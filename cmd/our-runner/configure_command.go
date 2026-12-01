@@ -135,6 +135,7 @@ func parseConfigureFlags(args []string) (configureOptions, error) {
 	}
 	if opts.stateDir == "" {
 		opts.stateDir = config.Default().StateDir
+		config.WarnIfLegacyDefaultStateDir(opts.stateDir)
 	}
 	absolute, err := filepath.Abs(opts.stateDir)
 	if err != nil {
