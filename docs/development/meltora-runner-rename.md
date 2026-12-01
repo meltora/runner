@@ -208,7 +208,56 @@ Documented limits (not changed):
 - Units and the tmpfiles entry are restored at 0644 root on rollback, whatever their original mode.
 - Adoption turns automatic updates on when the legacy `updater.yaml` is the shipped 0.4.4 default (by design, it replaces a legacy default file).
 - The updater socket is enabled without `--now` during adoption and starts with `meltora-runner` through `Wants=`.
-- `job_image`: the packaged unit runs `start --config /etc/meltora-runner/config.yaml`, so the job image comes from that file, and the copied `config.example.yaml` holds the placeholder `registry.example.com/...@sha256:aaaa...`. The dashboard delivers `job_image` only to a runner started with `--state-dir`. Neither the installer output nor the runner docs in this repository tell the operator to set a real job image. No default was added; this needs a decision.
+- `job_image` (resolved, see "Packaged job_image default"): a packaged host now gets the release's signed job image on a fresh install or over the placeholder, never over an operator value. A config with no `job_image` key, or with the placeholder on more than one line, is left as it is.
+
+## Packaged job_image default (Option A, 1 December 2026)
+
+Coordinator decision: Option A, the installer writes the release's job image. Conditions and how each is met:
+
+| Condition | Change | Tests (failure before the change) |
+| --- | --- | --- |
+| The release stamps the digest from `job-image.txt`; a check fails on a mismatch | `.goreleaser.yml` copies `.release/job-image.txt` into the `linux` archive as `packaging/job-image.txt` (`src`/`dst`/`strip_parent`, like `updater.yaml`). `release_artifacts_test.sh` requires the entry in both Linux archives and `cmp`s it against `.release/job-image.txt`, which it already checks against the `job-image.txt` entry in `checksums.txt`; Darwin archives must not carry it | `release_artifacts_fixture_test.sh`: missing copy (amd64, arm64), a different digest, a copy with a trailing newline, a Darwin copy, the GoReleaser entry and its place in the `linux` block (17 failures against `9b1459a`) |
+| `install.sh` writes `job_image` only on a fresh config or over the `registry.example.com` placeholder; never over an operator value, on reinstall or on adoption | `apply_job_image` after the config is in place: placeholder test is a case-insensitive `registry.example.com/` prefix (covers 0.4.4's `our-runner/job` and the current `meltora-runner/job` placeholder); an existing config is backed up through `back_up_update_file` (`config.yaml` joined `UPDATE_CONFIG_FILES`) and rolled back on failure | `install_job_image_test.sh`: fresh, fresh with flag, fresh without default (warning), snapshot package, placeholder replaced, quoted placeholder, reinstall keeps operator value, reinstall with flag warns; `legacy_adoption_test.sh`: `adopt-operator-job-image`, `adopt-operator-job-image-flag`, `adopt-placeholder-job-image`, `fail-placeholder-job-image` |
+| `--job-image <ref>` with strict OCI validation; digest preferred, tag accepted with a warning | Validated right after argument parsing, before any change: domain, lowercase path components, tag up to 128, `sha256:` digest of 64 lowercase hex, at most 512 bytes, no newline. `bootstrap.sh` passes `MELTORA_RUNNER_JOB_IMAGE` on as `--job-image` | `install_job_image_test.sh`: valid digest and registry-with-port references, tag-only references (warning), 22 invalid references including newline YAML injection, `$(id)`, backticks, quotes, spaces, uppercase path, short digest; missing flag value; a packaged file that is a link, oversized, tag-only or two lines. `bootstrap_test.sh`: "chosen job image" with and without `--no-auto-update` |
+| Doctor fails a placeholder row | `9b1459a` | `internal/doctor/job_image_check_test.go`, `cmd/meltora-runner/doctor_check_images_test.go` |
+| Docs | `docs/configuration.md#job_image`, `docs/TESTING.md`, the README block below | not applicable |
+
+Why stamping through the archive: the installer runs from the archive (`packaging/install.sh`) both under the bootstrap and on a manual tarball install, so a file beside it reaches both paths; the archive checksum is in the signed `checksums.txt`, so the default is covered by the same signature as the binary; the GoReleaser `src`/`dst` pattern already ships the rendered `updater.yaml` the same way; and the value is never typed by hand, because `release.yml` writes `.release/job-image.txt` from the `pinned:` line of the signed and verified job image build. Rejected: baking the digest into `install.sh` or `config.example.yaml` at build time (needs a templating step and a second source), and resolving it at install time from the `job-image.txt` asset (a network fetch the manual install does not do).
+
+Regression guards that cannot fail against the old installer, because the old installer never changed `job_image`: reinstall without the flag keeps the operator value, a config without a `job_image` key is untouched, adoption without the flag keeps the operator value, the two rollback cases (install and adoption with a placeholder) restore the snapshot, and the missing flag value (the old parser already refused unknown and incomplete arguments).
+
+`postinstall.sh` does not write `config.yaml`, so the rule does not apply to it; it was not changed, and the drop-in copies stay identical.
+
+Conflict to note: a tag-only `--job-image` is accepted with a warning as the condition requires, but `internal/config` refuses a non-digest `job_image` under Docker isolation (`job_image must be pinned by sha256 digest for docker isolation`), so such a runner does not start with `isolation: docker`. The warning says so.
+
+## README: Job image on packaged hosts
+
+Replace the sentence "Put that reference in the dashboard's `RUNNER_DEFAULT_JOB_IMAGE`." in the release section with the paragraph below, and add the second block to the Linux install section after the install command.
+
+```markdown
+Put that reference in the dashboard's `RUNNER_DEFAULT_JOB_IMAGE`. GoReleaser
+also copies the same file into each Linux archive as `packaging/job-image.txt`,
+and `packaging/tests/release_artifacts_test.sh` fails the release when that
+copy differs from `.release/job-image.txt`.
+```
+
+```markdown
+### Job image
+
+The installer sets `job_image` in `/etc/meltora-runner/config.yaml` to the job
+image of the release it came from (`packaging/job-image.txt`, the same value as
+the signed `job-image.txt` release asset). It does this only on a fresh install
+or when `job_image` still holds the `registry.example.com` placeholder, for
+example after an upgrade from 0.4.4. It never changes a `job_image` you set.
+
+To use another image, pass `--job-image <ref>` to `install.sh`, or set
+`MELTORA_RUNNER_JOB_IMAGE=<ref>` for the one-line install. Pin it by digest
+(`<registry>/<name>@sha256:<64 hex>`): a tag-only reference is accepted with a
+warning, but the runner refuses it when `isolation` is `docker`.
+
+`meltora-runner doctor` fails the `job-image` row while the placeholder is
+still set. See [docs/configuration.md](docs/configuration.md#job_image).
+```
 
 ## Release steps
 
@@ -232,5 +281,5 @@ Documented limits (not changed):
 - `scripts/check.sh test` runs `go test -race ./...` with the default 10 m per-package timeout. `internal/daemon` alone takes about 430 to 450 s under `-race` on an idle 16-core host. That time is spread over 2216 tests with no slow or hanging test. Concurrent test runs from other worktrees can push it past 10 m, so pass an explicit `-timeout 20m` (not changed here).
 - Run a real adoption once on a disposable Ubuntu VM before the production runner upgrade.
 - README.md (README worker): state the home and state split, the drop-in, and that `machinectl` is no longer needed. README.md:1411 described the R2 token in a way that does not match a bucket-scoped Object Read & Write token; align it with `5088ea0`.
-- Decide how a packaged host gets a real `job_image` (installer next step, README text, or delivery); see "Documented limits".
+- Resolved: a packaged host gets a real `job_image` from the installer (Option A); see "Packaged job_image default". The README worker applies the "README: Job image on packaged hosts" block.
 - `install.sh` and `postinstall.sh` each write the same drop-in; the three tests keep them equal, but a change must be made in both.

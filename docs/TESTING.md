@@ -31,9 +31,10 @@ Coverage and the packaging checks are run separately:
 ```sh
 go test -coverpkg=./... -coverprofile=coverage.out ./...
 go tool cover -func=coverage.out
-sh -n packaging/bootstrap.sh packaging/install.sh packaging/scripts/preinstall.sh packaging/scripts/postinstall.sh packaging/tests/postinstall_test.sh packaging/tests/bootstrap_test.sh packaging/tests/install_fakes.sh packaging/tests/install_test.sh packaging/tests/legacy_adoption_test.sh packaging/tests/systemd_test.sh packaging/tests/release_artifacts_test.sh packaging/scripts/prepare-release.sh packaging/tests/prepare_release_test.sh packaging/job-image/build.sh packaging/check-image-go/build.sh packaging/scripts/fresh-host-doctor.sh packaging/tests/fresh_host_doctor_test.sh packaging/scripts/refuse-published-tag.sh packaging/tests/published_tag_test.sh packaging/tests/check_image_go_build_test.sh
+sh -n packaging/bootstrap.sh packaging/install.sh packaging/scripts/preinstall.sh packaging/scripts/postinstall.sh packaging/tests/postinstall_test.sh packaging/tests/bootstrap_test.sh packaging/tests/install_fakes.sh packaging/tests/install_test.sh packaging/tests/install_job_image_test.sh packaging/tests/legacy_adoption_test.sh packaging/tests/systemd_test.sh packaging/tests/release_artifacts_test.sh packaging/tests/release_artifacts_fixture_test.sh packaging/scripts/prepare-release.sh packaging/tests/prepare_release_test.sh packaging/job-image/build.sh packaging/check-image-go/build.sh packaging/scripts/fresh-host-doctor.sh packaging/tests/fresh_host_doctor_test.sh packaging/scripts/refuse-published-tag.sh packaging/tests/published_tag_test.sh packaging/tests/check_image_go_build_test.sh
 sh packaging/tests/bootstrap_test.sh
 sh packaging/tests/install_test.sh
+sh packaging/tests/install_job_image_test.sh
 sh packaging/tests/legacy_adoption_test.sh
 sh packaging/tests/systemd_test.sh
 sh packaging/tests/prepare_release_test.sh
@@ -307,6 +308,35 @@ covers a pending update written by an older runner without a target version.
 the install fakes: it creates the state directory as `meltora-runner`, writes
 the exact `docker-host.conf` drop-in, leaves log files untouched, is idempotent,
 and refuses planted or swapped links for the home, log and state paths.
+The packaged job image default (see [configuration.md](configuration.md#job_image))
+is covered in four places. `packaging/tests/install_job_image_test.sh` runs
+`packaging/install.sh` against the install fakes: a fresh install writes the
+packaged `packaging/job-image.txt` into `job_image` and changes no other line;
+`--job-image` overrides it; a package without the file, or with the snapshot
+value `unpublished-snapshot`, keeps the placeholder and warns; an existing
+placeholder (quoted or with a comment) is replaced and the backup is removed; a
+failed install restores the placeholder config; a reinstall keeps an operator's
+`job_image` byte for byte, with or without `--job-image` (which then warns); a
+config without `job_image` is untouched. It also accepts digest references
+(registry with port, tag plus digest, underscores and dots in the path), accepts
+tag-only references with a warning, and refuses before any change an empty value,
+a newline YAML injection, a comment, quotes, `;`, `$(...)`, backticks, `|`, `&`,
+a backslash, spaces, a tab, a short or uppercase digest, an uppercase path, an
+empty path component, a missing name, a leading `-`, more than 512 characters,
+and a packaged `job-image.txt` that is multi-line, tag-only or not a reference.
+`legacy_adoption_test.sh` adopts a 0.4.4 host whose config holds an operator
+`job_image` (kept, also with `--job-image`, which warns), one whose config holds
+the 0.4.4 placeholder (replaced after the path rewrite, original kept in
+`config.yaml.pre-meltora`), and fails such an adoption after the replacement to
+prove the legacy host is restored byte for byte. `bootstrap_test.sh` forwards
+`MELTORA_RUNNER_JOB_IMAGE` as `--job-image`, and passes no flag without it.
+`release_artifacts_fixture_test.sh` fails the release check when a Linux archive
+lacks `packaging/job-image.txt`, when its copy differs from `.release/job-image.txt`
+(another digest, or a trailing blank line), or when the Darwin archive ships it,
+and fails when `.goreleaser.yml` stops archiving `.release/job-image.txt` as
+`packaging/job-image.txt` in the `linux` archive. In Go,
+`internal/doctor/job_image_check_test.go` fails a `registry.example.com`
+placeholder `job_image` with the fix command and leaves real references alone.
 The bootstrap test uses a fake signed release boundary to cover pinned and
 latest Linux installs plus the macOS development path. It proves that a valid
 two-binary Linux archive installs, while a missing updater, checksum mismatch,
