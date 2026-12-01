@@ -1479,4 +1479,4 @@ fi
 echo "next steps:"
 echo "  1. edit /etc/meltora-runner/config.yaml and enroll the runner"
 echo "  2. check the host: meltora-runner doctor --config /etc/meltora-runner/config.yaml"
-echo "  4. run doctor and start meltora-runner.service"
+echo "  3. start the runner: sudo systemctl start meltora-runner.service"
