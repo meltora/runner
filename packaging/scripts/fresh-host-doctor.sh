@@ -67,8 +67,9 @@ WORK=$(mktemp -d)
 code_installed=0
 cleanup() {
     if [ "$code_installed" -eq 1 ]; then
-        runuser -u meltora-runner -- rm -f "$CODE_TARGET" || rm -f "$CODE_TARGET"
         code_installed=0
+        runuser -u meltora-runner -- rm -f "$CODE_TARGET" || \
+            printf 'warning: could not remove %s; remove it with: sudo -u meltora-runner rm -f %s\n' "$CODE_TARGET" "$CODE_TARGET" >&2
     fi
     rm -rf "$WORK"
 }
@@ -94,14 +95,21 @@ case "$channel" in
     *) fail "installed meltora-runner is not a release build (channel ${channel:-unknown})" ;;
 esac
 
+runner_uid=$(id -u meltora-runner)
+printf '%s\n' "$runner_uid" | grep -Eqx '[0-9]+' || fail "cannot read the UID of meltora-runner"
 code_installed=1
-install -o meltora-runner -g meltora-runner -m 0600 "$CODE_FILE" "$CODE_TARGET"
+runuser -u meltora-runner -- tee "$CODE_TARGET" < "$CODE_FILE" > /dev/null || fail "meltora-runner could not write $CODE_TARGET"
+runuser -u meltora-runner -- chmod 0600 "$CODE_TARGET" || fail "meltora-runner could not make $CODE_TARGET private"
+code_stat=$(stat -c '%F %u %a' "$CODE_TARGET" 2>/dev/null) || code_stat=missing
+[ "$code_stat" = "regular file $runner_uid 600" ] || \
+    fail "$CODE_TARGET is '$code_stat', expected 'regular file $runner_uid 600'; refusing to enroll"
 enrolled=0
 runuser -u meltora-runner -- "$RUNNER" enroll --state-dir "$STATE_DIR" --code-file "$CODE_TARGET" --url "$CONTROL_PLANE_URL" && enrolled=1
-runuser -u meltora-runner -- rm -f "$CODE_TARGET" && code_installed=0
+runuser -u meltora-runner -- rm -f "$CODE_TARGET" || \
+    fail "could not remove $CODE_TARGET; remove it with: sudo -u meltora-runner rm -f $CODE_TARGET"
+code_installed=0
 [ "$enrolled" -eq 1 ] || fail "enrollment failed; create a new one-time code in the dashboard and retry"
 
-runner_uid=$(id -u meltora-runner)
 if [ -n "$CONFIG" ]; then
     set -- --config "$CONFIG"
 else

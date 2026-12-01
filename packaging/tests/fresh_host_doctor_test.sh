@@ -29,6 +29,8 @@ stub() {
 
 stub id 'case "$*" in "-u") printf "%s\n" "${FRESH_TEST_EUID:-0}" ;; "-u meltora-runner") printf "%s\n" 991 ;; *) exit 1 ;; esac'
 stub install 'printf "install %s\n" "$*" >> "$FRESH_TEST_LOG"'
+stub rm 'printf "root-rm %s\n" "$*" >> "$FRESH_TEST_LOG"; exec /bin/rm "$@"'
+stub stat 'printf "root-stat %s\n" "$*" >> "$FRESH_TEST_LOG"; printf "%s\n" "${FRESH_TEST_CODE_STAT:-regular file 991 600}"'
 stub systemctl 'case "$*" in "is-enabled meltora-runner.service") printf "%s\n" "${FRESH_TEST_SERVICE_STATE:-enabled}" ;; "is-active meltora-runner-updater.socket") printf "%s\n" "${FRESH_TEST_SOCKET_STATE:-active}" ;; *) exit 1 ;; esac'
 for tool in curl tar loginctl dockerd-rootless-setuptool.sh newuidmap newgidmap docker; do
     stub "$tool" 'exit 0'
@@ -41,6 +43,8 @@ case "$*" in
     *" version") printf 'meltora-runner %s\nchannel: %s\n' "${FRESH_TEST_INSTALLED_VERSION:-1.2.3}" "${FRESH_TEST_CHANNEL:-production}" ;;
     *" enroll "*) if [ "${FRESH_TEST_INTERRUPT_ENROLL:-0}" = 1 ]; then kill -TERM "$PPID"; fi; exit 0 ;;
     *" doctor "*) cat "$FRESH_TEST_DOCTOR_OUTPUT"; exit "${FRESH_TEST_DOCTOR_STATUS:-0}" ;;
+    "-u meltora-runner -- tee "*) cat > "$FRESH_TEST_CODE_COPY"; exit 0 ;;
+    "-u meltora-runner -- rm "*) [ "${FRESH_TEST_RUNNER_RM_FAILS:-0}" = 0 ] || exit 1; exit 0 ;;
     *) exit 0 ;;
 esac
 EOF
@@ -57,6 +61,8 @@ CODE="$TEST_ROOT/enrollment-code"
 printf '%s\n' 'one-time-code' > "$CODE"
 OS_RELEASE="$TEST_ROOT/os-release"
 DOCTOR_OUTPUT="$TEST_ROOT/doctor.out"
+CODE_COPY="$TEST_ROOT/runner-code-copy"
+TARGET_PATH=/var/lib/meltora-runner/state/enrollment-code
 
 green_doctor() {
     cat > "$DOCTOR_OUTPUT" <<'EOF'
@@ -80,7 +86,8 @@ run_check() {
         FRESH_TEST_DOCTOR_STATUS="${DOCTOR_STATUS:-0}" FRESH_TEST_EUID="${EUID_OVERRIDE:-0}" \
         FRESH_TEST_INSTALLED_VERSION="${INSTALLED_VERSION:-1.2.3}" FRESH_TEST_CHANNEL="${INSTALLED_CHANNEL:-production}" \
         FRESH_TEST_SERVICE_STATE="${SERVICE_STATE:-enabled}" FRESH_TEST_SOCKET_STATE="${SOCKET_STATE:-active}" \
-        FRESH_TEST_INTERRUPT_ENROLL="${INTERRUPT_ENROLL:-0}" \
+        FRESH_TEST_INTERRUPT_ENROLL="${INTERRUPT_ENROLL:-0}" FRESH_TEST_CODE_COPY="$CODE_COPY" \
+        FRESH_TEST_CODE_STAT="${CODE_STAT:-regular file 991 600}" FRESH_TEST_RUNNER_RM_FAILS="${RUNNER_RM_FAILS:-0}" \
         FRESH_HOST_OS_RELEASE="$OS_RELEASE" \
         sh "$CHECK" --version "${VERSION_ARG:-v1.2.3}" --installer "$INSTALLER" \
         --installer-sha256 "${SHA_ARG:-$INSTALLER_SHA}" --url "${URL_ARG:-https://control.example.test}" \
@@ -121,6 +128,36 @@ doctor_line=$(grep -n ' doctor ' "$LOG" | cut -d: -f1)
 executed=$(sed -n 's/^installer path=//p' "$LOG")
 [ -n "$executed" ] && [ "$executed" != "$INSTALLER" ] || fail "the installer ran from the operator path, not a private copy: $executed"
 [ ! -e "$executed" ] || fail "the private installer copy was left behind: $executed"
+assert_root_kept_out() {
+    if grep -q '^install ' "$LOG"; then
+        fail "$1: root wrote into the runner-owned state directory: $(grep '^install ' "$LOG")"
+    fi
+    if grep '^root-rm ' "$LOG" | grep -Fq "$TARGET_PATH"; then
+        fail "$1: root removed a path in the runner-owned state directory: $(grep '^root-rm ' "$LOG")"
+    fi
+}
+assert_root_kept_out 'green host'
+grep -Fqx "runuser -u meltora-runner -- tee $TARGET_PATH" "$LOG" || fail "the enrollment code was not written as meltora-runner: $(cat "$LOG")"
+cmp -s "$CODE" "$CODE_COPY" || fail 'the runner did not receive the enrollment code on standard input'
+grep -Fqx "runuser -u meltora-runner -- chmod 0600 $TARGET_PATH" "$LOG" || fail "the enrollment code copy was not made 0600 as meltora-runner"
+grep -Fqx "root-stat -c %F %u %a $TARGET_PATH" "$LOG" || fail "the enrollment code copy was not checked with stat: $(cat "$LOG")"
+tee_line=$(grep -n -- '-- tee ' "$LOG" | cut -d: -f1)
+stat_line=$(grep -n '^root-stat ' "$LOG" | cut -d: -f1)
+enroll_line=$(grep -n ' enroll ' "$LOG" | cut -d: -f1)
+[ "$tee_line" -lt "$stat_line" ] && [ "$stat_line" -lt "$enroll_line" ] || fail 'the code copy was not written and checked before enrollment'
+
+for swapped in 'symbolic link 991 777' 'regular file 0 600' 'regular file 991 644' 'directory 991 700'; do
+    reset
+    CODE_STAT=$swapped expect_refused "an enrollment code copy that is '$swapped'" 'refusing to enroll'
+    grep -q ' enroll ' "$LOG" && fail "enrollment ran with a code copy that is '$swapped'"
+    grep -Fqx "runuser -u meltora-runner -- rm -f $TARGET_PATH" "$LOG" || fail "the '$swapped' code path was not removed as meltora-runner"
+    assert_root_kept_out "a code copy that is '$swapped'"
+done
+
+reset
+RUNNER_RM_FAILS=1 expect_refused 'a code copy that meltora-runner cannot remove' "could not remove $TARGET_PATH"
+assert_root_kept_out 'a code copy that meltora-runner cannot remove'
+grep -Fq "sudo -u meltora-runner rm -f $TARGET_PATH" "$TEST_ROOT/out" || fail "the manual removal command is missing: $(cat "$TEST_ROOT/out")"
 
 reset
 SERVICE_STATE=disabled expect_refused "a service that the installer did not enable" "meltora-runner.service is not enabled"
