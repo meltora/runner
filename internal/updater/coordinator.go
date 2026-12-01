@@ -337,7 +337,7 @@ func (c *Coordinator) Health(ctx context.Context, updateID, version string) erro
 		return err
 	}
 	if state.Phase == PhaseCommittingUpdater && updateID == state.UpdateID && version == state.PendingVersion {
-		if err := atomicSymlink(filepath.Join(state.PendingPath, "our-runner-updater"), c.cfg.UpdaterCurrentLink); err != nil {
+		if err := atomicSymlink(filepath.Join(state.PendingPath, UpdaterBinary), c.cfg.UpdaterCurrentLink); err != nil {
 			return err
 		}
 		return c.finishUpdaterCommit(state)
@@ -361,7 +361,7 @@ func (c *Coordinator) Health(ctx context.Context, updateID, version string) erro
 	if err := c.hit("after_health_commit"); err != nil {
 		return err
 	}
-	if err := atomicSymlink(filepath.Join(state.PendingPath, "our-runner-updater"), c.cfg.UpdaterCurrentLink); err != nil {
+	if err := atomicSymlink(filepath.Join(state.PendingPath, UpdaterBinary), c.cfg.UpdaterCurrentLink); err != nil {
 		return err
 	}
 	if err := c.hit("after_updater_switch"); err != nil {
@@ -417,7 +417,7 @@ func (c *Coordinator) Recover(ctx context.Context) error {
 		}
 		return c.rollback(ctx, state, fmt.Errorf("health deadline expired"))
 	case PhaseCommittingUpdater:
-		if err := atomicSymlink(filepath.Join(state.PendingPath, "our-runner-updater"), c.cfg.UpdaterCurrentLink); err != nil {
+		if err := atomicSymlink(filepath.Join(state.PendingPath, UpdaterBinary), c.cfg.UpdaterCurrentLink); err != nil {
 			return err
 		}
 		return c.finishUpdaterCommit(state)

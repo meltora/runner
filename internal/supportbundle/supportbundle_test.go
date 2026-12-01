@@ -33,6 +33,9 @@ func TestCreateExcludesSecrets(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	defer func() { _ = os.Remove(out) }()
+	if name := filepath.Base(out); !strings.HasPrefix(name, "meltora-runner-support-") || !strings.HasSuffix(name, ".tar.gz") {
+		t.Fatalf("bundle name = %q", name)
+	}
 
 	f, err := os.Open(out)
 	if err != nil {

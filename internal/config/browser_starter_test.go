@@ -16,7 +16,7 @@ func TestBrowserStarterConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("browser-generated configuration did not load: %v", err)
 	}
-	if cfg.ControlPlaneURL != "wss://gateway.example.test/runner" || cfg.StateDir != "/var/lib/our-runner" || cfg.Provider != "codex" {
+	if cfg.ControlPlaneURL != "wss://gateway.example.test/runner" || cfg.StateDir != "/var/lib/meltora-runner" || cfg.Provider != "codex" {
 		t.Fatal("host or runtime configuration changed across the browser/Go boundary")
 	}
 	if cfg.Isolation != "docker" || cfg.JobNetwork != "none" || cfg.AllowUnsafeDirect || len(cfg.Checks) != 0 {

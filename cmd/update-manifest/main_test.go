@@ -24,7 +24,7 @@ func TestGenerateAndAssembleDetachedKMSSignature(t *testing.T) {
 	}
 	records := make([]map[string]any, 0, 2)
 	for _, arch := range []string{"amd64", "arm64"} {
-		name := "our-runner-update_1.4.0_linux_" + arch + ".tar.gz"
+		name := "meltora-runner-update_1.4.0_linux_" + arch + ".tar.gz"
 		path := filepath.Join(dist, name)
 		contents := []byte("release archive " + arch)
 		if err := os.WriteFile(path, contents, 0o600); err != nil {

@@ -32,7 +32,7 @@ func networkContainersJSON(entries ...[2]string) string {
 func TestDockerCLINetworkContainersReportsOrphanedEndpointNames(t *testing.T) {
 	orphan := "ep-" + strings.Repeat("ab12", 16)
 	installFakeDocker(t, "echo '"+networkContainersJSON(
-		[2]string{missingTestContainer, "our-runner-job-container"},
+		[2]string{missingTestContainer, "meltora-runner-job-container"},
 		[2]string{orphan, "our-preview-0123456789ab-gateway"},
 		[2]string{"ep-89abcdef0123", "stale.endpoint_1"},
 	)+"'")

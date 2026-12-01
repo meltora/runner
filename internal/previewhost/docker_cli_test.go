@@ -417,7 +417,7 @@ log="$(dirname "$0")/calls.log"
 case "$*" in
 "network ls"*) echo ` + name + ` ;;
 *Labels*) printf '"` + name + `"\t{"com.ourplatform.attempt-id":"attempt-1","com.ourplatform.preview-job-network":"runner-1"}\n' ;;
-*Containers*) echo '{"0123456789abcdef":{"Name":"our-runner-job-container","EndpointID":"1"},"` + orphan + `":{"Name":"` + stale + `","EndpointID":"2"}}' ;;
+*Containers*) echo '{"0123456789abcdef":{"Name":"meltora-runner-job-container","EndpointID":"1"},"` + orphan + `":{"Name":"` + stale + `","EndpointID":"2"}}' ;;
 "network disconnect --force ` + name + ` ` + stale + `") echo 'Error response from daemon: endpoint ` + stale + ` not found' >&2; exit 1 ;;
 "network disconnect"*) ;;
 "network rm"*)

@@ -1,4 +1,4 @@
-// our-runner-updater is the root-owned, capability-poor update service.
+// meltora-runner-updater is the root-owned, capability-poor update service.
 package main
 
 import (
@@ -62,14 +62,27 @@ type fileConfig struct {
 	RetainVersions     int      `yaml:"retain_versions"`
 }
 
-func main() { os.Exit(run(os.Args[1:])) }
+const legacyUpdaterName = "our-runner-updater"
+
+func main() { os.Exit(runEntry(os.Args, os.Stderr)) }
+
+func runEntry(argv []string, warnings io.Writer) int {
+	if len(argv) > 0 && filepath.Base(argv[0]) == legacyUpdaterName {
+		fmt.Fprintf(warnings, "%s is now %s; the %s name will be removed in the next minor release\n", legacyUpdaterName, updater.UpdaterBinary, legacyUpdaterName)
+	}
+	if len(argv) == 0 {
+		return run(nil)
+	}
+	return run(argv[1:])
+}
+
 func run(args []string) int {
 	if len(args) == 1 && (args[0] == "version" || args[0] == "--version") {
-		fmt.Println("our-runner-updater", version)
+		fmt.Println(updater.UpdaterBinary, version)
 		return 0
 	}
 	if len(args) != 3 || args[0] != "serve" || args[1] != "--config" || args[2] == "" {
-		fmt.Fprintln(os.Stderr, "usage: our-runner-updater serve --config /etc/our-runner/updater.yaml")
+		fmt.Fprintln(os.Stderr, "usage: meltora-runner-updater serve --config /etc/meltora-runner/updater.yaml")
 		return 2
 	}
 	if getEUID() != 0 {
@@ -190,7 +203,7 @@ func validateConfig(c fileConfig) error {
 	if !c.Enabled {
 		return nil
 	}
-	if c.ManifestURL == "" || c.Channel == "" || c.TrustFile != "/etc/our-runner/update-trust.json" || c.ExpectedRunnerUser != "our-runner" || len(c.AllowedOrigins) == 0 {
+	if c.ManifestURL == "" || c.Channel == "" || c.TrustFile != updater.DefaultTrustFile || c.ExpectedRunnerUser != updater.DefaultRunnerUser || len(c.AllowedOrigins) == 0 {
 		return fmt.Errorf("enabled updater requires manifest_url, channel, fixed trust_file, allowed_origins, and expected_runner_user")
 	}
 	if u, err := url.Parse(c.ManifestURL); err != nil || u.Scheme != "https" || u.Host == "" {
@@ -231,7 +244,7 @@ func activationListener(getenv func(string) string, pid int, fileAt func(uintptr
 	if err != nil || fds != 1 {
 		return nil, false, fmt.Errorf("exactly one activated socket is required")
 	}
-	file := fileAt(3, "our-runner-updater.socket")
+	file := fileAt(3, "meltora-runner-updater.socket")
 	if file == nil {
 		return nil, false, fmt.Errorf("activated socket fd 3 is unavailable")
 	}

@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const storeProbeLabel = "our-runner-classic-probe"
+const storeProbeLabel = "meltora-runner-classic-probe"
 
 func runStoreProbeDocker(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "docker", args...)

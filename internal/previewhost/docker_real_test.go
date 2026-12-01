@@ -48,8 +48,8 @@ func pinnedBusybox(t *testing.T) string {
 
 func staticRunner(t *testing.T) string {
 	t.Helper()
-	output := filepath.Join(t.TempDir(), "our-runner")
-	cmd := exec.Command("go", "build", "-o", output, "./cmd/our-runner")
+	output := filepath.Join(t.TempDir(), "meltora-runner")
+	cmd := exec.Command("go", "build", "-o", output, "./cmd/meltora-runner")
 	cmd.Dir = filepath.Join("..", "..")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if combined, err := cmd.CombinedOutput(); err != nil {

@@ -13,7 +13,7 @@ import (
 
 const (
 	testAttemptID    = "attempt-1"
-	testJobContainer = "our-runner-job-container"
+	testJobContainer = "meltora-runner-job-container"
 )
 
 func addJobContainer(h *harness, name string) {
@@ -243,8 +243,8 @@ func TestLeakedJobNetworkIsNeverAttachedToAnotherJob(t *testing.T) {
 	h := attachedHarness(t)
 	leaked := JobNetworkName(testRunnerID, testAttemptID)
 	before := len(h.engine.Connects())
-	addJobContainer(h, "our-runner-other-job")
-	if err := h.controller.AttachJob(context.Background(), testPreviewID, "attempt-2", "our-runner-other-job"); err != nil {
+	addJobContainer(h, "meltora-runner-other-job")
+	if err := h.controller.AttachJob(context.Background(), testPreviewID, "attempt-2", "meltora-runner-other-job"); err != nil {
 		t.Fatal(err)
 	}
 	own := JobNetworkName(testRunnerID, "attempt-2")
@@ -256,7 +256,7 @@ func TestLeakedJobNetworkIsNeverAttachedToAnotherJob(t *testing.T) {
 			t.Fatalf("second job connected to %s: %+v", connect.network, connect)
 		}
 	}
-	if endpoints := h.engine.Endpoints(leaked); slices.Contains(endpoints, "our-runner-other-job") {
+	if endpoints := h.engine.Endpoints(leaked); slices.Contains(endpoints, "meltora-runner-other-job") {
 		t.Fatalf("leaked network endpoints = %v", endpoints)
 	}
 	if spec := h.engine.Networks()[own]; spec.Labels[LabelAttemptID] != "attempt-2" {
@@ -266,8 +266,8 @@ func TestLeakedJobNetworkIsNeverAttachedToAnotherJob(t *testing.T) {
 
 func TestSweepJobNetworksKeepsActiveAttempt(t *testing.T) {
 	h := attachedHarness(t)
-	addJobContainer(h, "our-runner-other-job")
-	if err := h.controller.AttachJob(context.Background(), testPreviewID, "attempt-2", "our-runner-other-job"); err != nil {
+	addJobContainer(h, "meltora-runner-other-job")
+	if err := h.controller.AttachJob(context.Background(), testPreviewID, "attempt-2", "meltora-runner-other-job"); err != nil {
 		t.Fatal(err)
 	}
 	foreign := NetworkSpec{Name: JobNetworkName("runner-other", "attempt-3"), Labels: JobNetworkLabels("runner-other", "attempt-3"), Internal: true}

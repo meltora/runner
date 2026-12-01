@@ -21,7 +21,7 @@ func restrictedConfigureDelivery(t *testing.T, runnerID string) []byte {
 	}
 	document := body["config"].(map[string]any)
 	document["job_network"] = "restricted"
-	document["job_network_name"] = "our-runner-jobs-dev"
+	document["job_network_name"] = "meltora-runner-jobs-dev"
 	document["egress_policy_id"] = "local-dev-egress-not-enforced"
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -49,8 +49,8 @@ func TestConfigureSummaryNamesTheJobNetwork(t *testing.T) {
 			[]string{"Job network: none (jobs have no network access)\n"}},
 		"absent": {remoteconfig.Remote{Isolation: "docker", JobImage: configureJobImage},
 			[]string{"Job network: none (jobs have no network access)\n"}},
-		"restricted": {remoteconfig.Remote{Isolation: "docker", JobImage: configureJobImage, JobNetwork: "restricted", JobNetworkName: "our-runner-jobs-dev", EgressPolicyID: "local-dev-egress-not-enforced"},
-			[]string{"Job network: restricted, Docker network our-runner-jobs-dev, egress policy local-dev-egress-not-enforced (checked against the network labels at start)\n"}},
+		"restricted": {remoteconfig.Remote{Isolation: "docker", JobImage: configureJobImage, JobNetwork: "restricted", JobNetworkName: "meltora-runner-jobs-dev", EgressPolicyID: "local-dev-egress-not-enforced"},
+			[]string{"Job network: restricted, Docker network meltora-runner-jobs-dev, egress policy local-dev-egress-not-enforced (checked against the network labels at start)\n"}},
 		"direct": {remoteconfig.Remote{Isolation: "direct", AllowUnsafeDirect: true}, nil},
 	} {
 		var output bytes.Buffer
@@ -69,13 +69,13 @@ func TestConfigureStoresAndReloadsTheRestrictedJobNetwork(t *testing.T) {
 	if err := h.run("", false, "--non-interactive"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(h.output.String(), "Job network: restricted, Docker network our-runner-jobs-dev, egress policy local-dev-egress-not-enforced") {
+	if !strings.Contains(h.output.String(), "Job network: restricted, Docker network meltora-runner-jobs-dev, egress policy local-dev-egress-not-enforced") {
 		t.Fatalf("output = %s", h.output.String())
 	}
 	h.respond(http.StatusServiceUnavailable, []byte(`{"code":"unavailable"}`))
 	warnings := &bytes.Buffer{}
 	cfg, err := loadStateDirConfiguration(context.Background(), h.stateDir, warnings)
-	if err != nil || cfg.JobNetwork != "restricted" || cfg.JobNetworkName != "our-runner-jobs-dev" || cfg.EgressPolicyID != "local-dev-egress-not-enforced" {
+	if err != nil || cfg.JobNetwork != "restricted" || cfg.JobNetworkName != "meltora-runner-jobs-dev" || cfg.EgressPolicyID != "local-dev-egress-not-enforced" {
 		t.Fatalf("cached cfg = %+v err = %v", cfg, err)
 	}
 	var captured doctor.Options
@@ -97,7 +97,7 @@ func TestConfigureStoresAndReloadsTheRestrictedJobNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if captured.JobNetwork != "restricted" || captured.JobNetworkName != "our-runner-jobs-dev" || captured.EgressPolicyID != "local-dev-egress-not-enforced" {
+	if captured.JobNetwork != "restricted" || captured.JobNetworkName != "meltora-runner-jobs-dev" || captured.EgressPolicyID != "local-dev-egress-not-enforced" {
 		t.Fatalf("doctor options = %+v", captured)
 	}
 }

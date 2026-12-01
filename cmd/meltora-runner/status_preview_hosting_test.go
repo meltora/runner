@@ -45,11 +45,11 @@ func TestStatusReportShowsPreviewHosting(t *testing.T) {
 		want  string
 	}{
 		"not configured": {
-			want: "preview hosting: off (no runner.local.yaml; run our-runner configure --preview-hosting on, or set preview_hosting.enabled in the --config file)",
+			want: "preview hosting: off (no runner.local.yaml; run meltora-runner configure --preview-hosting on, or set preview_hosting.enabled in the --config file)",
 		},
 		"disabled": {
 			write: func(t *testing.T, stateDir string) { saveStatusLocal(t, stateDir, config.PreviewHostingConfig{}) },
-			want:  "preview hosting: off (not enabled in runner.local.yaml; run our-runner configure --preview-hosting on)",
+			want:  "preview hosting: off (not enabled in runner.local.yaml; run meltora-runner configure --preview-hosting on)",
 		},
 		"enabled": {
 			write: func(t *testing.T, stateDir string) {

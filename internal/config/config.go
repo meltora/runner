@@ -110,7 +110,7 @@ func Default() Config {
 		JournalRetentionDays:       30,
 		JournalMaxMB:               512,
 		JobNetwork:                 "none",
-		UpdateSocketPath:           "/run/our-runner-updater/control.sock",
+		UpdateSocketPath:           "/run/meltora-runner-updater/control.sock",
 		EgressPolicyVerifierSocket: "/run/our-runner-egress/policy.sock",
 		PreviewHosting:             defaultPreviewHosting(),
 	}

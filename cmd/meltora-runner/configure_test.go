@@ -177,7 +177,7 @@ func TestConfigureNonInteractiveWritesPrivateFilesAndNeverAnchorsPackKeys(t *tes
 		t.Fatalf("local = %+v", local)
 	}
 	out := h.output.String()
-	for _, want := range []string{h.runnerID, "docker", configureJobImage, "Provider: Claude Code", "1 included", "1 omitted", "Platform trust: no signed key set delivered yet", "CLAUDE_CONFIG_DIR", "our-runner start"} {
+	for _, want := range []string{h.runnerID, "docker", configureJobImage, "Provider: Claude Code", "1 included", "1 omitted", "Platform trust: no signed key set delivered yet", "CLAUDE_CONFIG_DIR", "Start the runner with: meltora-runner start"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output missing %q:\n%s", want, out)
 		}
@@ -349,7 +349,7 @@ func TestConfigureRequiresEnrollmentATerminalAndValidFlags(t *testing.T) {
 		return nil, errors.New("unexpected fetch")
 	}}
 	stateDir := filepath.Join(t.TempDir(), "state")
-	if err := cmdConfigureWithDependencies([]string{"--gateway", "wss://gateway.example.test", "--state-dir", stateDir}, deps); err == nil || !strings.Contains(err.Error(), "not enrolled; run our-runner enroll first") {
+	if err := cmdConfigureWithDependencies([]string{"--gateway", "wss://gateway.example.test", "--state-dir", stateDir}, deps); err == nil || !strings.Contains(err.Error(), "not enrolled; run meltora-runner enroll first") {
 		t.Fatalf("err = %v", err)
 	}
 	h := newConfigureHarness(t)
@@ -423,7 +423,7 @@ func TestStateDirModesLoadTheMergedConfiguration(t *testing.T) {
 
 func TestStateDirModesExplainMissingConfiguration(t *testing.T) {
 	h := newConfigureHarness(t)
-	if err := cmdStart([]string{"--state-dir", h.stateDir}); err == nil || !strings.Contains(err.Error(), "run our-runner configure first") {
+	if err := cmdStart([]string{"--state-dir", h.stateDir}); err == nil || !strings.Contains(err.Error(), "run meltora-runner configure first") {
 		t.Fatalf("start err = %v", err)
 	}
 	err := cmdDoctorWithDependencies([]string{"--state-dir", h.stateDir}, doctorCommandDependencies{
@@ -434,7 +434,7 @@ func TestStateDirModesExplainMissingConfiguration(t *testing.T) {
 		run:    func(context.Context, doctor.Options) doctor.Report { return doctor.Report{} },
 		output: &bytes.Buffer{},
 	})
-	if err == nil || !strings.Contains(err.Error(), "run our-runner configure first") {
+	if err == nil || !strings.Contains(err.Error(), "run meltora-runner configure first") {
 		t.Fatalf("doctor err = %v", err)
 	}
 	if err := cmdStart([]string{"--config", filepath.Join(t.TempDir(), "runner.yaml"), "--state-dir", h.stateDir}); err == nil || !strings.Contains(err.Error(), "cannot be combined") {

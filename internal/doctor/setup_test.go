@@ -226,7 +226,7 @@ func TestConfiguredSetupReportsPreviewHosting(t *testing.T) {
 		t.Fatalf("enabled = %+v", check)
 	}
 	off := RunWithDependencies(context.Background(), Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "docker"}, setupDependencies())
-	want = "disabled: preview_hosting.enabled is not set; run our-runner configure --preview-hosting on, or set it in the --config file"
+	want = "disabled: preview_hosting.enabled is not set; run meltora-runner configure --preview-hosting on, or set it in the --config file"
 	if check := findCheck(t, off, "preview-hosting"); check.Status != Skip || check.Detail != want {
 		t.Fatalf("disabled = %+v", check)
 	}

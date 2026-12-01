@@ -123,7 +123,7 @@ func TestReloadEvictsARevokedAgentPackArchiveWithoutARestart(t *testing.T) {
 	if _, err := os.Lstat(keptPath); err != nil {
 		t.Fatalf("unrevoked archive %s removed: %v", keptDigest, err)
 	}
-	if output := logs.String(); !strings.Contains(output, digest) || !strings.Contains(output, "evicted=1") || strings.Contains(output, "restart our-runner") {
+	if output := logs.String(); !strings.Contains(output, digest) || !strings.Contains(output, "evicted=1") || strings.Contains(output, "restart meltora-runner") {
 		t.Fatalf("logs = %s", output)
 	}
 	job := v1.JobSpec{AgentPack: &v1.AgentPackRef{KeyID: "key-2", Digest: digest}, AgentPackAuthority: &v1.SignedAgentPackAuthority{}}

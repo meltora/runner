@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const pullNeverImage = "our-runner-check-go:v1@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+const pullNeverImage = "meltora-runner-check-go:v1@sha256:3333333333333333333333333333333333333333333333333333333333333333"
 
 func pullNeverPolicies() map[string]Policy {
 	return map[string]Policy{

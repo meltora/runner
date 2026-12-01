@@ -10,7 +10,7 @@ import (
 func restrictedConfig() map[string]any {
 	config := dockerConfig()
 	config["job_network"] = "restricted"
-	config["job_network_name"] = "our-runner-jobs-dev"
+	config["job_network_name"] = "meltora-runner-jobs-dev"
 	config["egress_policy_id"] = "local-dev-egress-not-enforced"
 	return config
 }
@@ -21,7 +21,7 @@ func TestParseDeliveryAcceptsRestrictedJobNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	remote := delivery.Remote
-	if remote.JobNetwork != "restricted" || remote.JobNetworkName != "our-runner-jobs-dev" || remote.EgressPolicyID != "local-dev-egress-not-enforced" {
+	if remote.JobNetwork != "restricted" || remote.JobNetworkName != "meltora-runner-jobs-dev" || remote.EgressPolicyID != "local-dev-egress-not-enforced" {
 		t.Fatalf("remote = %+v", remote)
 	}
 	for _, value := range []string{"a", strings.Repeat("a", 128), "Net_1.x-y", "9net"} {
@@ -103,10 +103,10 @@ func TestParseDeliveryRejectsInvalidRestrictedJobNetworks(t *testing.T) {
 
 func TestParseDeliveryRejectsNetworkKeysUnderDirectIsolation(t *testing.T) {
 	for name, keys := range map[string]map[string]any{
-		"restricted triple": {"job_network": "restricted", "job_network_name": "our-runner-jobs-dev", "egress_policy_id": "policy"},
+		"restricted triple": {"job_network": "restricted", "job_network_name": "meltora-runner-jobs-dev", "egress_policy_id": "policy"},
 		"restricted only":   {"job_network": "restricted"},
 		"none":              {"job_network": "none"},
-		"name only":         {"job_network_name": "our-runner-jobs-dev"},
+		"name only":         {"job_network_name": "meltora-runner-jobs-dev"},
 		"policy only":       {"egress_policy_id": "policy"},
 	} {
 		config := directConfig()
@@ -122,7 +122,7 @@ func TestParseDeliveryRejectsNetworkKeysUnderDirectIsolation(t *testing.T) {
 
 func TestParseDeliveryRejectsDuplicateNetworkKeys(t *testing.T) {
 	raw := string(encode(t, deliveryBody(restrictedConfig())))
-	duplicated := strings.Replace(raw, `"job_network_name":"our-runner-jobs-dev"`, `"job_network_name":"our-runner-jobs-dev","job_network_name":"other"`, 1)
+	duplicated := strings.Replace(raw, `"job_network_name":"meltora-runner-jobs-dev"`, `"job_network_name":"meltora-runner-jobs-dev","job_network_name":"other"`, 1)
 	if duplicated == raw {
 		t.Fatal("fixture did not contain the network name")
 	}
@@ -137,7 +137,7 @@ func TestMergeCopiesTheRestrictedJobNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := merged.Config
-	if cfg.JobNetwork != "restricted" || cfg.JobNetworkName != "our-runner-jobs-dev" || cfg.EgressPolicyID != "local-dev-egress-not-enforced" {
+	if cfg.JobNetwork != "restricted" || cfg.JobNetworkName != "meltora-runner-jobs-dev" || cfg.EgressPolicyID != "local-dev-egress-not-enforced" {
 		t.Fatalf("config = %+v", cfg)
 	}
 	if err := cfg.Validate(); err != nil {
@@ -154,7 +154,7 @@ func TestMergeCopiesTheRestrictedJobNetwork(t *testing.T) {
 
 func TestRestartRequiredChangesComparesTheNetworkIdentity(t *testing.T) {
 	running := parsed(t, deliveryBody(restrictedConfig())).Remote
-	for key, value := range map[string]string{"job_network_name": "our-runner-jobs-other", "egress_policy_id": "other-policy"} {
+	for key, value := range map[string]string{"job_network_name": "meltora-runner-jobs-other", "egress_policy_id": "other-policy"} {
 		config := restrictedConfig()
 		config[key] = value
 		next := parsed(t, deliveryBody(config)).Remote
@@ -177,7 +177,7 @@ func TestRestartRequiredChangesComparesTheNetworkIdentity(t *testing.T) {
 }
 
 func TestReloaderRefusesANetworkIdentityChangeAndKeepsTheCache(t *testing.T) {
-	for key, value := range map[string]string{"job_network_name": "our-runner-jobs-other", "egress_policy_id": "other-policy"} {
+	for key, value := range map[string]string{"job_network_name": "meltora-runner-jobs-other", "egress_policy_id": "other-policy"} {
 		cached := encode(t, deliveryBody(restrictedConfig()))
 		local := configuredState(t, cached)
 		next := restrictedConfig()
@@ -209,7 +209,7 @@ func TestReloaderAppliesAHotChangeWithAnUnchangedRestrictedNetwork(t *testing.T)
 		t.Fatalf("reload = %+v err = %v", reload, err)
 	}
 	cfg := reload.Merged.Config
-	if cfg.Labels["pool"] != "us-linux" || cfg.JobNetworkName != "our-runner-jobs-dev" || cfg.EgressPolicyID != "local-dev-egress-not-enforced" {
+	if cfg.Labels["pool"] != "us-linux" || cfg.JobNetworkName != "meltora-runner-jobs-dev" || cfg.EgressPolicyID != "local-dev-egress-not-enforced" {
 		t.Fatalf("config = %+v", cfg)
 	}
 }

@@ -17,7 +17,7 @@ import (
 
 const (
 	policyJobImage   = "registry.example.test/job@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	policyCheckImage = "our-runner-check-go:rdbc@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	policyCheckImage = "meltora-runner-check-go:rdbc@sha256:3333333333333333333333333333333333333333333333333333333333333333"
 	argvSeparator    = "\x1f"
 )
 

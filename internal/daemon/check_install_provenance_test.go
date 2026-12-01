@@ -202,7 +202,7 @@ func TestDirectProvenanceHasNoCheckImageEvenWhenOneIsConfigured(t *testing.T) {
 	jr, _ := testJobRunner(t)
 	jr.d.cfg.Isolation = "direct"
 	document, err := jr.checkProvenanceDocument("lint", "repo-1", strings.Repeat("a", 40),
-		checkReport{outcome: checkOutcome{Result: "passed"}, checkImage: "our-runner-check-go:rdbc@sha256:" + strings.Repeat("4", 64)})
+		checkReport{outcome: checkOutcome{Result: "passed"}, checkImage: "meltora-runner-check-go:rdbc@sha256:" + strings.Repeat("4", 64)})
 	if err != nil {
 		t.Fatal(err)
 	}

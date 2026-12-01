@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const testCheckImage = "our-runner-check-go:rdbc@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+const testCheckImage = "meltora-runner-check-go:rdbc@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
 func TestCheckImageAcceptsAnEmptyOrDigestPinnedReference(t *testing.T) {
 	for name, image := range map[string]string{
@@ -94,7 +94,7 @@ func TestLoadReadsACheckImageFromTheConfigFile(t *testing.T) {
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "check go-test: image must be pinned by digest") {
 		t.Fatalf("tag-only image from the config file = %v", err)
 	}
-	upper := "our-runner-check-go:rdbc@sha256:" + strings.Repeat("B", 64)
+	upper := "meltora-runner-check-go:rdbc@sha256:" + strings.Repeat("B", 64)
 	if err := os.WriteFile(path, []byte(strings.Replace(raw, testCheckImage, upper, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}

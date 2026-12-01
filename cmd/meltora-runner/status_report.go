@@ -54,11 +54,11 @@ func previewHostingStatus(stateDir string) string {
 	local, err := remoteconfig.LoadLocal(stateDir)
 	switch {
 	case errors.Is(err, remoteconfig.ErrNotConfigured):
-		return "preview hosting: off (no " + remoteconfig.LocalFileName + "; run our-runner configure --preview-hosting on, or set preview_hosting.enabled in the --config file)"
+		return "preview hosting: off (no " + remoteconfig.LocalFileName + "; run meltora-runner configure --preview-hosting on, or set preview_hosting.enabled in the --config file)"
 	case err != nil:
 		return "preview hosting: unknown (" + remoteconfig.LocalFileName + " could not be read; the runner will not start until it is fixed)"
 	case !local.PreviewHosting.Enabled:
-		return "preview hosting: off (not enabled in " + remoteconfig.LocalFileName + "; run our-runner configure --preview-hosting on)"
+		return "preview hosting: off (not enabled in " + remoteconfig.LocalFileName + "; run meltora-runner configure --preview-hosting on)"
 	}
 	hosting := config.Normalize(config.Config{PreviewHosting: local.PreviewHosting}).PreviewHosting
 	return fmt.Sprintf("preview hosting: on (at most %d previews at once)", hosting.MaxConcurrent)

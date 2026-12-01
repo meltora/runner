@@ -16,7 +16,7 @@ import (
 
 const gatewayURLFileName = "gateway-url"
 
-const gatewayNotProvidedMessage = "The gateway address was not provided; pass --gateway URL to our-runner configure."
+const gatewayNotProvidedMessage = "The gateway address was not provided; pass --gateway URL to meltora-runner configure."
 
 var errNoKnownGateway = errors.New("No gateway address is known for this runner; pass --gateway URL.")
 

@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	AgentGitName  = "our-runner agent"
+	AgentGitName  = "meltora-runner agent"
 	AgentGitEmail = "agent@localhost"
 )
 

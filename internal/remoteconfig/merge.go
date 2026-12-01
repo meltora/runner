@@ -9,7 +9,7 @@ import (
 	"github.com/example/app-runner/internal/config"
 )
 
-var ErrDirectNotAcknowledged = errors.New("the dashboard selected direct isolation, which runs jobs on this host without a sandbox; run our-runner configure and confirm it, or pass --acknowledge-direct")
+var ErrDirectNotAcknowledged = errors.New("the dashboard selected direct isolation, which runs jobs on this host without a sandbox; run meltora-runner configure and confirm it, or pass --acknowledge-direct")
 
 type Merged struct {
 	Config        config.Config

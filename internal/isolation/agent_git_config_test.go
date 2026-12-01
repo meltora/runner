@@ -24,7 +24,7 @@ func TestWriteAgentGitConfigSetsIdentityAndDisablesUpstreamSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"name = " + AgentGitName, "email = " + AgentGitEmail, "autoSetupMerge = false"} {
+	for _, want := range []string{"name = meltora-runner agent", "email = " + AgentGitEmail, "autoSetupMerge = false"} {
 		if !strings.Contains(string(content), want) {
 			t.Fatalf("agent Git config misses %q:\n%s", want, content)
 		}

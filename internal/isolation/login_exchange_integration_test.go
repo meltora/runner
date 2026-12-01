@@ -15,8 +15,8 @@ import (
 
 func buildStaticRunner(t *testing.T) string {
 	t.Helper()
-	out := filepath.Join(t.TempDir(), "our-runner")
-	cmd := exec.Command("go", "build", "-o", out, "github.com/example/app-runner/cmd/our-runner")
+	out := filepath.Join(t.TempDir(), "meltora-runner")
+	cmd := exec.Command("go", "build", "-o", out, "github.com/example/app-runner/cmd/meltora-runner")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build the runner: %v: %s", err, output)

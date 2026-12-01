@@ -23,7 +23,7 @@ func (c *captureCatalog) Latest(_ context.Context, q CatalogQuery) (Release, err
 func TestCurrentRunnerVersionSlotFormsAndCatalogPolicy(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 5, "5.0.0")
 	catalog := &captureCatalog{release: rel}
 	clock := &fakeClock{now: time.Now()}
@@ -45,7 +45,7 @@ func TestCurrentRunnerVersionSlotFormsAndCatalogPolicy(t *testing.T) {
 func TestCurrentRunnerVersionInitialFallbackAndMalformedFailClosed(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 1, "1.0.0")
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
 	initial := createTestSlot(t, core, "initial")
@@ -75,7 +75,7 @@ func TestBoundedErrorsAndStrictPhaseState(t *testing.T) {
 		t.Fatal("nil error persisted")
 	}
 	dir := t.TempDir()
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 1, "1.0.0")
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
 	state := durableState{Schema: 1, Phase: PhaseIdle, LastError: strings.Repeat("x", maxPersistedErrorBytes+1)}
@@ -95,7 +95,7 @@ func TestBoundedErrorsAndStrictPhaseState(t *testing.T) {
 func TestRecoverInterruptedPreparationAndActivation(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 2, "2.0.0")
 	svc := &fakeService{}
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, svc, &fakeClock{now: time.Now()})
@@ -137,12 +137,12 @@ func TestStageQuarantinesInactiveSlotButNeverActiveUpdater(t *testing.T) {
 	for name, active := range map[string]bool{"inactive": false, "active updater": true} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			archive := makeArchive(t, map[string][]byte{"our-runner": []byte("new"), "our-runner-updater": []byte("new")})
+			archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("new"), "meltora-runner-updater": []byte("new")})
 			rel := releaseFor(archive, 4, "4.0.0")
 			core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
 			slot := createTestSlot(t, core, "00000000000000000004-4.0.0")
 			if active {
-				replaceTestLink(t, core.cfg.UpdaterCurrentLink, filepath.Join(slot, "our-runner-updater"))
+				replaceTestLink(t, core.cfg.UpdaterCurrentLink, filepath.Join(slot, "meltora-runner-updater"))
 			}
 			_, err := core.Prepare(context.Background(), rel.ReleaseID)
 			if active && err == nil {
@@ -152,7 +152,7 @@ func TestStageQuarantinesInactiveSlotButNeverActiveUpdater(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !active {
-				raw, readErr := os.ReadFile(filepath.Join(slot, "our-runner"))
+				raw, readErr := os.ReadFile(filepath.Join(slot, "meltora-runner"))
 				if readErr != nil || string(raw) != "new" {
 					t.Fatalf("slot=%q err=%v", raw, readErr)
 				}
@@ -170,7 +170,7 @@ func TestStageQuarantinesInactiveSlotButNeverActiveUpdater(t *testing.T) {
 func TestActivationStopFailureRestoresRunnerWithoutSwitch(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 3, "3.0.0")
 	svc := &fakeService{stopErr: errors.New("stop")}
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, svc, &fakeClock{now: time.Now()})
@@ -195,7 +195,7 @@ func TestFilesystemAndStateBoundariesFailClosed(t *testing.T) {
 		t.Fatal("public root accepted as private")
 	}
 	dir := t.TempDir()
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 1, "1.0.0")
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
 	statePath := core.statePath()
@@ -222,7 +222,7 @@ func TestFilesystemAndStateBoundariesFailClosed(t *testing.T) {
 func TestAbortRestoreFailureRemainsRecoverable(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 8, "8.0.0")
 	svc := &fakeService{stopErr: errors.New("stop"), startErr: errors.New("start")}
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, svc, &fakeClock{now: time.Now()})
@@ -241,7 +241,7 @@ func TestAbortRestoreFailureRemainsRecoverable(t *testing.T) {
 func TestStatusPerformsExpiredHealthRollback(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 9, "9.0.0")
 	clock := &fakeClock{now: time.Now()}
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, clock)
@@ -264,7 +264,7 @@ func TestStatusPerformsExpiredHealthRollback(t *testing.T) {
 func TestHealthRetryFinishesDurableUpdaterCommit(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 10, "10.0.0")
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
 	if _, err := core.Prepare(context.Background(), rel.ReleaseID); err != nil {
@@ -295,7 +295,7 @@ func TestHealthRetryFinishesDurableUpdaterCommit(t *testing.T) {
 func TestReleaseValidationReplayEquivocationAndSuppression(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	release := releaseFor(archive, 5, "5.0.0")
 	core := newTestCoordinator(t, dir, fakeCatalog{release: release}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
 	invalid := release

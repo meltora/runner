@@ -16,7 +16,7 @@ import (
 	"github.com/example/app-runner/internal/mockcp"
 )
 
-const gatewayNotProvided = "The gateway address was not provided; pass --gateway URL to our-runner configure."
+const gatewayNotProvided = "The gateway address was not provided; pass --gateway URL to meltora-runner configure."
 
 func captureStdout(t *testing.T, run func() error) (string, error) {
 	t.Helper()

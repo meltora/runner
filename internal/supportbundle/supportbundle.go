@@ -17,7 +17,7 @@ var allowedFiles = map[string]bool{
 }
 
 func Create(stateDir string) (string, error) {
-	out, err := os.CreateTemp("", "our-runner-support-*.tar.gz")
+	out, err := os.CreateTemp("", "meltora-runner-support-*.tar.gz")
 	if err != nil {
 		return "", err
 	}

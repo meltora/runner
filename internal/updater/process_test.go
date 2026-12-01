@@ -16,7 +16,7 @@ func TestCommandPreflightUsesFixedCommandsAndMinimalEnvironment(t *testing.T) {
 		calls = append(calls, call)
 		return nil
 	}}
-	stage := "/opt/our-runner/versions/v1"
+	stage := "/opt/meltora-runner/versions/v1"
 	if err := p.Check(context.Background(), stage); err != nil {
 		t.Fatal(err)
 	}

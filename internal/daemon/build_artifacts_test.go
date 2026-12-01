@@ -126,7 +126,7 @@ func assertOnlyTheRunnerCommitReachedOrigin(t *testing.T, origin, branch, base s
 	if count := buildWorkspaceGit(t, origin, "rev-list", "--count", base+".."+branch); count != "1" {
 		t.Fatalf("origin received %s commits, want the single runner commit", count)
 	}
-	if history := buildWorkspaceGit(t, origin, "log", "--name-only", "--format=%an %s", base+".."+branch); strings.Contains(history, "shortstack-artifacts") || !strings.Contains(history, "our-runner") {
+	if history := buildWorkspaceGit(t, origin, "log", "--name-only", "--format=%an %s", base+".."+branch); strings.Contains(history, "shortstack-artifacts") || !strings.Contains(history, "meltora-runner") {
 		t.Fatalf("origin history = %s", history)
 	}
 }

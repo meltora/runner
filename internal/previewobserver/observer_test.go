@@ -124,6 +124,9 @@ func TestObserveRunsExactChecksAgainstOnePinnedTLSAuthority(t *testing.T) {
 		if request.Host != "branch.preview.example.com" || request.Header.Get("Authorization") != "Bearer runner-local-secret" {
 			t.Errorf("request authority/header = %q / %q", request.Host, request.Header.Get("Authorization"))
 		}
+		if agent := request.Header.Get("User-Agent"); agent != "meltora-runner-preview-observer/1" {
+			t.Errorf("User-Agent = %q", agent)
+		}
 		if request.URL.Path == "/api/health" {
 			writer.WriteHeader(http.StatusOK)
 			return

@@ -34,7 +34,7 @@ esac
 }
 
 func restrictedNetworkJSON(driver, scope, enforced, policy string) string {
-	return `{"Id":"` + restrictedTestNetworkID + `","Name":"our-runner-jobs-dev","Driver":"` + driver + `","Scope":"` + scope +
+	return `{"Id":"` + restrictedTestNetworkID + `","Name":"meltora-runner-jobs-dev","Driver":"` + driver + `","Scope":"` + scope +
 		`","Internal":false,"Attachable":false,"Ingress":false,"Labels":{"com.ourplatform.egress-enforced":"` + enforced +
 		`","com.ourplatform.egress-policy":"` + policy + `"}}`
 }
@@ -46,7 +46,7 @@ func enrolledRestrictedDockerConfig(t *testing.T) config.Config {
 	cfg.AllowUnsafeDirect = false
 	cfg.JobImage = "ghcr.io/example/job@sha256:" + strings.Repeat("a", 64)
 	cfg.JobNetwork = "restricted"
-	cfg.JobNetworkName = "our-runner-jobs-dev"
+	cfg.JobNetworkName = "meltora-runner-jobs-dev"
 	cfg.EgressPolicyID = "local-dev-egress-not-enforced"
 	return config.Normalize(cfg)
 }
@@ -80,7 +80,7 @@ func TestNewStartsOnAnAttestedRestrictedNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeConstructedDaemon(d)
-	if d.cfg.JobNetwork != "restricted" || d.cfg.JobNetworkName != "our-runner-jobs-dev" || d.cfg.EgressPolicyID != "local-dev-egress-not-enforced" {
+	if d.cfg.JobNetwork != "restricted" || d.cfg.JobNetworkName != "meltora-runner-jobs-dev" || d.cfg.EgressPolicyID != "local-dev-egress-not-enforced" {
 		t.Fatalf("cfg = %+v", d.cfg)
 	}
 }

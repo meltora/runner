@@ -61,8 +61,8 @@ func Generate(rawArtifacts []byte, options Options) (updatecatalog.Manifest, err
 	}
 
 	expected := map[string]string{
-		"amd64": fmt.Sprintf("our-runner-update_%s_linux_amd64.tar.gz", options.Version),
-		"arm64": fmt.Sprintf("our-runner-update_%s_linux_arm64.tar.gz", options.Version),
+		"amd64": fmt.Sprintf("meltora-runner-update_%s_linux_amd64.tar.gz", options.Version),
+		"arm64": fmt.Sprintf("meltora-runner-update_%s_linux_arm64.tar.gz", options.Version),
 	}
 	found := make(map[string]updatecatalog.Artifact, len(expected))
 	for _, record := range records {

@@ -52,7 +52,7 @@ func (registry *Registry) apply(
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("User-Agent", "our-runner-preview-lifecycle-controller/1")
+	request.Header.Set("User-Agent", "meltora-runner-preview-lifecycle-controller/1")
 	request.Header.Set("Idempotency-Key", operation.IdempotencyKey)
 	request.Header.Set("X-Preview-Lifecycle-Fence", strconv.FormatUint(operation.FencingToken, 10))
 	if compiled.authorization != "" {

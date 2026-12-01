@@ -242,7 +242,7 @@ func NewWithExternalOperationDependencies(
 	}
 	if !store.Enrolled() {
 		_ = lock.Close()
-		return nil, fmt.Errorf("runner not enrolled; run `our-runner enroll` first")
+		return nil, fmt.Errorf("runner not enrolled; run `meltora-runner enroll` first")
 	}
 	runnerID, err := loadRunnerID(cfg.StateDir)
 	if err != nil {

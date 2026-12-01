@@ -23,7 +23,7 @@ func defaultEnrollmentURL() (string, error) {
 }
 
 func writeVersion(output io.Writer) {
-	fmt.Fprintln(output, "our-runner", daemon.Version)
+	fmt.Fprintln(output, commandName, daemon.Version)
 	release, err := daemon.ReleaseDefaults()
 	switch {
 	case err != nil:

@@ -156,8 +156,8 @@ func (t *trustedResultRepository) changeSet(ctx context.Context, start, tree str
 
 func (t *trustedResultRepository) commitTree(ctx context.Context, tree, parent, message string) (string, error) {
 	identity := []string{
-		"GIT_AUTHOR_NAME=our-runner", "GIT_AUTHOR_EMAIL=runner@localhost", "GIT_AUTHOR_DATE=" + t.date,
-		"GIT_COMMITTER_NAME=our-runner", "GIT_COMMITTER_EMAIL=runner@localhost", "GIT_COMMITTER_DATE=" + t.date,
+		"GIT_AUTHOR_NAME=meltora-runner", "GIT_AUTHOR_EMAIL=runner@localhost", "GIT_AUTHOR_DATE=" + t.date,
+		"GIT_COMMITTER_NAME=meltora-runner", "GIT_COMMITTER_EMAIL=runner@localhost", "GIT_COMMITTER_DATE=" + t.date,
 	}
 	output, err := t.gitAt(ctx, trustedGitOptions{gitDir: t.gitDir, workTree: t.filesDir, env: identity},
 		"commit-tree", tree, "-p", parent, "-m", message)

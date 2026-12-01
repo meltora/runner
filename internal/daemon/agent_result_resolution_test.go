@@ -18,7 +18,7 @@ func assertRunnerCommit(t *testing.T, f agentResultTest, sha, parent string) {
 	if parents := f.trustedGit(t, "rev-list", "--parents", "-n", "1", sha); parents != sha+" "+parent {
 		t.Fatalf("result commit parents = %q, want single parent %s", parents, parent)
 	}
-	if identity := f.trustedGit(t, "log", "-1", "--format=%an <%ae>|%cn <%ce>|%s", sha); identity != "our-runner <runner@localhost>|our-runner <runner@localhost>|agent: implement KAN-7 Add feature" {
+	if identity := f.trustedGit(t, "log", "-1", "--format=%an <%ae>|%cn <%ce>|%s", sha); identity != "meltora-runner <runner@localhost>|meltora-runner <runner@localhost>|agent: implement KAN-7 Add feature" {
 		t.Fatalf("result commit identity = %q", identity)
 	}
 	if branch := f.trustedGit(t, "rev-parse", "refs/heads/"+f.branch); branch != sha {
@@ -289,7 +289,7 @@ func TestBuildPushesTheRunnerCommitToTheJobBranch(t *testing.T) {
 	if !slices.Contains(paths, "one.txt") || !slices.Contains(paths, "two.txt") {
 		t.Fatalf("origin tree = %v", paths)
 	}
-	if author := trustedGitForTest(t, originGit, "log", "-1", "--format=%an", pushed); author != "our-runner" {
+	if author := trustedGitForTest(t, originGit, "log", "-1", "--format=%an", pushed); author != "meltora-runner" {
 		t.Fatalf("origin commit author = %q", author)
 	}
 }

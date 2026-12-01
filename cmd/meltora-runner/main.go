@@ -34,7 +34,7 @@ func main() {
 	if os.Getenv(repo.AskPassModeEnv) == "1" {
 		os.Exit(repo.RunAskPass(os.Args[1:], os.Getenv, os.Stdout))
 	}
-	os.Exit(runCLI(os.Args[1:]))
+	os.Exit(runEntry(os.Args, os.Stderr))
 }
 
 func runCLI(args []string) int {
@@ -96,9 +96,13 @@ func runCLI(args []string) int {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, `our-runner — customer-hosted runner for the Autonomous Software Delivery Platform
+	writeUsage(os.Stderr)
+}
 
-usage: our-runner <command> [flags]
+func writeUsage(output io.Writer) {
+	fmt.Fprintln(output, `meltora-runner — customer-hosted runner for the Autonomous Software Delivery Platform
+
+usage: meltora-runner <command> [flags]
 
 setup:
   enroll [--url URL] [--state-dir DIR]            one-time enrollment; asks for the code with a masked prompt;

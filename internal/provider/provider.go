@@ -92,7 +92,7 @@ func (p StartParams) mcpBin() string {
 	}
 	bin, err := os.Executable()
 	if err != nil {
-		return "our-runner"
+		return "meltora-runner"
 	}
 	return bin
 }

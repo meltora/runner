@@ -22,7 +22,7 @@ const (
 	RemoteFileName = "runner.remote.json"
 )
 
-var ErrNotConfigured = errors.New("this runner has no saved configuration; run our-runner configure first")
+var ErrNotConfigured = errors.New("this runner has no saved configuration; run meltora-runner configure first")
 
 type Local struct {
 	ControlPlaneURL     string                        `yaml:"control_plane_url"`

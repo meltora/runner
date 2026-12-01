@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"github.com/example/app-runner/internal/updatecatalog"
@@ -32,10 +33,10 @@ func TestLoadEnabledConfigStrictly(t *testing.T) {
 	raw := []byte(`enabled: true
 manifest_url: https://releases.example.test/stable.json
 channel: stable
-trust_file: /etc/our-runner/update-trust.json
+trust_file: /etc/meltora-runner/update-trust.json
 allowed_origins:
   - https://releases.example.test
-expected_runner_user: our-runner
+expected_runner_user: meltora-runner
 prepare_timeout: 15m
 preflight_timeout: 30s
 health_timeout: 90s
@@ -64,9 +65,56 @@ retain_versions: 3
 
 func TestEnabledConfigFailsClosedWithoutTrustOrOrigin(t *testing.T) {
 	t.Parallel()
-	cfg := fileConfig{Enabled: true, ManifestURL: "https://example.test/x", Channel: "stable", ExpectedRunnerUser: "our-runner"}
+	cfg := fileConfig{Enabled: true, ManifestURL: "https://example.test/x", Channel: "stable", ExpectedRunnerUser: "meltora-runner"}
 	if err := validateConfig(cfg); err == nil {
 		t.Fatal("incomplete enabled config accepted")
+	}
+}
+
+func TestEnabledConfigRequiresTheMeltoraTrustFileAndRunnerUser(t *testing.T) {
+	t.Parallel()
+	valid := validEnabledConfig()
+	if valid.TrustFile != "/etc/meltora-runner/update-trust.json" || valid.ExpectedRunnerUser != "meltora-runner" {
+		t.Fatalf("valid config = %+v", valid)
+	}
+	if err := validateConfig(valid); err != nil {
+		t.Fatalf("valid config refused: %v", err)
+	}
+	legacyTrust := valid
+	legacyTrust.TrustFile = "/etc/our-runner/update-trust.json"
+	if err := validateConfig(legacyTrust); err == nil {
+		t.Fatal("legacy trust_file accepted")
+	}
+	legacyUser := valid
+	legacyUser.ExpectedRunnerUser = "our-runner"
+	if err := validateConfig(legacyUser); err == nil {
+		t.Fatal("legacy expected_runner_user accepted")
+	}
+}
+
+func TestRunWarnsOnceWhenInvokedThroughTheLegacyName(t *testing.T) {
+	for name, tc := range map[string]struct {
+		invokedAs string
+		warns     bool
+	}{
+		"legacy link":    {"/usr/bin/our-runner-updater", true},
+		"legacy bare":    {"our-runner-updater", true},
+		"new name":       {"/opt/meltora-runner/updater-current/meltora-runner-updater", false},
+		"runner command": {"/usr/bin/our-runner", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var warnings bytes.Buffer
+			if code := runEntry([]string{tc.invokedAs, "version"}, &warnings); code != 0 {
+				t.Fatalf("version exit=%d", code)
+			}
+			want := ""
+			if tc.warns {
+				want = "our-runner-updater is now meltora-runner-updater; the our-runner-updater name will be removed in the next minor release\n"
+			}
+			if warnings.String() != want {
+				t.Fatalf("warnings = %q, want %q", warnings.String(), want)
+			}
+		})
 	}
 }
 
@@ -213,7 +261,7 @@ func TestServeCoordinatorAndListenerFailures(t *testing.T) {
 }
 
 func validEnabledConfig() fileConfig {
-	return fileConfig{Enabled: true, ManifestURL: "https://release.test/manifest", Channel: "stable", TrustFile: updater.DefaultTrustFile, AllowedOrigins: []string{"https://release.test"}, ExpectedRunnerUser: "our-runner", PrepareTimeout: duration{time.Minute}, PreflightTimeout: duration{time.Second}, HealthTimeout: duration{time.Minute}, ServiceTimeout: duration{time.Second}, MaxArchiveBytes: 1 << 20, MaxFileBytes: 1 << 19, RetainVersions: 3}
+	return fileConfig{Enabled: true, ManifestURL: "https://release.test/manifest", Channel: "stable", TrustFile: updater.DefaultTrustFile, AllowedOrigins: []string{"https://release.test"}, ExpectedRunnerUser: "meltora-runner", PrepareTimeout: duration{time.Minute}, PreflightTimeout: duration{time.Second}, HealthTimeout: duration{time.Minute}, ServiceTimeout: duration{time.Second}, MaxArchiveBytes: 1 << 20, MaxFileBytes: 1 << 19, RetainVersions: 3}
 }
 
 type cliCatalog struct{}

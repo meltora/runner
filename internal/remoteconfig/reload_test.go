@@ -110,7 +110,7 @@ func TestReloaderRefusesEveryRestartRequiredKeyChange(t *testing.T) {
 		"job_image": func(c map[string]any) { c["job_image"] = strings.Replace(testJobImage, "aaaa", "bbbb", 1) },
 		"job_network": func(c map[string]any) {
 			c["job_network"] = "restricted"
-			c["job_network_name"] = "our-runner-jobs-dev"
+			c["job_network_name"] = "meltora-runner-jobs-dev"
 			c["egress_policy_id"] = "policy"
 		},
 		"job_memory_mb": func(c map[string]any) { c["job_memory_mb"] = 8192 },

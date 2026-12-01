@@ -71,7 +71,7 @@ func TestResolveDockerJobUserBuildsOwnershipOnlyForRootless(t *testing.T) {
 
 func withRunnerHelper(t *testing.T, mode os.FileMode) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "our-runner")
+	path := filepath.Join(t.TempDir(), "meltora-runner")
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

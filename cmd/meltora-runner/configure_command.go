@@ -292,7 +292,7 @@ func cmdConfigureWithDependencies(args []string, deps configureDependencies) err
 		fmt.Fprintf(deps.output, "Provider environment for %s: %s\n", providerName, strings.Join(names, ", "))
 	}
 	fmt.Fprintln(deps.output, previewHostingSummary(merged.Config.PreviewHosting))
-	fmt.Fprintf(deps.output, "Start the runner with: our-runner start%s\n", stateDirArgument(opts))
+	fmt.Fprintf(deps.output, "Start the runner with: meltora-runner start%s\n", stateDirArgument(opts))
 	return nil
 }
 
@@ -320,7 +320,7 @@ func startingLocal(opts configureOptions) (remoteconfig.Local, error) {
 
 func previewHostingSummary(hosting config.PreviewHostingConfig) string {
 	if !hosting.Enabled {
-		return "Preview hosting: off (turn it on with our-runner configure --preview-hosting on)"
+		return "Preview hosting: off (turn it on with meltora-runner configure --preview-hosting on)"
 	}
 	return fmt.Sprintf("Preview hosting: on, at most %d previews at once", hosting.MaxConcurrent)
 }

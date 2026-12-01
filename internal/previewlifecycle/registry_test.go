@@ -105,7 +105,8 @@ func TestRegistryAppliesExactDesiredStateOverFixedAuthenticatedHTTPSController(t
 	server := httptest.NewTLSServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		requestSeen = true
 		if request.URL.Path != "/v1/preview-lifecycle" || request.Header.Get("Authorization") != "Bearer runner-local-secret" ||
-			request.Header.Get("Idempotency-Key") != operation.IdempotencyKey || request.Header.Get("X-Preview-Lifecycle-Fence") != "9" {
+			request.Header.Get("Idempotency-Key") != operation.IdempotencyKey || request.Header.Get("X-Preview-Lifecycle-Fence") != "9" ||
+			request.Header.Get("User-Agent") != "meltora-runner-preview-lifecycle-controller/1" {
 			t.Errorf("request boundary path=%q headers=%v", request.URL.Path, request.Header)
 		}
 		response.Header().Set("Content-Type", "application/json")

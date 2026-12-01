@@ -71,7 +71,7 @@ func TestOpenCodeBuildSpecConfiguresOnlyPlatformMCP(t *testing.T) {
 	p.ResumeSessionID = "session-1"
 	p.PackDir = "/packs/customer"
 	p.BinaryPath = "/opt/opencode"
-	p.MCPBinary = "our-runner"
+	p.MCPBinary = "meltora-runner"
 
 	spec, err := NewOpenCode().BuildSpec(p)
 	if err != nil {
@@ -90,7 +90,7 @@ func TestOpenCodeBuildSpecConfiguresOnlyPlatformMCP(t *testing.T) {
 	}
 	platform := mcp["platform"].(map[string]any)
 	command := platform["command"].([]any)
-	if strings.Join(anyStrings(t, command), " ") != "our-runner mcp-serve --socket /tmp/job.sock --token-file /tmp/job.token" {
+	if strings.Join(anyStrings(t, command), " ") != "meltora-runner mcp-serve --socket /tmp/job.sock --token-file /tmp/job.token" {
 		t.Fatalf("MCP command = %#v", command)
 	}
 	if got := envValue(spec.Env, "OPENCODE_CONFIG_DIR"); got != p.PackDir {

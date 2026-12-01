@@ -9,7 +9,7 @@ import (
 
 func writeHelper(t *testing.T, mode os.FileMode) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "our-runner")
+	path := filepath.Join(t.TempDir(), "meltora-runner")
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestVerifyHelperExecutableChecksTheMountedRunnerExecutable(t *testing.T) {
 	if err := o.VerifyHelperExecutable(); err != nil {
 		t.Fatal(err)
 	}
-	o.Executable = func() (string, error) { return "relative/our-runner", nil }
+	o.Executable = func() (string, error) { return "relative/meltora-runner", nil }
 	if err := o.VerifyHelperExecutable(); err == nil || !strings.Contains(err.Error(), "cannot be mounted") {
 		t.Fatalf("err = %v", err)
 	}

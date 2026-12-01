@@ -24,7 +24,7 @@ type recordedExchange struct {
 
 func exchangeTestOwnership(t *testing.T, layout ownershipLayout, calls *[]recordedExchange, stdout []byte, runErr error) (DockerOwnership, string) {
 	t.Helper()
-	exe := filepath.Join(t.TempDir(), "our-runner")
+	exe := filepath.Join(t.TempDir(), "meltora-runner")
 	if err := os.WriteFile(exe, []byte("binary"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -102,11 +102,11 @@ func TestExchangeLoginRefusesUnsafeInputs(t *testing.T) {
 			return layout.home
 		},
 		"executable with a colon": func(o *DockerOwnership) string {
-			o.Executable = func() (string, error) { return "/opt/a:b/our-runner", nil }
+			o.Executable = func() (string, error) { return "/opt/a:b/meltora-runner", nil }
 			return layout.home
 		},
 		"relative executable": func(o *DockerOwnership) string {
-			o.Executable = func() (string, error) { return "our-runner", nil }
+			o.Executable = func() (string, error) { return "meltora-runner", nil }
 			return layout.home
 		},
 		"executable lookup fails": func(o *DockerOwnership) string {

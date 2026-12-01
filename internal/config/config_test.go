@@ -190,7 +190,7 @@ func TestRunnerConfigRejectsPrivilegedUpdaterTrust(t *testing.T) {
 	if _, err := Load(path); err == nil {
 		t.Fatal("runner config accepted root updater trust or release location")
 	}
-	if got := Default().UpdateSocketPath; got != "/run/our-runner-updater/control.sock" {
+	if got := Default().UpdateSocketPath; got != "/run/meltora-runner-updater/control.sock" {
 		t.Fatalf("default update socket=%q", got)
 	}
 }
@@ -267,7 +267,7 @@ func TestValidateCompleteProductionConfiguration(t *testing.T) {
 	cfg.JobNetwork = "restricted"
 	cfg.JobNetworkName = "runner-egress"
 	cfg.EgressPolicyID = "provider-v1"
-	cfg.UpdateSocketPath = "/run/our-runner-updater/control.sock"
+	cfg.UpdateSocketPath = "/run/meltora-runner-updater/control.sock"
 	cfg.AgentPackPublicKeys = map[string]string{"platform-v1": key}
 	cfg.AllowedArtifactOrigins = []string{"https://artifacts.example.com"}
 	cfg.Repositories = map[string]RepositoryConfig{"web": {URL: "ssh://git@git.example.com/company/web.git"}}

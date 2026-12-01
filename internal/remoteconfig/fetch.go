@@ -19,7 +19,7 @@ import (
 
 const FetchTimeout = 10 * time.Second
 
-var ErrNotEnrolled = errors.New("this runner is not enrolled; run our-runner enroll first")
+var ErrNotEnrolled = errors.New("this runner is not enrolled; run meltora-runner enroll first")
 
 var ErrNotModified = errors.New("the runner configuration has not changed")
 

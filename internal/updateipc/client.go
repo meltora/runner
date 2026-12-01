@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const DefaultSocketPath = "/run/our-runner-updater/control.sock"
+const DefaultSocketPath = "/run/meltora-runner-updater/control.sock"
 
 type Client struct {
 	SocketPath     string

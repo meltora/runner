@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	gateGoImage   = "our-runner-check-go:rdbc@sha256:1111111111111111111111111111111111111111111111111111111111111111"
-	gateNodeImage = "our-runner-check-node:rdbc@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+	gateGoImage   = "meltora-runner-check-go:rdbc@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	gateNodeImage = "meltora-runner-check-node:rdbc@sha256:2222222222222222222222222222222222222222222222222222222222222222"
 )
 
 func withCheckImageInspection(t *testing.T, missing map[string]bool, failure error) *[]string {

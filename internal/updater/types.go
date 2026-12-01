@@ -10,14 +10,17 @@ import (
 )
 
 const (
-	DefaultVersionsDir        = "/opt/our-runner/versions"
-	DefaultStateDir           = "/var/lib/our-runner-updater"
-	DefaultCurrentLink        = "/opt/our-runner/current"
-	DefaultPreviousLink       = "/opt/our-runner/previous"
-	DefaultUpdaterCurrentLink = "/opt/our-runner/updater-current"
-	DefaultSocketPath         = "/run/our-runner-updater/control.sock"
-	DefaultRunnerService      = "our-runner.service"
-	DefaultTrustFile          = "/etc/our-runner/update-trust.json"
+	RunnerBinary              = "meltora-runner"
+	UpdaterBinary             = "meltora-runner-updater"
+	DefaultRunnerUser         = "meltora-runner"
+	DefaultVersionsDir        = "/opt/meltora-runner/versions"
+	DefaultStateDir           = "/var/lib/meltora-runner-updater"
+	DefaultCurrentLink        = "/opt/meltora-runner/current"
+	DefaultPreviousLink       = "/opt/meltora-runner/previous"
+	DefaultUpdaterCurrentLink = "/opt/meltora-runner/updater-current"
+	DefaultSocketPath         = "/run/meltora-runner-updater/control.sock"
+	DefaultRunnerService      = "meltora-runner.service"
+	DefaultTrustFile          = "/etc/meltora-runner/update-trust.json"
 )
 
 var (
@@ -43,7 +46,9 @@ const (
 	PhaseCommittingUpdater Phase = "committing_updater"
 )
 
-var requiredBinaries = []string{"our-runner", "our-runner-updater"}
+var requiredBinaries = []string{RunnerBinary, UpdaterBinary}
+
+const archiveMembersMessage = "archive must contain exactly " + RunnerBinary + " and " + UpdaterBinary
 
 const maxPersistedErrorBytes = 4096
 

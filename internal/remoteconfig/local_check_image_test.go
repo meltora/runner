@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-const localCheckImage = "our-runner-check-go:rdbc@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+const localCheckImage = "meltora-runner-check-go:rdbc@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 
 func localImageChecksYAML(image string) string {
 	return "checks:\n  go-test:\n    command: go\n    args: [test, ./...]\n    image: " + image + "\n"
@@ -37,8 +37,8 @@ func TestLoadLocalReadsACheckImageAndMergeKeepsIt(t *testing.T) {
 func TestMergeRefusesALocalCheckImageThatIsNotPinnedByDigest(t *testing.T) {
 	for name, image := range map[string]string{
 		"tag only":       "golang:1.26-bookworm",
-		"uppercase hex":  "our-runner-check-go:rdbc@sha256:" + strings.Repeat("C", 64),
-		"mixed case hex": "our-runner-check-go:rdbc@sha256:" + strings.Repeat("cC", 32),
+		"uppercase hex":  "meltora-runner-check-go:rdbc@sha256:" + strings.Repeat("C", 64),
+		"mixed case hex": "meltora-runner-check-go:rdbc@sha256:" + strings.Repeat("cC", 32),
 	} {
 		t.Run(name, func(t *testing.T) {
 			local := testLocal(t)
@@ -88,7 +88,7 @@ func TestReloadNeverChangesTheRunningCheckImages(t *testing.T) {
 	if got := started.Merged.Config.Checks["go-test"].Image; got != localCheckImage {
 		t.Fatalf("start image = %q", got)
 	}
-	replacement := "our-runner-check-go:other@sha256:" + strings.Repeat("d", 64)
+	replacement := "meltora-runner-check-go:other@sha256:" + strings.Repeat("d", 64)
 	writeLocalFile(t, local, localImageChecksYAML(replacement))
 	next := dockerConfig()
 	next["labels"] = map[string]any{"pool": "us-linux"}

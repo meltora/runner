@@ -146,8 +146,8 @@ func (c *Coordinator) extractArchive(path, dst string) error {
 		if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeRegA {
 			return fmt.Errorf("archive member %q is not a regular file", h.Name)
 		}
-		if h.Name != "our-runner" && h.Name != "our-runner-updater" {
-			return fmt.Errorf("unexpected archive member %q", h.Name)
+		if h.Name != RunnerBinary && h.Name != UpdaterBinary {
+			return fmt.Errorf("%s; unexpected archive member %q", archiveMembersMessage, h.Name)
 		}
 		if seen[h.Name] {
 			return fmt.Errorf("duplicate archive member %q", h.Name)
@@ -183,7 +183,7 @@ func (c *Coordinator) extractArchive(path, dst string) error {
 		seen[h.Name] = true
 	}
 	if len(seen) != len(requiredBinaries) {
-		return fmt.Errorf("archive must contain exactly our-runner and our-runner-updater")
+		return errors.New(archiveMembersMessage)
 	}
 	return nil
 }

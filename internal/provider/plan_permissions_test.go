@@ -234,7 +234,7 @@ func TestClaudePlanSpecRejectsUnsafeGuardPaths(t *testing.T) {
 		"pack newline":       func(p *StartParams) { p.PackDir += "\n" },
 		"pack relative":      func(p *StartParams) { p.PackDir = "pack" },
 		"binary newline":     func(p *StartParams) { p.MCPBinary = "/usr/local/bin/our-runner\n" },
-		"binary relative":    func(p *StartParams) { p.MCPBinary = "our-runner" },
+		"binary relative":    func(p *StartParams) { p.MCPBinary = "meltora-runner" },
 		"config dir CR":      func(p *StartParams) { p.ConfigDir += "\r" },
 		"config dir newline": func(p *StartParams) { p.ConfigDir += "\n" },
 	}

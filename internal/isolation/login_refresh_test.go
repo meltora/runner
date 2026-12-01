@@ -12,7 +12,7 @@ import (
 
 func refreshTestOwnership(t *testing.T, state string, run func(args []string) ([]byte, error)) (DockerOwnership, string) {
 	t.Helper()
-	exe := filepath.Join(t.TempDir(), "our-runner")
+	exe := filepath.Join(t.TempDir(), "meltora-runner")
 	if err := os.WriteFile(exe, []byte("binary"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func refreshTestOwnership(t *testing.T, state string, run func(args []string) ([
 }
 
 var refreshTestGrant = LoginRefresh{
-	RunnerID: "runner-1", Network: "our-runner-jobs", RefreshToken: "fake-host-refresh",
+	RunnerID: "runner-1", Network: "meltora-runner-jobs", RefreshToken: "fake-host-refresh",
 	Scopes: []string{"user:profile", "user:inference"},
 }
 
@@ -88,7 +88,7 @@ func TestRefreshLoginArgvIsTheContract(t *testing.T) {
 	}
 	want := []string{
 		"run", "--rm", "--user", "10001:10001", "--cap-drop", "ALL",
-		"--security-opt", "no-new-privileges", "--network", "our-runner-jobs", "--read-only",
+		"--security-opt", "no-new-privileges", "--network", "meltora-runner-jobs", "--read-only",
 		"--tmpfs", "/tmp:rw,nosuid,nodev,size=16m", "--log-driver", "none",
 		"--pids-limit", "256", "--memory", "512m", "--name", ContainerName("runner-1", attempt),
 		"--label", "com.ourplatform.runner-id=runner-1",

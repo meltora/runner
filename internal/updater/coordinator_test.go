@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -96,7 +97,7 @@ func (f fakeDisk) FreeBytes(string) (uint64, error) { return uint64(f), nil }
 func TestPrepareActivateHealthAndSequencePersistence(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("runner"), "our-runner-updater": []byte("updater")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("runner"), "meltora-runner-updater": []byte("updater")})
 	release := releaseFor(archive, 8, "1.2.3")
 	service := &fakeService{}
 	clock := &fakeClock{now: time.Unix(1_800_000_000, 0)}
@@ -138,7 +139,7 @@ func TestPrepareActivateHealthAndSequencePersistence(t *testing.T) {
 	if status.Phase != PhaseIdle || status.Sequence != 8 || status.Version != "1.2.3" {
 		t.Fatalf("status = %+v", status)
 	}
-	if got := mustReadlink(t, filepath.Join(dir, "updater-current")); got != filepath.Join(dir, "versions", fmt.Sprintf("%020d-%s", release.Sequence, release.Version), "our-runner-updater") {
+	if got := mustReadlink(t, filepath.Join(dir, "updater-current")); got != filepath.Join(dir, "versions", fmt.Sprintf("%020d-%s", release.Sequence, release.Version), "meltora-runner-updater") {
 		t.Fatalf("updater current=%q", got)
 	}
 	calls := service.Calls()
@@ -176,7 +177,7 @@ func TestPreparePropagatesDownloadAndPreflightFailures(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+			archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 			rel := releaseFor(archive, 1, "1.0.0")
 			if name == "preflight" {
 				tc.a = fakeArtifacts{body: archive}
@@ -197,12 +198,25 @@ func TestPreparePropagatesDownloadAndPreflightFailures(t *testing.T) {
 	}
 }
 
+func TestPrepareRejectsAnArchiveWithTheLegacyBinaryNames(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("x"), "our-runner-updater": []byte("y")})
+	rel := releaseFor(archive, 1, "2.0.0")
+	c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
+	_, err := c.Prepare(context.Background(), rel.ReleaseID)
+	if err == nil || !strings.Contains(err.Error(), "archive must contain exactly meltora-runner and meltora-runner-updater") {
+		t.Fatalf("legacy archive err = %v", err)
+	}
+}
+
 func TestPrepareRejectsUnsafeArchivesAndEquivocation(t *testing.T) {
 	t.Parallel()
 	for name, files := range map[string]map[string][]byte{
-		"missing updater": {"our-runner": []byte("x")},
-		"extra file":      {"our-runner": []byte("x"), "our-runner-updater": []byte("y"), "oops": []byte("z")},
-		"traversal":       {"../our-runner": []byte("x"), "our-runner-updater": []byte("y")},
+		"missing updater": {"meltora-runner": []byte("x")},
+		"extra file":      {"meltora-runner": []byte("x"), "meltora-runner-updater": []byte("y"), "oops": []byte("z")},
+		"traversal":       {"../meltora-runner": []byte("x"), "meltora-runner-updater": []byte("y")},
+		"legacy names":    {"our-runner": []byte("x"), "our-runner-updater": []byte("y")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -216,7 +230,7 @@ func TestPrepareRejectsUnsafeArchivesAndEquivocation(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	first := makeArchive(t, map[string][]byte{"our-runner": []byte("a"), "our-runner-updater": []byte("b")})
+	first := makeArchive(t, map[string][]byte{"meltora-runner": []byte("a"), "meltora-runner-updater": []byte("b")})
 	rel := releaseFor(first, 9, "9.0.0")
 	clock := &fakeClock{now: time.Now()}
 	c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: first}, &fakeService{}, clock)
@@ -232,7 +246,7 @@ func TestPrepareRejectsUnsafeArchivesAndEquivocation(t *testing.T) {
 	if err := c.saveState(state); err != nil {
 		t.Fatal(err)
 	}
-	second := makeArchive(t, map[string][]byte{"our-runner": []byte("c"), "our-runner-updater": []byte("d")})
+	second := makeArchive(t, map[string][]byte{"meltora-runner": []byte("c"), "meltora-runner-updater": []byte("d")})
 	evil := releaseFor(second, 9, "9.0.1")
 	c.catalog = fakeCatalog{release: evil}
 	c.artifacts = fakeArtifacts{body: second}
@@ -261,7 +275,7 @@ func TestActivationFailureAndExpiredHealthRollback(t *testing.T) {
 	if err := os.Symlink(old, filepath.Join(dir, "current")); err != nil {
 		t.Fatal(err)
 	}
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("new"), "our-runner-updater": []byte("new")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("new"), "meltora-runner-updater": []byte("new")})
 	rel := releaseFor(archive, 2, "2.0.0")
 	clock := &fakeClock{now: time.Unix(1_800_000_000, 0)}
 	service := &fakeService{}
@@ -305,7 +319,7 @@ func TestActivationFailureAndExpiredHealthRollback(t *testing.T) {
 	if _, err := c.Prepare(context.Background(), rel.ReleaseID); !errors.Is(err, ErrSuppressed) {
 		t.Fatalf("rolled back release not suppressed: %v", err)
 	}
-	newArchive := makeArchive(t, map[string][]byte{"our-runner": []byte("newer"), "our-runner-updater": []byte("newer")})
+	newArchive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("newer"), "meltora-runner-updater": []byte("newer")})
 	newRelease := releaseFor(newArchive, 3, "3.0.0")
 	c.catalog = fakeCatalog{release: newRelease}
 	c.artifacts = fakeArtifacts{body: newArchive}
@@ -317,7 +331,7 @@ func TestActivationFailureAndExpiredHealthRollback(t *testing.T) {
 func TestHealthRequiresExactTransactionAndVersion(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 3, "3.0.0")
 	c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
 	if _, err := c.Prepare(context.Background(), rel.ReleaseID); err != nil {
@@ -351,7 +365,7 @@ func TestActivationFailpointsRestorePreviousService(t *testing.T) {
 			if err := os.Symlink(old, filepath.Join(dir, "current")); err != nil {
 				t.Fatal(err)
 			}
-			archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+			archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 			rel := releaseFor(archive, 4, "4.0.0")
 			svc := &fakeService{}
 			c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, svc, &fakeClock{now: time.Now()})
@@ -383,7 +397,7 @@ func TestPrepareFailsBeforeStagingOnLowDiskAndBoundsTotalExtraction(t *testing.T
 	for name, configure := range map[string]func(*Coordinator){"low disk": func(c *Coordinator) { c.disk = fakeDisk(1) }, "extracted total": func(c *Coordinator) { c.cfg.MaxExtractedBytes = 1 }} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+			archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 			rel := releaseFor(archive, 1, "1.0.0")
 			c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
 			before := mustReadlink(t, filepath.Join(dir, "current"))
@@ -435,7 +449,7 @@ func TestUpdaterLinkCommitsOnlyAfterDurableRunnerHealth(t *testing.T) {
 	for _, point := range []string{"after_health_commit", "after_updater_switch"} {
 		t.Run(point, func(t *testing.T) {
 			dir := t.TempDir()
-			archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+			archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 			rel := releaseFor(archive, 11, "11.0.0")
 			c := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, &fakeService{}, &fakeClock{now: time.Now()})
 			oldUpdater := mustReadlink(t, filepath.Join(dir, "updater-current"))
@@ -472,7 +486,7 @@ func TestUpdaterLinkCommitsOnlyAfterDurableRunnerHealth(t *testing.T) {
 			if err != nil || state.Phase != PhaseIdle || state.ReleaseID != rel.ReleaseID {
 				t.Fatalf("recovered state=%+v err=%v", state, err)
 			}
-			want := filepath.Join(dir, "versions", fmt.Sprintf("%020d-%s", rel.Sequence, rel.Version), "our-runner-updater")
+			want := filepath.Join(dir, "versions", fmt.Sprintf("%020d-%s", rel.Sequence, rel.Version), "meltora-runner-updater")
 			if got := mustReadlink(t, filepath.Join(dir, "updater-current")); got != want {
 				t.Fatalf("updater=%q want %q", got, want)
 			}
@@ -500,7 +514,7 @@ func newTestCoordinator(t *testing.T, dir string, cat Catalog, artifacts Artifac
 		if err := os.Symlink(initial, cfg.CurrentLink); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(filepath.Join(initial, "our-runner-updater"), cfg.UpdaterCurrentLink); err != nil {
+		if err := os.Symlink(filepath.Join(initial, "meltora-runner-updater"), cfg.UpdaterCurrentLink); err != nil {
 			t.Fatal(err)
 		}
 	}

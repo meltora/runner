@@ -34,7 +34,7 @@ func (registry *Registry) executeCheck(
 		return v1.PreviewObservationCheck{}, resultError(v1.PreviewInvalidObserverResponse)
 	}
 	request.Header.Set("Accept", "*/*")
-	request.Header.Set("User-Agent", "our-runner-preview-observer/1")
+	request.Header.Set("User-Agent", "meltora-runner-preview-observer/1")
 	if compiled.authorization != "" {
 		request.Header.Set("Authorization", compiled.authorization)
 	}

@@ -143,10 +143,10 @@ func TestVersionPrintsChannelAndControlPlane(t *testing.T) {
 	for name, tc := range map[string]struct {
 		channel, url, want string
 	}{
-		"source":       {"", "", "our-runner 1.4.0-develop.2\nchannel: source\n" + embeddedRootsLine(t, trustroot.ChannelDevelopment) + "control plane: none (enroll requires --url)\n"},
-		"stamped":      {"develop", "https://control.example.test/", "our-runner 1.4.0-develop.2\nchannel: develop\n" + embeddedRootsLine(t, trustroot.ChannelDevelop) + "control plane: https://control.example.test\n"},
-		"channel only": {"staging", "", "our-runner 1.4.0-develop.2\nchannel: staging\n" + embeddedRootsLine(t, trustroot.ChannelStaging) + "control plane: none (enroll requires --url)\n"},
-		"invalid":      {"nightly", "https://control.example.test", "our-runner 1.4.0-develop.2\nchannel: invalid (this build has an unknown release channel)\nplatform trust roots: unavailable\ncontrol plane: none (enroll requires --url)\n"},
+		"source":       {"", "", "meltora-runner 1.4.0-develop.2\nchannel: source\n" + embeddedRootsLine(t, trustroot.ChannelDevelopment) + "control plane: none (enroll requires --url)\n"},
+		"stamped":      {"develop", "https://control.example.test/", "meltora-runner 1.4.0-develop.2\nchannel: develop\n" + embeddedRootsLine(t, trustroot.ChannelDevelop) + "control plane: https://control.example.test\n"},
+		"channel only": {"staging", "", "meltora-runner 1.4.0-develop.2\nchannel: staging\n" + embeddedRootsLine(t, trustroot.ChannelStaging) + "control plane: none (enroll requires --url)\n"},
+		"invalid":      {"nightly", "https://control.example.test", "meltora-runner 1.4.0-develop.2\nchannel: invalid (this build has an unknown release channel)\nplatform trust roots: unavailable\ncontrol plane: none (enroll requires --url)\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			withStampedRelease(t, tc.channel, tc.url)

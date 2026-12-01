@@ -12,7 +12,7 @@ import (
 
 func TestDoctorCommandPassesOnlyTheChecksThatDeclareAnImage(t *testing.T) {
 	t.Parallel()
-	image := "our-runner-check-go:rdbc@sha256:" + "abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd"
+	image := "meltora-runner-check-go:rdbc@sha256:" + "abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd"
 	cfg := config.Default()
 	cfg.ControlPlaneURL = "https://control.example"
 	cfg.Checks = map[string]config.CheckConfig{

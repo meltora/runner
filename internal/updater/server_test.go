@@ -35,7 +35,7 @@ func TestServerUsesSharedBoundedProtocolAndAsyncActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 1, "1.0.0")
 	svc := &fakeService{}
 	clock := &fakeClock{now: time.Now()}
@@ -137,7 +137,7 @@ func TestServerReturnsAsyncActivationFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	archive := makeArchive(t, map[string][]byte{"our-runner": []byte("r"), "our-runner-updater": []byte("u")})
+	archive := makeArchive(t, map[string][]byte{"meltora-runner": []byte("r"), "meltora-runner-updater": []byte("u")})
 	rel := releaseFor(archive, 7, "7.0.0")
 	svc := &fakeService{startErr: errors.New("start failed")}
 	core := newTestCoordinator(t, dir, fakeCatalog{release: rel}, fakeArtifacts{body: archive}, svc, &fakeClock{now: time.Now()})

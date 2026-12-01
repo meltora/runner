@@ -10,13 +10,13 @@ func TestRestartRequiredSettingsIncludeTheRestrictedNetworkIdentity(t *testing.T
 	running := config.Default()
 	running.Isolation = "docker"
 	running.JobNetwork = "restricted"
-	running.JobNetworkName = "our-runner-jobs-dev"
+	running.JobNetworkName = "meltora-runner-jobs-dev"
 	running.EgressPolicyID = "local-dev-egress-not-enforced"
 	if !restartRequiredSettingsEqual(running, running) {
 		t.Fatal("identical restricted settings were treated as changed")
 	}
 	for name, change := range map[string]func(*config.Config){
-		"job_network_name": func(c *config.Config) { c.JobNetworkName = "our-runner-jobs-other" },
+		"job_network_name": func(c *config.Config) { c.JobNetworkName = "meltora-runner-jobs-other" },
 		"egress_policy_id": func(c *config.Config) { c.EgressPolicyID = "other-policy" },
 	} {
 		next := running

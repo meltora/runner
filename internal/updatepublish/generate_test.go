@@ -13,12 +13,12 @@ import (
 
 func TestGenerateCatalogFromExactGoReleaserArchives(t *testing.T) {
 	dist := t.TempDir()
-	amd64 := writeArchiveFixture(t, dist, "our-runner-update_1.4.0_linux_amd64.tar.gz", "amd64 archive")
-	arm64 := writeArchiveFixture(t, dist, "our-runner-update_1.4.0_linux_arm64.tar.gz", "arm64 archive")
+	amd64 := writeArchiveFixture(t, dist, "meltora-runner-update_1.4.0_linux_amd64.tar.gz", "amd64 archive")
+	arm64 := writeArchiveFixture(t, dist, "meltora-runner-update_1.4.0_linux_arm64.tar.gz", "arm64 archive")
 	raw := artifactJSON(t,
-		artifactFixture("our-runner-update_1.4.0_linux_arm64.tar.gz", arm64, "linux", "arm64"),
-		artifactFixture("our-runner-update_1.4.0_linux_amd64.tar.gz", amd64, "linux", "amd64"),
-		map[string]any{"name": "our-runner", "path": filepath.Join(dist, "ignored"), "type": "Binary", "goos": "linux", "goarch": "amd64"},
+		artifactFixture("meltora-runner-update_1.4.0_linux_arm64.tar.gz", arm64, "linux", "arm64"),
+		artifactFixture("meltora-runner-update_1.4.0_linux_amd64.tar.gz", amd64, "linux", "amd64"),
+		map[string]any{"name": "meltora-runner", "path": filepath.Join(dist, "ignored"), "type": "Binary", "goos": "linux", "goarch": "amd64"},
 	)
 	now := time.Date(2026, 8, 6, 12, 0, 0, 0, time.UTC)
 	manifest, err := Generate(raw, Options{
@@ -44,8 +44,8 @@ func TestGenerateCatalogFromExactGoReleaserArchives(t *testing.T) {
 
 func TestGenerateRejectsIncompleteOrChangedRelease(t *testing.T) {
 	dist := t.TempDir()
-	amd64 := writeArchiveFixture(t, dist, "our-runner-update_1.4.0_linux_amd64.tar.gz", "amd64 archive")
-	fixture := artifactFixture("our-runner-update_1.4.0_linux_amd64.tar.gz", amd64, "linux", "amd64")
+	amd64 := writeArchiveFixture(t, dist, "meltora-runner-update_1.4.0_linux_amd64.tar.gz", "amd64 archive")
+	fixture := artifactFixture("meltora-runner-update_1.4.0_linux_amd64.tar.gz", amd64, "linux", "amd64")
 	opts := Options{
 		DistRoot: dist, BaseURL: "https://releases.example.test/v1.4.0", Channel: "stable",
 		Sequence: 1, ReleaseID: "v1.4.0", Version: "1.4.0",
@@ -55,8 +55,8 @@ func TestGenerateRejectsIncompleteOrChangedRelease(t *testing.T) {
 		t.Fatalf("missing platform err=%v", err)
 	}
 
-	arm64 := writeArchiveFixture(t, dist, "our-runner-update_1.4.0_linux_arm64.tar.gz", "arm64 archive")
-	changed := artifactFixture("our-runner-update_1.4.0_linux_arm64.tar.gz", arm64, "linux", "arm64")
+	arm64 := writeArchiveFixture(t, dist, "meltora-runner-update_1.4.0_linux_arm64.tar.gz", "arm64 archive")
+	changed := artifactFixture("meltora-runner-update_1.4.0_linux_arm64.tar.gz", arm64, "linux", "arm64")
 	extra := changed["extra"].(map[string]any)
 	extra["Checksum"] = "sha256:" + strings.Repeat("0", 64)
 	if _, err := Generate(artifactJSON(t, fixture, changed), opts); err == nil || !strings.Contains(err.Error(), "checksum") {
@@ -67,11 +67,11 @@ func TestGenerateRejectsIncompleteOrChangedRelease(t *testing.T) {
 func TestGenerateRejectsSymlinkAndUnexpectedArtifactName(t *testing.T) {
 	dist := t.TempDir()
 	target := writeArchiveFixture(t, dist, "target.tar.gz", "archive")
-	link := filepath.Join(dist, "our-runner-update_1.4.0_linux_amd64.tar.gz")
+	link := filepath.Join(dist, "meltora-runner-update_1.4.0_linux_amd64.tar.gz")
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	arm64 := writeArchiveFixture(t, dist, "our-runner-update_1.4.0_linux_arm64.tar.gz", "arm64")
+	arm64 := writeArchiveFixture(t, dist, "meltora-runner-update_1.4.0_linux_arm64.tar.gz", "arm64")
 	opts := Options{
 		DistRoot: dist, BaseURL: "https://releases.example.test/v1.4.0", Channel: "stable",
 		Sequence: 1, ReleaseID: "v1.4.0", Version: "1.4.0",
@@ -87,8 +87,8 @@ func TestGenerateRejectsSymlinkAndUnexpectedArtifactName(t *testing.T) {
 
 func TestGenerateRejectsInvalidMetadataAndContainment(t *testing.T) {
 	dist := t.TempDir()
-	amd64 := writeArchiveFixture(t, dist, "our-runner-update_1.4.0_linux_amd64.tar.gz", "amd64")
-	arm64 := writeArchiveFixture(t, dist, "our-runner-update_1.4.0_linux_arm64.tar.gz", "arm64")
+	amd64 := writeArchiveFixture(t, dist, "meltora-runner-update_1.4.0_linux_amd64.tar.gz", "amd64")
+	arm64 := writeArchiveFixture(t, dist, "meltora-runner-update_1.4.0_linux_arm64.tar.gz", "arm64")
 	baseRecords := []map[string]any{
 		artifactFixture(filepath.Base(amd64), amd64, "linux", "amd64"),
 		artifactFixture(filepath.Base(arm64), arm64, "linux", "arm64"),

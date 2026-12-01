@@ -935,7 +935,7 @@ func TestConfigDefaultsAndValidation(t *testing.T) {
 		"unknown phase": {RunnerID: testRunnerID, StateDir: "/var/lib/runner",
 			PhaseTimeouts: map[v1.PreviewDeployPhase]time.Duration{v1.PreviewDeployPhaseLeaseExpired: time.Second}},
 		"root user":        {RunnerID: testRunnerID, StateDir: "/var/lib/runner", JobUID: -1},
-		"relative gateway": {RunnerID: testRunnerID, StateDir: "/var/lib/runner", GatewayExecutable: "bin/our-runner"},
+		"relative gateway": {RunnerID: testRunnerID, StateDir: "/var/lib/runner", GatewayExecutable: "bin/meltora-runner"},
 		"teardown over lease": {RunnerID: testRunnerID, StateDir: "/var/lib/runner", Lease: 20 * time.Minute,
 			TeardownTimeout: 6 * time.Minute, PhaseTimeouts: uniformPhaseTimeouts(time.Minute)},
 	} {

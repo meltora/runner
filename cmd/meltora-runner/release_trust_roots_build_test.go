@@ -48,7 +48,7 @@ func TestReleaseBuildsReportTheirCompiledTrustRoots(t *testing.T) {
 		if channel == trustroot.ChannelDevelopment {
 			stamp = ""
 		}
-		binary := filepath.Join(directory, "our-runner-"+channel)
+		binary := filepath.Join(directory, "meltora-runner-"+channel)
 		build := exec.Command("go", "build", "-o", binary, "-ldflags", "-X github.com/example/app-runner/internal/daemon.Channel="+stamp, ".")
 		build.Env = append(os.Environ(), "CGO_ENABLED=0")
 		if output, err := build.CombinedOutput(); err != nil {

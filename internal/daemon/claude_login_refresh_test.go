@@ -228,11 +228,11 @@ func TestClaudeLoginRefresherNeedsTheRestrictedJobNetwork(t *testing.T) {
 	if _, err := refresh(context.Background(), "fake-r0", []string{"user:inference"}); !errors.Is(err, errClaudeLoginRefreshUnavailable) {
 		t.Fatalf("err = %v on network none", err)
 	}
-	d.cfg.JobNetwork, d.cfg.JobNetworkName = "restricted", "our-runner-jobs"
+	d.cfg.JobNetwork, d.cfg.JobNetworkName = "restricted", "meltora-runner-jobs"
 	if _, err := refresh(context.Background(), "fake-r0", []string{"user:inference"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(helper.requests) != 1 || helper.requests[0].Network != "our-runner-jobs" || helper.requests[0].RunnerID != "runner-1" {
+	if len(helper.requests) != 1 || helper.requests[0].Network != "meltora-runner-jobs" || helper.requests[0].RunnerID != "runner-1" {
 		t.Fatalf("requests = %+v", helper.requests)
 	}
 	if (&Daemon{}).claudeLoginRefresher() != nil {

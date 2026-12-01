@@ -171,7 +171,7 @@ func (d *Daemon) reloadConfiguration(ctx context.Context) bool {
 	switch reload.Outcome {
 	case remoteconfig.ReloadRestartRequired:
 		if reload.Delivery.Digest != d.configurationRestartDigest {
-			d.logger.Warn("runner configuration needs a restart; restart our-runner to apply it", "changed", reload.RestartKeys, "digest", reload.Delivery.Digest)
+			d.logger.Warn("runner configuration needs a restart; restart meltora-runner to apply it", "changed", reload.RestartKeys, "digest", reload.Delivery.Digest)
 			d.configurationRestartDigest = reload.Delivery.Digest
 		}
 		return true

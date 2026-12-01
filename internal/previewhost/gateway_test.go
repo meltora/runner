@@ -124,7 +124,7 @@ func buildELF(t *testing.T, fixture elfFixture) []byte {
 
 func writeExecutable(t *testing.T, data []byte) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "our-runner")
+	path := filepath.Join(t.TempDir(), "meltora-runner")
 	if err := os.WriteFile(path, data, 0o755); err != nil {
 		t.Fatal(err)
 	}
