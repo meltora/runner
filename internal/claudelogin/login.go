@@ -33,6 +33,7 @@ type Login struct {
 	HasRefresh  bool
 	ExpiresAt   int64
 	Account     Account
+	Scopes      []string
 }
 
 type Reason string
@@ -143,6 +144,7 @@ func ParseCredentials(data []byte) (Login, error) {
 		ExpiresAt        *json.RawMessage `json:"expiresAt"`
 		AccountUUID      string           `json:"accountUuid"`
 		OrganizationUUID string           `json:"organizationUuid"`
+		Scopes           json.RawMessage  `json:"scopes"`
 	}
 	if err := json.Unmarshal(oauth, &fields); err != nil {
 		return Login{}, ErrUnparsable
@@ -161,6 +163,7 @@ func ParseCredentials(data []byte) (Login, error) {
 		OAuth:     oauth,
 		ExpiresAt: expiresAt,
 		Account:   Account{AccountUUID: fields.AccountUUID, OrganizationUUID: fields.OrganizationUUID},
+		Scopes:    parseScopes(fields.Scopes),
 	}
 	if fields.RefreshToken != nil && *fields.RefreshToken != "" {
 		login.HasRefresh = true

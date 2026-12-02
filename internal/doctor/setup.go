@@ -50,9 +50,7 @@ func RunWithDependencies(ctx context.Context, opts Options, deps Dependencies) R
 	if check, ok := providerEnvironmentCheck(opts); ok {
 		checks = append(checks, check)
 	}
-	if check, ok := claudeLoginSyncCheck(opts, deps); ok {
-		checks = append(checks, check)
-	}
+	checks = append(checks, claudeLoginChecks(opts, deps)...)
 	checks = append(checks,
 		registrationCheck("repository-registration", opts.RepositoryCount, "registered repositories", "repository access is not checked"),
 		platformTrustCheck(opts, deps),

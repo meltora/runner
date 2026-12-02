@@ -55,9 +55,9 @@ func TestClaudeLoginSyncCheck(t *testing.T) {
 			opts: Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "direct"}, status: file,
 			want: Warn, details: []string{"not synced", "docker isolation"},
 		},
-		"no refresh token": {
+		"no refresh token and no inference scope": {
 			opts: restricted, status: isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginFile, ExpiresAt: now.Add(time.Hour)},
-			want: Warn, details: []string{"no refresh token", "not synced"},
+			want: Fail, details: []string{"long-lived login lacks the user:inference scope", "renew it with: sudo meltora-runner configure --sign-in"},
 		},
 		"keychain":   {opts: restricted, status: isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginKeychain}, want: Warn, details: []string{"keychain login", "not synced"}},
 		"no login":   {opts: restricted, status: isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginNone}, want: Warn, details: []string{"no Claude file login", "sudo meltora-runner configure --sign-in"}},
@@ -83,6 +83,134 @@ func TestClaudeLoginSyncCheck(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func longLivedStatus(expiresAt time.Time) isolation.ClaudeLoginStatus {
+	return isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginFile, HasInferenceScope: true, ExpiresAt: expiresAt}
+}
+
+func TestClaudeLoginCheckForALongLivedLogin(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	restricted := Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "docker", JobNetwork: "restricted", JobNetworkName: "jobs"}
+	direct := Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "direct"}
+	packaged := restricted
+	packaged.SignInHint = "sudo meltora-runner configure --sign-in"
+	custom := restricted
+	custom.SignInHint = "meltora-runner configure --sign-in --state-dir '/srv/runner state'"
+	for name, test := range map[string]struct {
+		opts    Options
+		status  isolation.ClaudeLoginStatus
+		want    Status
+		details []string
+		absent  []string
+	}{
+		"one year left": {
+			opts: restricted, status: longLivedStatus(now.Add(365 * 24 * time.Hour)), want: OK,
+			details: []string{"long-lived login; expires on 2027-11-26 (in 365 days)"}, absent: []string{"renew", "sync", "refresh"},
+		},
+		"31 days left": {
+			opts: restricted, status: longLivedStatus(now.Add(31 * 24 * time.Hour)), want: OK,
+			details: []string{"expires on 2026-12-27 (in 31 days)"}, absent: []string{"renew"},
+		},
+		"direct isolation needs no sync": {
+			opts: direct, status: longLivedStatus(now.Add(200 * 24 * time.Hour)), want: OK,
+			details: []string{"long-lived login; expires on"},
+		},
+		"30 days left": {
+			opts: packaged, status: longLivedStatus(now.Add(30 * 24 * time.Hour)), want: Warn,
+			details: []string{"long-lived login; expires on 2026-12-26 (in 30 days); renew it with: sudo meltora-runner configure --sign-in"},
+		},
+		"one second left": {
+			opts: custom, status: longLivedStatus(now.Add(time.Second)), want: Warn,
+			details: []string{"expires on 2026-11-26 (in 0 days)", "renew it with: meltora-runner configure --sign-in --state-dir '/srv/runner state'"},
+		},
+		"expires exactly now": {
+			opts: custom, status: longLivedStatus(now), want: Fail,
+			details: []string{"long-lived login expired on 2026-11-26", "renew it with: meltora-runner configure --sign-in --state-dir '/srv/runner state'"},
+		},
+		"expired": {
+			opts: packaged, status: longLivedStatus(now.Add(-48 * time.Hour)), want: Fail,
+			details: []string{"long-lived login expired on 2026-11-24; renew it with: sudo meltora-runner configure --sign-in"},
+		},
+		"no inference scope": {
+			opts: packaged, status: isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginFile, ExpiresAt: now.Add(300 * 24 * time.Hour)}, want: Fail,
+			details: []string{"long-lived login lacks the user:inference scope; renew it with: sudo meltora-runner configure --sign-in"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			check := findCheck(t, RunWithDependencies(context.Background(), test.opts, claudeLoginDependencies(test.status, nil, nil)), "claude-login-sync")
+			if check.Status != test.want {
+				t.Fatalf("status = %v, want %v: %s", check.Status, test.want, check.Detail)
+			}
+			for _, detail := range test.details {
+				if !strings.Contains(check.Detail, detail) {
+					t.Fatalf("detail %q lacks %q", check.Detail, detail)
+				}
+			}
+			for _, detail := range test.absent {
+				if strings.Contains(check.Detail, detail) {
+					t.Fatalf("detail %q has %q", check.Detail, detail)
+				}
+			}
+		})
+	}
+}
+
+func TestClaudeLoginCheckRecommendsTheSwitchForARefreshingLogin(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	status := isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginFile, HasRefresh: true, AccountKnown: true, ExpiresAt: now.Add(42 * time.Minute)}
+	opts := Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "docker", JobNetwork: "provider_proxy", SignInHint: "sudo meltora-runner configure --sign-in"}
+	check := findCheck(t, RunWithDependencies(context.Background(), opts, claudeLoginDependencies(status, nil, nil)), "claude-login-sync")
+	want := "file login; sync applies; scheduled refresh available; account check available; access token expires in 42 minutes\n" +
+		"a long-lived login avoids refresh problems and allows parallel jobs; switch with: sudo meltora-runner configure --sign-in"
+	if check.Status != OK || check.Detail != want {
+		t.Fatalf("check = %v %q", check.Status, check.Detail)
+	}
+	opts.SignInHint = ""
+	check = findCheck(t, RunWithDependencies(context.Background(), opts, claudeLoginDependencies(status, nil, nil)), "claude-login-sync")
+	if !strings.HasSuffix(check.Detail, "switch with: sudo meltora-runner configure --sign-in") {
+		t.Fatalf("detail without a hint option = %q", check.Detail)
+	}
+	none := findCheck(t, RunWithDependencies(context.Background(), Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "docker", SignInHint: "meltora-runner configure --sign-in --state-dir '/srv/x'"}, claudeLoginDependencies(isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginNone}, nil, nil)), "claude-login-sync")
+	if !strings.Contains(none.Detail, "sign the runner in with: meltora-runner configure --sign-in --state-dir '/srv/x'") {
+		t.Fatalf("no-login detail = %q", none.Detail)
+	}
+}
+
+func TestClaudeWorkIntakeCheckSaysASubscriptionLoginNeedsAnAPIKey(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	fileLogin := longLivedStatus(now.Add(200 * 24 * time.Hour))
+	intake := Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "docker", WorkIntakeProposalEnabled: true, WorkIntakeProposalAdapter: "claude"}
+	check := findCheck(t, RunWithDependencies(context.Background(), intake, claudeLoginDependencies(fileLogin, nil, nil)), "claude-work-intake")
+	if check.Status != Warn || check.Detail != "work intake runs Claude with --bare, which needs an API key; the subscription login is not used for it" {
+		t.Fatalf("check = %v %q", check.Status, check.Detail)
+	}
+	noIntake := intake
+	noIntake.WorkIntakeProposalEnabled = false
+	check = findCheck(t, RunWithDependencies(context.Background(), noIntake, claudeLoginDependencies(fileLogin, nil, nil)), "claude-work-intake")
+	if check.Status != Skip || !strings.Contains(check.Detail, "work intake with Claude needs an API key") {
+		t.Fatalf("check = %v %q", check.Status, check.Detail)
+	}
+	withKey := intake
+	withKey.ClaudeAPIKey = true
+	for name, run := range map[string]struct {
+		opts   Options
+		status isolation.ClaudeLoginStatus
+	}{
+		"api key":  {withKey, fileLogin},
+		"keychain": {intake, isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginKeychain}},
+		"no login": {intake, isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginNone}},
+	} {
+		for _, check := range RunWithDependencies(context.Background(), run.opts, claudeLoginDependencies(run.status, nil, nil)).Checks {
+			if check.Name == "claude-work-intake" {
+				t.Fatalf("%s: unexpected %q", name, check.Detail)
+			}
+		}
 	}
 }
 

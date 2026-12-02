@@ -1,0 +1,751 @@
+# Setup-token login, parallel jobs and the herdr offer (RUNNER-SETUP-TOKEN-PARALLEL)
+
+## Control
+
+| Field | Value |
+|---|---|
+| ID | `runner-setup-token-parallel` |
+| Kind | slice in three parts, one reviewed commit per part |
+| Status | `verified (Part 1 runner); live checks L1 to L7 pending`: see "Re-review after repair 1 (Part 1 runner)". The app side (P1-REQ-11 app schema, P1-REQ-12) and live checks L1 to L7 are not done. Q1 to Q7 were answered on 2026-12-02 (see Decisions D11 to D17). |
+| Order | Part 1, then Part 2, then Part 3. Release v0.5.3 after Parts 1 and 2. |
+| Risk | critical. Part 1 handles the owner's model login (a secret) and changes how it is captured and stored. Part 2 changes execution authority: leases, the journal, container cleanup and the app's dispatch gate. A defect could leak the token, kill one job when another ends, or run two jobs on one lease. Part 3 gives a Unix group control of the herdr socket, and that socket can type into job panes. |
+| Complexity | complex. Part 1 adds a pty capture inside a container. Part 2 removes four single-job structures in the runner and changes the strict wire contract, a Prisma column and the runner page in the app. Part 3 adds a systemd unit and installer changes. |
+| Product sources | App `PRODUCT.md`: `## Capability manifest` (line 3212, "CPU, memory, disk, and configured concurrency", "Boolean authentication readiness per agent runtime"); readiness "spare configured concurrency" (3301); RUN-01 (1765, runner capacity); lines 85-93 (Claude subscriptions on self-hosted runners, expired sign-in); line 22 and 159 (Herdr preferred supervisor, "persistence, local observation, and human attachment, not workflow authority"). No PRODUCT.md requirement ID covers `job_slots`, setup-token or live terminal watching. |
+| Parent records | [runner-oauth-writeback.md](runner-oauth-writeback.md) (approach A, Q1 spike, approach B), [runner-api-key-credentials.md](runner-api-key-credentials.md) |
+| Planner | Opus 5.5 (`claude-opus-5-5`), develop-planner, 2026-12-02 |
+| Implementer | Part 1 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Uncommitted in this worktree. |
+| Reviewer | Part 1 runner: fresh `develop-reviewer` (changes_requested, P1-REQ-05), then a second fresh `develop-reviewer` after repair 1 (verified), both Opus 5.5, 2026-12-02. Parts 2 and 3: pending. |
+| Repair attempt | 1 (Part 1 runner, 2026-12-02) |
+| Baseline | app-runner `origin/main` at `9b00457` (v0.5.2), branch `feat/setup-token-parallel`, clean. App: main checkout at `c2535cf61` (read only while planning). |
+| Updated | 2026-12-02 |
+
+## Outcome
+
+- A runner owner signs Claude in once with `configure`. The runner stores a one-year login and never shows it. Jobs keep working for a year with no refresh. Doctor, status and the app warn 30 days before the end and name the command that renews it.
+- The runner works out on its own how many jobs it can run at once from free memory and CPUs. The owner never has to calculate it. The owner may set a lower cap. The app runner page says how many jobs the runner can take now, and why.
+- An owner who wants to watch jobs live can run herdr as the runner's own service. Viewers get access through a group.
+
+## Feasibility verdict for Part 1 (read first)
+
+Setup-token works for what jobs do. Static evidence found no blocker, and the coordinator's live check on 2026-12-02 passed the main job paths (see "Live check 2026-12-02" below). A few points remain open (list at the end of this section).
+
+Evidence. Claude Code 2.1.330 is the installed version closest to the pinned 2.1.326; the job image pins 2.1.326 in `packaging/job-image/package-lock.json`. The binary 2.1.326 itself was not available locally and was not downloaded. 2.1.299 is in `local/our-runner-job:e2e-611eaa7`.
+
+- **Scope.** setup-token asks only for `user:inference`. The code is `inferenceOnly:v==="setup-token"` with `scope = inferenceOnly ? [dP]` and `dP="user:inference"`. A Chrome-integration message in the binary says so too: "env-var and setup-token sessions default to user:inference only". Confirmed (2.1.330).
+- **Intended use.** Claude Code's own sign-in warning says "Run claude auth login before then, or use claude setup-token for unattended jobs". Anthropic means it for unattended use. Confirmed (2.1.330 string).
+- **Subscriber check.** Claude Code's "is a Claude.ai subscriber" test is `I6(scopes)`, which is `scopes.includes("user:inference")`. A setup-token login passes it. Confirmed (2.1.330).
+- **Features that need `user:profile` skip themselves.** Each of these checks `Qf()` (`scopes.includes("user:profile")`) and returns early or empty when the scope is missing:
+  - the profile fetch;
+  - usage and utilisation reads (`/api/oauth/usage`), with `{kind:"no_profile_scope"}`;
+  - the bootstrap fetch;
+  - the token-refresh-on-401 path;
+  - the metrics opt-out (`{enabled:false}`);
+  - the org fast-mode lookup;
+  - referral, credit and offer screens;
+  - the GitHub-app check.
+
+  None of them throws. Confirmed by code shape (2.1.330); behaviour inferred.
+- **The file login is used as is.** Q1 in runner-oauth-writeback.md found this for 2.1.326: `claudeAiOauth {accessToken, expiresAt, scopes}` with no `refreshToken` is used without a refresh, and a `401` has no recovery. Confirmed earlier (static).
+- **The runner copies such a login into jobs today.** `claudelogin.JobCredentials` copies `claudeAiOauth` whatever its fields (`internal/claudelogin/login.go:239-245`). `claudeJobHome` sets `SyncsLogin` false when there is no refresh token (`internal/isolation/home.go:134-140`). The refresh skips it too (`refreshDue` needs `HasRefresh`, `internal/daemon/claude_login_refresh.go:75`). So approach A's machinery is idle for a setup-token login.
+- **The runner passes an explicit model and its own MCP configuration.** `--model` and `--mcp-config` are set (`internal/provider/provider.go:199`, `cli_options.go:15`). Jobs therefore do not depend on profile-derived defaults or on claude.ai connectors. The runner calls no `claude auth`, `claude doctor` or other subcommand inside jobs (grep of `internal/provider`, `internal/daemon`, `internal/isolation`).
+- **Pre-existing, not caused by this slice:**
+  - The prompt-only work-intake call runs `claude -p ... --bare` (`internal/provider/provider.go:395-398`, in the prompt-only spec). The help text says `--bare` reads only `ANTHROPIC_API_KEY` or `apiKeyHelper`, "OAuth and keychain are never read" (`internal/provider/testdata/claude-help-2.1.326.txt:48-51`). So prompt-only intake does not use a subscription login today, with approach A or B. See Q7.
+  - Claude in Chrome is disabled without `user:profile`. Jobs do not use it.
+
+**Live check 2026-12-02** (run by the coordinator on omar-ubuntu; no token material is recorded here):
+
+- Setup: the pinned v0.5.2 job image (`sha256:0ba7b1285d93…`), Claude Code 2.1.326, non-root uid. The login was a file `.credentials.json` with `claudeAiOauth {accessToken, expiresAt = now + 365 days, scopes: ["user:inference"]}`, no `refreshToken`, and no token environment variable.
+- Passed:
+  - a model turn with `-p --output-format json`;
+  - the exact runner job flags: `stream-json`, `--mcp-config` with `--strict-mcp-config`, `--settings`, `--allowedTools`, `--permission-mode acceptEdits`, with the Bash tool writing into the repository;
+  - `--resume` of that session.
+- The credentials file was not rewritten during the run.
+- `claude auth status --json` reported `loggedIn: true`, `authMethod: claude.ai` and `subscriptionType: null`. So doctor, status and the capability must not depend on `subscriptionType`.
+- Startup: policy limits were fetched; remote settings returned 404 (normal); bootstrap was skipped with 403 (no profile scope). claude.ai MCP connectors and Claude in Chrome are disabled (missing `user:mcp_servers` and `user:profile`). Jobs use neither.
+- Not covered yet: a real call to the platform MCP server (the runner's bridge) under the token, and Codex (setup-token is for Claude only).
+
+**Still needs a live check with a real setup-token login** (owner approval required, as for live check 1 in the parent record):
+
+- L1. `claude setup-token` in the pinned 2.1.326 image shows the same screens and markers as 2.1.330: "Long-lived authentication token created", "Your OAuth token (valid for", "Store this token securely". The capture must find the token on a 2.1.326 run.
+- L2. The token's real lifetime as shown ("valid for ...") and its format: prefix (inferred `sk-ant-oat01-`) and length.
+- L3. A build job end to end with the long-lived login under Docker isolation and `job_network: provider_proxy`. The 2026-12-02 run covered model turns, the job flags, Bash and `--resume` outside the runner daemon. Still open: a full runner job and a real platform MCP server call. This covers:
+  - model turns with the models the app sends (an Opus model, a Sonnet model and a `[1m]` variant), because `subscriptionType` is unknown without the profile;
+  - hooks and stream-json events;
+  - Bash and Edit tool use;
+  - the runner's MCP bridge tools;
+  - WebFetch and WebSearch.
+- L4. Startup requests with `user:inference` only: remote managed settings, policy limits and the model catalogue. They must not fail the job or delay it by more than a few seconds. Mostly covered on 2026-12-02 (policy limits OK, remote settings 404, bootstrap 403 and skipped). Still open: the startup delay inside a full runner job.
+- L5. Usage-limit detection (`internal/provider/capacity.go`) still turns a subscription limit into `quota_exhausted` without the usage endpoint.
+- L6. Three parallel jobs on one long-lived login (Part 2). One token used by three processes at once must not be throttled differently from one.
+- L7. A revoked token: the job fails within seconds with a clear provider failure, and doctor reports it.
+
+## Current behaviour (evidence)
+
+### Part 1: Claude sign-in
+
+- `configure` offers sign-in and runs `claude auth login` in a short container. The spec is at `cmd/meltora-runner/provider_sign_in.go:24-35`. The arguments are `docker run --rm -it --network bridge ...` with the login folder mounted at `/login` and `CLAUDE_CONFIG_DIR=/login` (`provider_sign_in.go:66-84`). Container output goes straight to the user's terminal (`provider_sign_in.go:116-121`), and Docker's default log driver also records it.
+- The login folder is `<state>/providers/claude` (`provider_sign_in.go:46-48`), 0700 (`provider_sign_in.go:103-108`). `configure` sets `CLAUDE_CONFIG_DIR` to it in the local provider environment (`configure_command.go:222-227`).
+- `providerLoginReady` accepts a Claude login only when it has a refresh token (`provider_sign_in.go:55-57`). A setup-token login would count as "not signed in".
+- The sign-in hint is `sudo meltora-runner configure --sign-in` (`configure_command.go:333-338`). The instructions are "Open the link it shows in any browser, sign in, then paste the code you get back here." (`configure_command.go:379-384`).
+- Job copy-in: `PrepareHomeWithLogin` copies `claudeAiOauth` only, plus `.claude.json` (`internal/isolation/home.go:52-65`, `164-186`).
+- Login status for doctor: `isolation.HostClaudeLogin` (`internal/isolation/claude_login_status.go:49-77`) returns `Source`, `HasRefresh`, `AccountKnown` and `ExpiresAt`.
+- The doctor check `claude-login-sync` (`internal/doctor/claude_login_check.go:15-69`) says "file login with no refresh token; not synced" and stops there (`:38-40`). It reports no expiry for such a login.
+- `status` (`cmd/meltora-runner/status_report.go:19`) prints no login line.
+- Capability: `AgentCapability` has `auth_ready`, `auth_mode` and `subscription_configured`, and no expiry (`api/runner/v1/capability.go:118-128`). App side: `agent-capability.schema.ts:6-26` (strict). The signing order is at `src/server/runners/policies/go-v1-capability-signing-payload.ts:80-89`. Any new field must be added there, in the Go order, or `orderedObject` throws. Nothing in the app shows a login expiry. The Providers tab has an empty `health: ''` slot (`use-live-runner-detail-model.ts:389`).
+
+### Part 2: one job per runner
+
+- `daemonJobSlots = 1` (`internal/daemon/daemon.go:49`). The heartbeat sends `JobSlots: daemonJobSlots` and `ActiveJobs` as 0 or 1 (`daemon.go:887-910`). No range check exists on the Go side.
+- Start path: `startJobWithReviewFeedbackContinuation` (`internal/daemon/job.go:170`) refuses with `runner_busy` when `d.activeJob != nil`, an agent config scan runs, or a work-intake proposal runs (`job.go:196-197`). Otherwise it sets `d.activeJob` and runs `go jr.run()` (`job.go:225-263`). Jobs already run in their own goroutine.
+- Single-job structures:
+  1. `d.activeJob *jobRunner` and `jobMu` (`daemon.go:82-84`). These are read by:
+     - cancel (`job.go:267-323`);
+     - job control (`job_control.go:51-55`);
+     - decisions (`decision_command.go:21-25`);
+     - command recovery (`command_recovery.go:42-49`);
+     - retire (`job_completion.go:116-119`);
+     - the update drain (`update.go:219-224`);
+     - emergency stop (`daemon.go:1362-1373`);
+     - `renew_lease` (`daemon.go:1343-1358`).
+  2. `lease.Manager{current *Lease}` (`internal/lease/lease.go:36-40`). `Acquire` replaces the current lease when the new fencing token is higher (`lease.go:56-68`). `Validate`, `Renew` and `Release` act on that one lease (`lease.go:70-146`).
+  3. Journal `active_lease` with `singleton INTEGER PRIMARY KEY CHECK (singleton = 1)` (`internal/journal/journal.go:109-121`), plus `SaveLease`, `LoadLease` and `ClearLease` (`journal.go:312-351`). Startup recovers at most one lease (`daemon.go:279-300`).
+  4. `isolation.RemoveRunnerContainers(runnerID)` removes every container labelled with the runner id (`internal/isolation/container.go:38-55`). It is called:
+     - at the end of every job (`internal/daemon/job_completion.go:70`);
+     - in recovered cancel (`job.go:305`);
+     - at startup (`daemon.go:348`).
+
+     With two jobs, the first one to finish kills the other's containers and its login helpers. This is the most dangerous point.
+  5. `cleanupOrphanedJobState` removes every `job-*` and `home-*` under `jobs`, `job-results`, `job-homes`, `check-homes`, `sockets`, `tmux` and `supervisor/.herdr-exit-*` (`job.go:326-389`). It runs at startup without a lease (`startup_recovery.go:21-26`) and from recovered cancel (`job.go:323`).
+  6. The preview job-network startup sweep keeps only the singleton lease's attempt (`internal/daemon/preview_deploy_tool.go:317-322`).
+  7. Repository mirrors `<state>/repos/mirrors/repo-<hash>.git` have no lock between jobs (`internal/repo/repo.go:440-482`). Two first-time `clone --mirror` runs or two `fetch --prune` runs on one repository race (inferred).
+  8. `Run` has no wait group for jobs on shutdown (`daemon.go:523-541`).
+- Already per job: work dir, job home and check homes (MkdirTemp); sockets and MCP token; trusted results and npm cache; Agent Pack dir; prompt files; container names (`internal/isolation/container.go:28-31`, hashed from runner and attempt); preview job networks; egress rules per container; artifacts and checkpoints; hook spool (process mutex, events carry the attempt); Agent Pack cache (flock); the Claude login sync registry (keyed by attempt, `claude_login_sync.go:32,85`); supervisor sessions and herdr workspaces; runlock (per process, correct).
+- Shared and acceptable: one provider proxy container on port 3128 and one internal network for all jobs (`internal/jobproxy/names.go:23-27`, `manager.go:22,117`). The network has no inter-container isolation, so jobs could reach each other (inferred). The artifact spool quota is 1 GiB across all jobs (`internal/collector/collector.go:22-23,51-58`).
+- Job container limits come from config: `job_memory_mb` 4096, `job_cpus` 2, `job_pids` 512 (`internal/config/config.go:45-47,107-109`, validation at `:343`, `config.example.yaml:12-14`). They are applied as `--memory`, `--cpus` and `--pids-limit` (`internal/isolation/isolation.go:136-144`). There is no `--memory-swap` or `--memory-reservation`.
+- Host resources: `capability.totalMemory()` reads `MemTotal` (`internal/capability/capability.go:438-454`). The manifest reports `cpus: runtime.NumCPU()` and `memory_bytes` (`capability.go:148-149`). Nothing reads `MemAvailable` or cgroups.
+- The preview budget is `memory_budget_mb` or half of total memory (`internal/daemon/preview_hosting_runtime.go:38-47`). It is checked only against previews (`:132-138`). Job memory is not counted against it, and preview memory is not counted against jobs.
+- Codex and OpenCode subscription logins are copied whole into each job home, with no sync (`home.go:74-81`). With several jobs, a Codex refresh-token rotation could race like approach A (inferred).
+- App side:
+  - The heartbeat schema is strict, with `job_slots` an optional integer from 1 to 1024 (`src/server/runner-protocol/v1/heartbeats/heartbeat-payload.schema.ts:5-10`). Fixtures: `valid/heartbeat--job-slots.json`, `invalid/heartbeat--zero-job-slots.json`.
+  - Storage: `RunnerInstallation.maxConcurrentJobs Int @default(1)` and `reportedJobSlots Int?` (`prisma/schema.prisma:7662,7668`).
+  - Enrollment inserts 1 for `maxConcurrentJobs` (`prisma/migrations/20260913010000_runner_enrollment/migration.sql:348-349`). No UI or API changes it later (inferred from the absence of a write path). The settings page shows it read only.
+  - The lease gate is `min(maxConcurrentJobs, reportedJobSlots ?? maxConcurrentJobs)` (`src/server/execution-manifests/services/reserve-manifest-lease.service.ts:138-142,161-166`). **So today every runner stays at 1, whatever the runner reports.**
+  - The pool cap is checked separately (`runner_pool_policy_denial`).
+  - Places that ignore the reported slots or the minimum:
+    - the fleet projection `availableSlots = maxConcurrentJobs - activeJobs` (`src/server/runners/fleet/policies/derive-runner-fleet-status.ts:103-109`);
+    - the workflow-wait SQL `activeJobs < coalesce(reportedJobSlots, maxConcurrentJobs)` (`prisma/migrations/20261231224000_workflow_waits_executable/migration.sql:121`);
+    - lease renewal `heartbeatActiveJobs > maxConcurrentJobs` → `runner_capacity_invalid` (`src/server/runners/leases/policies/evaluate-runner-job-lease-renewal.ts:73-74`).
+  - Runner page: the Overview "Work" card has a `capacity` fact (`src/features/runners/hooks/use-live-runner-detail-model.ts:252-258`, en.json "Ticket slots", "{active} of {maximum} in use · {available} free"). The "Computer" card is at `:277-296`.
+  - i18n: next-intl with 15 locales. Runner locale tests forbid pending keys (`src/features/runners/runner-detail-live-locales.test.ts:8-23`).
+
+### Part 3: supervisor
+
+- `supervisor: auto|herdr|tmux|direct` (`internal/config/config.go:105,283`). `selectSupervisor` (`internal/daemon/daemon.go:483-521`):
+  - `auto` uses herdr when its socket exists, then tmux, then direct;
+  - `herdr` and `tmux` fail the start when they are unavailable.
+- The herdr socket is `HERDR_SOCKET_PATH` or `~/.config/herdr/herdr.sock` (`internal/supervisor/herdr.go:52-61`). The runner speaks herdr's socket API: `workspace.create`, `pane.send_input`, `pane.get` and `workspace.close` (`herdr.go:171-258`). It types the path of a private launch script into a pane (`herdr.go:236-238`).
+- Supervisors in API-key mode: tmux and herdr are refused (`internal/config/provider_api_keys.go:48`).
+- Provider environment applies to the direct, herdr and tmux supervisors only under `isolation: direct` (`docs/configuration.md:575-610`). There is no section about `supervisor` itself.
+- systemd: `meltora-runner.service` runs as `meltora-runner` with `ProtectHome=tmpfs`, `ProtectSystem=strict`, `PrivateTmp=true`, `ReadWritePaths=/var/lib/meltora-runner`, and `AF_UNIX` allowed (`packaging/systemd/meltora-runner.service`). The user's home is `/var/lib/meltora-runner`, with shell `nologin` (`packaging/install.sh:1398`, `packaging/scripts/postinstall.sh:79`). So the default herdr socket would be `/var/lib/meltora-runner/.config/herdr/herdr.sock`, inside a 0700 tree that viewers cannot reach.
+- herdr on this workstation is `herdr 0.9.0`, at `~/.local/bin/herdr`. Its binary contains `HERDR_SOCKET_PATH` and `HERDR_CLIENT_SOCKET_PATH`. It has `herdr server` (headless) and named sessions (`--session`).
+- `herdr-app` is a separate desktop app. Its help says "The terminals run in herdr-core (`hc`)". The hc manual says "It is not `herdr`, the older ...". herdr-app has no socket option, only `HERDR_APP_HOME`. hc reaches other places with `hc machine add --via <command>` and `hc connect` (API over stdin/stdout).
+
+## Findings that decide the design
+
+- F1. Part 1 needs no wire change to work. It needs a wire change only to show the expiry in the app.
+- F2. Part 2 has no effect until the app changes. The app's `maxConcurrentJobs` is 1 for every runner and is never raised, and the lease gate takes the minimum. The runner can ship first: it stays at 1 until the app changes.
+- F3. herdr-app cannot attach to the runner's herdr server (inferred, strong). herdr-app shows hc terminals, the runner drives classic herdr, and herdr-app has no option for another herdr socket. A viewer can attach with the classic `herdr` client through `HERDR_SOCKET_PATH` (inferred from the binary strings; live check H1).
+- F4. Access to the herdr socket is control, not viewing. `pane.send_input` types into any pane, and panes run as `meltora-runner`, which can start Docker containers. Group access to the socket therefore equals running commands as the runner user.
+- F5. Under herdr, the job command runs inside the herdr server's process tree, not inside `meltora-runner.service`. Docker isolation is unchanged. Direct isolation would run under the herdr unit's hardening instead of the runner unit's.
+
+## Part 1: setup-token login (P1)
+
+### Design
+
+- Sign-in: `configure` runs the runner's own binary as the entrypoint of the sign-in container, in the same way as the exchange helper (parent record, Task 4). It is mounted read-only at `/opt/meltora-runner-helper/meltora-runner`, and the new hidden subcommand `meltora-runner claude-setup-token` runs it.
+  - The container gets `-it` as today, `--log-driver none`, and the login folder at `/login`.
+  - The subcommand opens a pseudo-terminal with `golang.org/x/sys/unix` (`/dev/ptmx`, `TIOCSPTLCK`, `TIOCGPTN`); no new module.
+  - It starts `claude setup-token` on the pty's other end with `HOME=/tmp` and `CLAUDE_CONFIG_DIR=/tmp/claude-setup`, not `/login`.
+  - It copies the user's keystrokes into the pty and copies the window size from the outer terminal.
+  - It forwards claude's output to the outer terminal through a filter:
+    - The filter holds back a tail as long as the longest marker, so a marker split across reads is still seen.
+    - At the first "Long-lived authentication token created" it stops forwarding. From then on it only collects.
+    - As a second guard, any `sk-ant-` run (case-sensitive), even before the marker, is replaced by `[hidden]` before forwarding.
+  - After the marker, it strips ANSI and control sequences from the collected text. It takes the token between "):" (the end of "Your OAuth token (valid for ...)") and "Store this token securely", with the line breaks between the parts removed.
+  - It validates the token: printable ASCII with no spaces, 20 to 4096 bytes. It then ends claude with SIGTERM and waits at most 5 s.
+  - It writes `/login/.credentials.json`: 0600, temp file and rename, through `claudelogin.WriteFileAtomic`. The content is `{"claudeAiOauth":{"accessToken":<token>,"expiresAt":<now+365 days in ms>,"scopes":["user:inference"]}}`. The write replaces an approach-A login whole. A leftover `.claude.json` in `/login` is kept.
+  - It prints one fixed line and exits 0. It exits non-zero with a fixed message and writes nothing when:
+    - the markers never appear;
+    - the token fails validation;
+    - claude exits first;
+    - 15 minutes pass.
+- The token lives only in the helper's memory and the 0600 file. It never reaches an argument, an environment variable, the outer terminal, Docker's log or the runner's log.
+- `providerLoginReady` accepts a Claude login when either:
+  - it has a refresh token (approach A), or
+  - it has an access token, `expiresAt` in the future, and `scopes` containing `user:inference`.
+- `claudelogin` gains `Kind(login) LoginKind`, with `refreshing` (has a refresh token) or `long_lived` (none), and `ParseCredentials` keeps `Scopes`.
+- Expiry reporting. "Renew" means `sudo meltora-runner configure --sign-in`, or the non-packaged hint from `signInHint`.
+  - Doctor: check `claude-login`, renamed from `claude-login-sync` in the text; the check name stays the same for scripts. For a long-lived login:
+    - OK: "long-lived login; expires on <date> (in N days)".
+    - Warn from 30 days before expiry: "... renew it with: <hint>".
+    - Fail when expired.
+  - `status` prints one line: "Claude login: long-lived, expires on <date> (in N days)", with the same warning.
+  - Capability `AgentCapability` gains two optional fields:
+    - `auth_expires_at`: RFC 3339 UTC, only for a `long_lived` file login;
+    - `auth_login_kind`: `long_lived` or `refreshing`, only for a subscription file login.
+
+    Both are omitted otherwise. Both go into the Go signing order right after `subscription_configured`.
+  - The app adds both fields to `agent-capability.schema.ts` (strict, optional), the signing order, valid and invalid fixtures, and the Providers tab `health` text. Within 30 days the text reads "Claude login ends on <date>. On the runner computer, run: sudo meltora-runner configure --sign-in". It uses a warning tone and is in all 15 locales.
+  - The capability is re-collected on every reconnect and every configuration fetch (inferred; to be checked by the implementer). The daemon also re-collects it once a day so that the warning appears without a restart.
+- Existing approach-A logins: see Q1. The recommendation is to keep them working unchanged and to show a doctor hint that recommends the switch. Part 2 keeps such a runner at one job.
+
+### Acceptance (P1)
+
+| ID | Requirement and observable scenario |
+|---|---|
+| P1-REQ-01 | `configure --sign-in` for Claude starts the sign-in container with the runner helper as the entrypoint, `--log-driver none`, the login folder at `/login`, no `-e` or `--env` carrying a login value, and `claude setup-token` run inside a pty. Test: exact argv; the helper's command line is `claude setup-token`. |
+| P1-REQ-02 | Token capture from a fake `claude` that prints an Ink-like stream (ANSI codes, cursor moves, the token split over two lines at width 80 and whole at width 200, markers split across reads). The written file holds the exact token. The bytes forwarded to the terminal never contain the token or any `sk-ant-` run, at any chunk size from 1 byte to 64 KiB. |
+| P1-REQ-03 | `.credentials.json` is a 0600 regular file written by rename. It contains exactly `claudeAiOauth` with `accessToken`, `expiresAt` (now plus 365 days, within 1 minute) and `scopes:["user:inference"]`, and no `refreshToken`. A previous approach-A file is replaced. A crash before the rename leaves the old file intact. |
+| P1-REQ-04 | Failures write nothing and print a fixed message with no value: the markers never come; the token is empty, has a space or is over 4096 bytes; claude exits first; the 15-minute limit passes; the user presses Ctrl-C. `configure` then says how to try again, as today. |
+| P1-REQ-05 | No token in the runner's log, Docker's log, the support bundle, an error string or a test log capture. Redaction tests are extended with a fake `sk-ant-oat01-...` value. |
+| P1-REQ-06 | `providerLoginReady` and doctor accept a long-lived login (has an access token, a future `expiresAt` and `user:inference`). They refuse one that is expired, has no access token or lacks `user:inference`. Boundary: `expiresAt` exactly now is expired. |
+| P1-REQ-07 | Job copy-in is unchanged: the job gets `claudeAiOauth` only, `SyncsLogin` is false, and no exchange or scheduled refresh runs for it. Test: three jobs with a long-lived login register no sync entry, and `refreshDue` is false. |
+| P1-REQ-08 | Doctor for a long-lived login: OK at 31 days or more, Warn at 30 days down to 1 second, Fail when expired. The Warn and Fail text names the renew command for packaged and non-packaged state dirs. Approach-A text is unchanged, plus one line: "a long-lived login avoids refresh problems and allows parallel jobs; switch with: <hint>". |
+| P1-REQ-09 | `status` shows the login kind and the expiry date, with the same 30-day warning, and never a value. The line is absent for an API key or keychain login. Neither doctor, status nor the capability reads or needs `subscriptionType` (it is null for a long-lived login, live check 2026-12-02). |
+| P1-REQ-10 | The capability manifest has `auth_login_kind` and `auth_expires_at` only for a Claude subscription file login, and the signature covers them in the agreed order. They are absent for API-key mode, keychain, Codex and OpenCode. An old app that rejects unknown keys is not served: see Steps (the app ships first). |
+| P1-REQ-11 | App: the schema accepts both fields as optional; invalid fixtures (an unknown kind, a non-UTC date, `auth_expires_at` without `auth_login_kind`) are rejected; the signing order matches Go byte for byte (a shared fixture vector). |
+| P1-REQ-12 | App Providers tab: within 30 days of expiry the Claude row shows the warning with the date and the command. After expiry it shows "Claude login has ended" with the command. Otherwise it shows "Long-lived login until <date>". The text is readable by screen readers (no meaning in colour only) and in all 15 locales; the locale test has no pending keys. |
+| P1-REQ-13 | Recovery: running `configure --sign-in` again replaces the login. Running jobs keep their own copy until they end, and the next job uses the new one. |
+| P1-REQ-14 | D11: `configure` never offers or runs `claude auth login` for Claude any more; on a runner with an approach-A login it offers to sign in again, and the result is a long-lived login. Existing approach-A logins still pass `providerLoginReady` and still sync and refresh as before. D17: while work intake still uses `--bare`, doctor states in one line that work intake needs an API key when the runner has only a Claude subscription file login. |
+
+## Part 2: parallel jobs (P2)
+
+### Admission model (recommendation)
+
+- Measure at every heartbeat and again just before accepting a job:
+  - **memory available:** `MemAvailable` from `/proc/meminfo`. When the runner itself is in a cgroup with `memory.max` set, use the smaller of `MemAvailable` and `memory.max - memory.current`. Job containers run in Docker's cgroups, not in the runner's, so the host figure is the right one.
+  - **CPUs:** `runtime.NumCPU()`, which honours the CPU affinity mask. Use the cgroup `cpu.max` quota when one is set.
+- **Reserve for the host and Docker:** `max(1 GiB, 10% of MemTotal)`, plus the preview budget when preview hosting is on. Estimated.
+- **Per-job reservation** (for admission only): `R_mem` and `R_cpu`.
+  - For each running job, count its reservation minus what it already uses: `max(0, R_mem − current usage)`. The current usage comes from the job container's cgroup `memory.current`.
+  - This stops several jobs that are still small from letting in more jobs than their later growth allows.
+- Formula:
+  - `new_now = floor((MemAvailable − host_reserve − Σ unused reservations of running jobs) / R_mem)`, bounded below by 0;
+  - `cpu_total = floor(CPUs / R_cpu)`;
+  - `slots = clamp(active + new_now, 1, min(cpu_total, owner_cap, login_cap, 1024))`;
+  - `login_cap` is 1 for an approach-A Claude login and for a Codex or OpenCode subscription login (Q4). It is unbounded for a long-lived Claude login or an API key.
+- Heartbeat `job_slots` = `slots`. That is the total the runner can hold right now, so the app's existing `activeJobs < job_slots` check works without new semantics.
+- Local guard: the runner re-checks just before it accepts a `start_job`.
+  - If the job no longer fits (memory fell since the heartbeat), it refuses with the existing `runner_busy` code. The app already treats that as a refusal and dispatches elsewhere or later (inferred; checked in P2-REQ-15).
+  - The first job is always admitted when no job runs, so a small host never ends up with 0.
+- Docker limits per job:
+  - `--memory` stays the hard ceiling, `job_memory_mb`, default 4096.
+  - `--memory-reservation` is added with `R_mem` (soft).
+  - `--memory-swap` is set equal to `--memory`, so a job cannot push the host into swap.
+  - `--cpus` stays `job_cpus` (2). CPU can be shared, so admission uses `R_cpu`, not the cap.
+- Why live free resources and not a fixed number:
+  - It follows what is really free: previews, other services and the owner's own work on the computer.
+  - It needs no tuning.
+  - It degrades to 1 on a busy host instead of overcommitting.
+  - The limit (Q3): a job that grows after admission can still squeeze the host. The host reserve and `--memory` per job bound that.
+
+### Per-job numbers
+
+- Measured on this workstation on 2026-12-02 (point in time, not peak): 9 interactive Claude Code 2.1.33x processes had 307 MiB to 992 MiB resident memory, about 560 MiB on average. These are host sessions, not jobs.
+- Estimated: a Codex CLI process uses 100 to 300 MiB (not measured). The agent's own memory is not what decides it. The tools the agent runs (`npm install`, `tsc`, test runners, builds) dominate, and they depend on the repository. Example: this app's `pnpm typecheck` needs an 18 GiB Node heap.
+- The proposed 4 GiB and 2 CPUs as a reservation is too high for an 8 GB host:
+  - With 4 GiB, an 8 GiB host (about 7.6 GiB usable, 1 GiB reserve) gets 1 job.
+  - With 2 GiB it gets 3 jobs. Memory decides: CPU allows 4 jobs on 4 CPUs at `R_cpu` 1.
+- Recommended defaults (estimates until measured):
+  - `R_mem` 2 GiB, minimum 1 GiB;
+  - `R_cpu` 1, minimum 0.5;
+  - hard ceiling per job unchanged: 4 GiB, 2 CPUs, 512 pids.
+- How to measure:
+  - At the end of every job the runner reads the job container's cgroup v2 `memory.peak` (kernel 5.19 or later; otherwise the highest `memory.current` sampled every 10 s). It also reads `cpu.stat usage_usec`.
+  - It logs both as `job_resource_peak` with the attempt id, the provider and the job kind.
+  - After about 20 real jobs per provider, set `R_mem` to the 80th percentile of the peaks, rounded up to 0.5 GiB. Record the numbers here and mark them measured.
+- New config keys, all optional and local only:
+  - `max_jobs` (owner cap, 1 to 1024, absent means automatic);
+  - `job_memory_reservation_mb` (min 1024);
+  - `job_cpu_reservation` (min 0.5);
+  - `host_memory_reserve_mb`.
+
+  `job_memory_mb`, `job_cpus` and `job_pids` keep their meaning. Remote configuration cannot set `max_jobs` (Q2 alternative).
+
+### Runner changes required by the audit
+
+1. `d.activeJob` becomes `d.activeJobs map[attemptID]*jobRunner`, under `jobMu`. Cancel, job control and decisions select the job by attempt id; the command always carries the attempt. Emergency stop and the update drain act on all jobs. Command recovery checks the map. `renew_lease` renews by lease id.
+2. `lease.Manager` holds a map keyed by attempt.
+   - `Acquire` refuses a second lease for the same attempt unless the fencing token is higher (the same rule as today, per attempt).
+   - `Validate(attemptID, fencing)` checks that attempt only.
+   - `Current()` is replaced by `Get(attemptID)` and `All()`.
+3. Journal: a new table `active_leases` keyed by `attempt_id`. A migration in `journal.go` copies the singleton row and drops the old table. Startup recovers every lease and sends one `lease_reconciliation_required` per recovered lease. The heartbeat state stays `reconciliation_required` while any recovered lease is unresolved.
+4. Container cleanup per attempt:
+   - Job end and recovered cancel call `RemoveJobContainers(runnerID, attemptID)`. That removes containers labelled with both the runner and the attempt, including the attempt's check tasks and helpers. The helpers get the attempt label.
+   - Only startup with no live jobs calls `RemoveRunnerContainers`.
+   - The refresh helper has no attempt. It keeps a distinct label and is removed by its own code.
+5. `cleanupOrphanedJobState(keep set)` skips the directories of live and recovered attempts. Each job records its directories in the journal row, so startup knows them.
+6. The preview job-network sweep keeps every recovered attempt.
+7. Repository mirrors get a per-mirror flock, `<mirror>.lock`, held during `clone --mirror`, `fetch --prune` and `worktree prune`.
+8. `Run` waits for jobs on shutdown, as today's single job is handled, with one wait group.
+9. Heartbeat `ActiveJobs = len(activeJobs)`. `JobSlots` comes from the admission model.
+10. Work-intake proposals and agent config scans no longer refuse because a job runs. Each takes one slot while it runs, under the same admission check. The agent config scan's `d.leases.Current() != nil` refusal (`agent_config_scan_command.go:110-111`) becomes "refuse only when the scan's own lease would clash".
+
+### Wire and app
+
+- Heartbeat gains one optional object, `job_capacity`. It is sent whenever `job_slots` is sent:
+
+  ```json
+  {"limited_by":"memory","memory_available_bytes":0,"memory_per_job_bytes":0,
+   "host_reserve_bytes":0,"cpus":0,"cpus_per_job_milli":1000,"owner_cap":null}
+  ```
+
+  - `limited_by` is one of `memory`, `cpu`, `owner_cap`, `login` or `minimum`. `minimum` means the runner still advertises 1 although nothing fits.
+  - All byte fields are integers from 0 to 2^53.
+  - `cpus` is 1 to 4096; `cpus_per_job_milli` is 100 to 64000.
+  - `owner_cap` is null or 1 to 1024.
+  - The object is strict on both sides.
+- App changes:
+  1. `heartbeat-payload.schema.ts`: `job_capacity` optional and strict, with valid and invalid fixtures. A shared vector in `api/runner/v1/testdata` is copied byte for byte to the app fixtures, like `command--update.json`.
+  2. Prisma: `RunnerInstallation.reportedJobCapacity Json?`, written by the ingestion repository next to `reportedJobSlots`. The heartbeat row is unchanged.
+  3. `maxConcurrentJobs` becomes the owner's cap (Q2). Migration: the column becomes nullable with no default. Rows equal to 1 that were never edited become NULL; nothing can have edited them (F2). NULL means "automatic".
+     - `effectiveJobSlots = min(cap ?? 1024, reportedJobSlots ?? 1)`. An old runner that sends no `job_slots` stays at 1.
+     - Apply the same rule in the workflow-wait SQL (`migration 20261231224000 :121`), the plan-request SQL, the fleet projection (`derive-runner-fleet-status.ts:103-109`) and lease renewal (`evaluate-runner-job-lease-renewal.ts:73-74`). Renewal must not cancel a job because the reported slots dropped below the active count; it compares against the cap only.
+     - The migration's runtime grants follow the app's runtime DML registry rule.
+  4. Runner page, Overview "Work" card: the `capacity` fact shows "{active} running · can take {free} more now". A second line gives the reason in plain words:
+     - memory: "Limited by free memory: {available} free, about {perJob} per job";
+     - cpu: "Limited by processors: {cpus} processors, {perJob} per job";
+     - owner cap: "Limited by your setting: at most {cap} jobs";
+     - login: "One job at a time: this runner's Claude login must be renewed before jobs can share it";
+     - minimum: "One job at a time: this computer has little free memory".
+
+     When no capacity is reported: "One job at a time (runner version older than 0.5.3)". Text in all 15 locales.
+  5. Prototype: the Runners detail screen (`data-screen-label="Runners"`, the detail overview rows `['Concurrency', sel.conc]` and `['Resource ceiling', ...]`, around byte 2209991 of `../Autonomous Delivery (standalone).html`) is the layout intent. The capacity fact sits where "Concurrency" sits, and the reason sits under it like the resource ceiling row.
+
+### Acceptance (P2)
+
+| ID | Requirement and observable scenario |
+|---|---|
+| P2-REQ-01 | Slots follow memory. With fake `/proc/meminfo` and CPU readers: MemTotal 8 GiB, MemAvailable 7 GiB, 4 CPUs, no jobs, defaults → `job_slots` 3, `limited_by` memory. 64 GiB, 16 CPUs → 16, limited by CPU. MemAvailable below reserve plus `R_mem` → 1, `minimum`. |
+| P2-REQ-02 | Running jobs count by their unused reservation. Two running jobs using 0.5 GiB each, `R_mem` 2 GiB, MemAvailable 5 GiB, reserve 1 GiB → new_now = floor((5 − 1 − 3)/2) = 0, so `job_slots` = 2. |
+| P2-REQ-03 | Owner cap: `max_jobs: 2` on a 64 GiB host → 2, `owner_cap`. `max_jobs` 0, 1025 or a non-integer is refused at config load with a clear message. Remote configuration cannot set it. |
+| P2-REQ-04 | Login cap: an approach-A Claude login, or a Codex or OpenCode subscription login, gives `job_slots` 1 and `limited_by` login, on any host. A long-lived Claude login or an API key is not capped. Changing the login with `configure --sign-in` changes the cap at the next heartbeat, with no restart. |
+| P2-REQ-05 | Local guard: a `start_job` that arrives when the job no longer fits is refused with `runner_busy` and leaves no lease, journal row, directory or container behind. The first job on an idle runner is always accepted. |
+| P2-REQ-06 | Two jobs run at once end to end with fake providers: each has its own lease, journal row, work dir, home, containers and sockets. Ending, failing or cancelling job A leaves job B's containers, directories and lease untouched (the regression test for `RemoveRunnerContainers`). |
+| P2-REQ-07 | Lease manager: per-attempt acquire, validate, renew and release. A second lease for another attempt is accepted. The same attempt with a lower or equal fencing token is refused. `Validate` for A never fails because B exists. |
+| P2-REQ-08 | Journal: the migration from the singleton table keeps an existing lease. A restart with two saved leases recovers both and sends two reconciliation events. The migration runs once and is idempotent. |
+| P2-REQ-09 | Orphan cleanup keeps the directories of live and recovered attempts and removes the rest. |
+| P2-REQ-10 | Two jobs on the same repository at once: the first clone and later fetches are serialised by the mirror lock, and both jobs get correct workspaces. A stale lock from a crash does not block (flock is released with the process). |
+| P2-REQ-11 | Cancel, job control and decision commands reach the named attempt only. An unknown attempt is refused as today. Emergency stop and the update drain cover all jobs: the drain waits for all of them, and the heartbeat reports `draining_for_update` until the last one ends. |
+| P2-REQ-12 | Containers get `--memory-reservation` = `R_mem` and `--memory-swap` = `--memory`. `--memory`, `--cpus` and `--pids-limit` are unchanged. |
+| P2-REQ-13 | At job end the runner logs `job_resource_peak` with the peak memory and the CPU time (bytes and microseconds only, no paths with secrets). It falls back to sampling when `memory.peak` is missing. |
+| P2-REQ-14 | The heartbeat carries `job_capacity`, which the app schema accepts. The shared vector matches the Go encoder byte for byte. A heartbeat with an unknown key inside `job_capacity` is rejected by the app. |
+| P2-REQ-15 | App dispatch uses `min(cap ?? 1024, reportedJobSlots ?? 1)` in the lease gate, the plan-request SQL, the workflow-wait SQL and the fleet projection. Lease renewal no longer fails a running job when the reported slots drop below the active count. A `runner_busy` refusal leaves the job queued for another try (test against the existing dispatch). |
+| P2-REQ-16 | Migration: existing runners get NULL (automatic). An old runner that reports no slots stays at 1. A runner reporting 3 gets 3 concurrent leases. A pool cap still applies. Covered by repository tests against an isolated test database. |
+| P2-REQ-17 | Runner page: the capacity fact and its reason show for each `limited_by` value and for an old runner, in all 15 locales, with no pending keys. The reason is text, not colour. Checked against the prototype Runners detail screen at 1440×900, and at 390 px wide with no horizontal scroll. |
+| P2-REQ-18 | Authorization: only members who can see the runner see its capacity. No new write API. The cap is edited on the runner host (Q2). |
+
+## Part 3: supervisor docs and the herdr offer (P3)
+
+### Design
+
+- `docs/configuration.md` gets a `### Supervisor` section:
+  - The values are `auto`, `herdr`, `tmux` and `direct`. `auto` picks herdr when its socket exists, then tmux, then direct.
+  - A supervisor only decides where the agent's terminal lives, so a person can watch it live. It does not change isolation: Docker jobs stay in their containers.
+  - With `isolation: direct` under herdr, the agent runs inside the herdr service, not inside `meltora-runner.service`.
+  - herdr and tmux are refused in API-key mode.
+  - Socket access lets the viewer type into the job's terminal.
+  - `HERDR_SOCKET_PATH` selects the socket.
+- Packaging: a new unit `meltora-runner-herdr.service`:
+  - `User=meltora-runner`, `Group=meltora-runner-viewers`;
+  - `RuntimeDirectory=meltora-runner-herdr`, `RuntimeDirectoryMode=0770`;
+  - `Environment=HERDR_SOCKET_PATH=/run/meltora-runner-herdr/herdr.sock` and `HERDR_CLIENT_SOCKET_PATH=/run/meltora-runner-herdr/herdr-client.sock`;
+  - `ExecStart=<herdr path> server`;
+  - `UMask=0007`;
+  - the same hardening as the runner unit where herdr allows it, with `ReadWritePaths=/var/lib/meltora-runner` so that panes can reach job FIFOs and launch scripts.
+
+  A drop-in for `meltora-runner.service` sets the same `HERDR_SOCKET_PATH` and `After=meltora-runner-herdr.service`. `/run` is not under `/home`, so `ProtectHome=tmpfs` does not hide it. Connecting to a socket on a read-only mount works (inferred; live check H2).
+- Offer: `sudo meltora-runner configure` asks "Watch jobs live with herdr? [y/N]", interactive only, default no.
+  - On yes, it checks that a `herdr` binary exists (it does not download one), and refuses one that is world-writable or not root-owned.
+  - It creates the group `meltora-runner-viewers`, installs the unit and the drop-in, enables both, sets `supervisor: herdr`, and prints:
+    - how to add a viewer: `sudo usermod -aG meltora-runner-viewers <user>`;
+    - how to attach: `HERDR_SOCKET_PATH=/run/meltora-runner-herdr/herdr.sock herdr`;
+    - the warning that viewers can type into jobs.
+  - `--no-herdr` and non-interactive runs skip it. Doctor reports the herdr unit, the socket and the group.
+- herdr-app: not supported for viewing (F3). The docs say so and give the classic `herdr` client instead.
+
+### Acceptance (P3)
+
+| ID | Requirement and observable scenario |
+|---|---|
+| P3-REQ-01 | `docs/configuration.md` has the Supervisor section with the facts above, each matching the code (selection order, refusals, socket variable), in plain short sentences. |
+| P3-REQ-02 | The unit file and drop-in pass `systemd-analyze verify` in the packaging tests. They contain the user, group, runtime directory, mode, environment and `ReadWritePaths` named above. No path is under `/home`. |
+| P3-REQ-03 | The configure offer: yes installs and enables both units, creates the group once (a second run is idempotent), and sets `supervisor: herdr`. No, non-interactive and `--no-herdr` change nothing. A missing herdr binary gives a clear message and changes nothing. An unsafe binary (not root-owned, or group- or world-writable) is refused. |
+| P3-REQ-04 | The runner finds the socket through `HERDR_SOCKET_PATH`. With the socket missing and `supervisor: herdr` the start fails with the existing message. With `auto` it falls back to tmux or direct. |
+| P3-REQ-05 | The socket is mode 0770 or stricter, owner `meltora-runner`, group `meltora-runner-viewers`. A user outside the group cannot connect. |
+| P3-REQ-06 | The printed text and the docs say that a viewer can type into job terminals and that this is the same as running commands as the runner user. |
+| P3-REQ-07 | Uninstall removes both units and the drop-in and leaves the group (it may hold people). The installer tests cover install, re-install and removal. |
+
+Live checks for Part 3:
+
+- H1. A viewer in the group attaches with `HERDR_SOCKET_PATH=... herdr` to the headless server, and sees a running job's workspace.
+- H2. The runner under `ProtectSystem=strict` connects to the socket in `/run/meltora-runner-herdr`.
+- H3. A job under herdr with Docker isolation runs and finishes as under `direct`.
+
+## Exclusions
+
+- Codex and OpenCode long-lived logins. They keep one job (Q4) until their refresh behaviour is studied.
+- A Work queue item for an expired login (PRODUCT.md lines 85-93 describe pausing an attempt on an expired sign-in). This slice only warns. Recorded as a gap of the parent requirement.
+- Editing the cap from the app. The cap is local in this slice (Q2).
+- Per-job network isolation between jobs on the shared provider-proxy network. Recorded as a follow-up risk.
+- herdr-app support, and an hc (herdr-core) supervisor (Q5).
+- Downloading or updating herdr from the runner.
+- The `--bare` work-intake call with a subscription login (pre-existing; Q7).
+
+## Ordered steps
+
+Part 1 (runner commit, then app commit; the app ships first):
+
+1. `internal/claudelogin`: `Scopes` in `Login`, `LoginKind`, the `LongLivedReady(now)` predicate. Tests first.
+2. `internal/claudelogin/setup_token.go`: the stream filter and the token extractor, as pure functions over byte chunks. Table tests for P1-REQ-02 and P1-REQ-04.
+3. `cmd/meltora-runner/claude_setup_token.go`: the pty helper subcommand (the pty in a small `internal/pty` file on `x/sys/unix`), and the `main.go` case. Tests with a fake `claude` script.
+4. `provider_sign_in.go`: the Claude spec uses the helper entrypoint, the mount and `--log-driver none`; `providerLoginReady` accepts long-lived logins. Argument tests.
+5. Doctor, status and the capability fields; redaction tests.
+6. App: schema, signing order, fixtures, Providers tab text, 15 locales. App checks: typecheck, lint, Fallow, tests, coverage and build, per the app's AGENTS.md.
+7. Live checks L1 to L5 and L7, with the owner's approval. They must include one runner job that calls a platform MCP tool through the runner's bridge under the long-lived login.
+
+Part 2 (runner commit; app commit; release v0.5.3 after both Part 1 and Part 2 runner commits are reviewed):
+
+8. `internal/hostcapacity`: the meminfo, cgroup and CPU readers and the admission function. Tests for P2-REQ-01 to 04.
+9. Lease manager map, journal migration, `activeJobs` map, per-attempt container cleanup, orphan keep set, preview sweep, mirror lock, shutdown wait group. Tests for P2-REQ-05 to 11, written before the code.
+10. Docker flags and the peak measurement (P2-REQ-12, 13). Heartbeat `job_capacity` and the shared vector (P2-REQ-14).
+11. App: the schema, migration, dispatch rule in all four places, renewal fix, ingestion, fleet DTO and runner page (P2-REQ-15 to 18).
+12. Live check L6, and a three-job run on a host with 8 GiB or a memory-limited VM.
+
+Part 3:
+
+13. Docs, unit and drop-in, configure offer, installer and uninstall, doctor rows. Live checks H1 to H3.
+
+## Verification commands
+
+Runner (targeted; no full suite on this host):
+
+- `go test ./internal/claudelogin/... ./internal/isolation/... ./internal/doctor/... ./internal/capability/...`
+- `go test ./cmd/meltora-runner/ -run 'SignIn|SetupToken|Configure|Status'`
+- `go test ./internal/lease/... ./internal/journal/... ./internal/hostcapacity/... ./internal/repo/...`
+- `go test -timeout 25m ./internal/daemon/ -run 'Job|Lease|Heartbeat|Capacity|Drain|Cancel|Orphan'`
+- `sh scripts/check.sh format vet` for the touched packages
+- `sh packaging/tests/install_test.sh` and `postinstall_test.sh` (Part 3)
+- `fallow audit --format json --quiet --explain --gate-marker agent` before each commit
+- Part 1 live check: one runner job under the long-lived login calls a real platform MCP server tool and finishes; no token material in any log
+
+App:
+
+- `rtk proxy pnpm test src/server/runner-protocol src/server/runners src/server/execution-manifests src/features/runners --reporter=verbose`
+- `NODE_OPTIONS=--max-old-space-size=18432 pnpm typecheck`, `pnpm lint`, Fallow, coverage, `pnpm build`
+- Browser check of the runner detail page at `https://app.shortstack.dev`, at 1440×900 and 390 px.
+
+## Decisions
+
+- D1. Capture inside the container with the runner's own helper and a pty, not on the host. The token never crosses the Docker attach stream, so it never reaches Docker's log or the terminal scrollback. A host-side pty would see the stream after Docker logged it.
+- D2. Two guards: stop forwarding at the success marker, and mask any `sk-ant-` run. The second protects against a changed screen order in a later Claude Code. The capture fails closed: no marker, no file.
+- D3. `expiresAt` is now plus 365 days, from `TPe=31536000` in the Q1 spike. The screen's "valid for" text is not parsed. L2 checks the real lifetime, and the 30-day warning absorbs a small difference.
+- D4. `scopes` is written as `["user:inference"]` to match what setup-token asks for. Claude Code checks this scope to treat the login as a subscriber login.
+- D5. Approach A stays as a working fallback. Existing runners keep running after the upgrade (Q1).
+- D6. `job_slots` keeps its meaning (the total the runner can hold now), so the app's dispatch arithmetic does not change. The reason goes into a separate object.
+- D7. Admission uses live free memory minus the unused reservations of running jobs. A fixed number ignores the computer's real load, and plain free memory overcounts jobs that are still small.
+- D8. The reservation is separate from the hard limit. The reservation decides how many jobs; the hard limit stops one job from taking the host.
+- D9. The app ships its schema change before the runner sends new fields, because the app's schemas are strict. Order per part: app reviewed and deployed, then the runner release.
+- D10. herdr is offered, never installed by download. The runner does not take on herdr's update chain.
+
+Owner decisions of 2026-12-02 (given through the master session; the owner's rule is "every session uses one Claude account and a setup token, and the runner decides parallelism itself"):
+
+- D11 (Q1, a+b). Approach-A logins keep working at one job. Doctor and status tell the owner to run `configure --sign-in` again. From now on `configure` always signs Claude in with `claude setup-token`; it never offers `claude auth login` again, and running it again on an approach-A runner replaces that login with a long-lived one. A's sync, exchange and refresh code stays in place for existing logins and is not removed in this slice. This replaces D5's "working fallback" wording: A is kept for existing logins only, never offered for new ones.
+- D12 (Q2, a). The owner's lower cap is local `max_jobs` only. The app shows the runner's concurrency as "automatic", read only. An editable cap in the app (Q2 c) is a follow-up.
+- D13 (Q3, a). Live admission by free memory, with the first job always admitted, capped by CPUs and `max_jobs`, and a host reserve.
+- D14 (Q4, a). Codex and OpenCode stay at one job. Follow-up ticket RUNNER-PARALLEL-CODEX (Codex refresh race check) is next after this slice.
+- D15 (Q5, a). `R_mem` defaults to 2 GiB. `memory.peak` is logged per job. The 4 GiB hard limit stays.
+- D16 (Q6, a). The herdr service with its socket in `/run/meltora-runner-herdr` and group `meltora-runner-viewers`. The docs and the installer prompt carry the trusted-admins warning. A read-only `meltora-runner watch` is the next follow-up.
+- D17 (Q7, a). Dropping `--bare` for subscription file logins is a separate small commit after Part 1. Until then, doctor says clearly that work intake needs an API key.
+
+## Open questions
+
+- Q1. What happens to existing approach-A logins?
+  - Options:
+    - (a) keep them working at 1 job, with a doctor and app hint to switch;
+    - (b) switch them automatically at the next `configure`;
+    - (c) remove approach A in 0.5.3.
+  - Recommendation: (a). It is safe and reversible. The sync and refresh code is already idle for long-lived logins. Remove A in a later release once no runner reports `auth_login_kind: refreshing`.
+- Q2. Where does the owner's lower cap live?
+  - Options:
+    - (a) local config `max_jobs` on the runner, reported as `owner_cap`, with the app column `maxConcurrentJobs` nullable and NULL meaning automatic;
+    - (b) an editable cap in the app's runner settings;
+    - (c) both, using the smaller.
+  - Recommendation: (a) now, (c) later. The app has no write path today, and the host owner knows what else runs on the computer.
+- Q3. Admission by live free memory (recommended), or a fixed slot count from `MemTotal` and CPUs?
+  - Live admission adapts to the real load but can change between heartbeats. Live checks then refuse with `runner_busy`.
+  - The fixed count is steadier but can overcommit on a busy host.
+  - Recommendation: live, with the first job always admitted.
+- Q4. Codex and OpenCode subscription logins:
+  - Options:
+    - (a) keep them at 1 job (same inferred refresh race as approach A);
+    - (b) allow parallel jobs now;
+    - (c) study Codex refresh first.
+  - Recommendation: (a), with (c) as a follow-up.
+- Q5. herdr-app viewing:
+  - Options:
+    - (a) document the classic `herdr` client only;
+    - (b) add an hc (herdr-core) supervisor later, so herdr-app can show jobs through `hc machine add --via 'sudo -u meltora-runner sh -c'`;
+    - (c) a read-only `meltora-runner watch <attempt>` that follows the job's output with no input.
+  - Recommendation: (a) now, and (c) as the safe follow-up for people who should only watch, because socket access is control (F4).
+- Q6. Default `R_mem` 2 GiB and `R_cpu` 1 before measurements? Option: 3 GiB to be safer on small hosts. Recommendation: 2 GiB, then replace it with the measured 80th percentile after about 20 jobs per provider.
+
+- Q7. Prompt-only work intake runs Claude with `--bare` (`internal/provider/provider.go:397`), which never reads an OAuth login. So it needs an API key today, with approach A or B.
+  - Options:
+    - (a) drop `--bare` for a subscription file login and keep the isolation flags (`--tools ""`, `--no-session-persistence`, an empty `--mcp-config` with `--strict-mcp-config`). Add flags so that no user, project or local settings, hooks or CLAUDE.md load (inferred: `--setting-sources` or an empty `--settings`; check against the 2.1.326 help text);
+    - (b) keep it API-key only, and say so in doctor and the docs, so intake fails clearly on a subscription-only runner;
+    - (c) run intake through the full job path instead of the prompt-only spec.
+  - Recommendation: (a), as a small separate change after Part 1, with an argv test that tools, MCP and session persistence stay off. Until then, add (b)'s doctor line. Not part of Part 1's commit.
+
+## Follow-up
+
+- Per-job network isolation on the shared provider-proxy network.
+- A Work queue item when the login has ended (PRODUCT.md lines 85-93).
+- Long-lived logins for Codex. The Codex refresh-race check for parallel jobs is ticket RUNNER-PARALLEL-CODEX (brain id 490), next after this slice.
+- Part 1 review leftovers, not blocking: a `.tmp-<hex>` file holding the token can stay in the 0700 login folder if the helper is SIGKILLed between write and rename; a hand-edited `expiresAt` past year 9999 would produce an `auth_expires_at` the app rejects; the Codex sign-in container still lacks `--log-driver none`.
+- The live 3-job run from the parent record is no longer needed for long-lived logins. It still applies to approach A if A is kept with more than one job, which this slice does not allow.
+
+## Part 1 implementation record (runner side)
+
+Scope: Ordered steps 1 to 5, P1-REQ-01 to 10, 13 and 14 (runner), D1 to D4, D11 and D17. Not done here: step 6 (app), step 7 (live checks L1 to L7), P1-REQ-11's app schema and P1-REQ-12. Nothing is committed.
+
+### Execution notes and decisions
+
+- Helper path. The sign-in container mounts the runner binary read-only at the existing helper path `/opt/our-runner-helper/our-runner` (`isolation.RunnerHelperBinary`, the same path the login exchange already uses) instead of a new meltora path. Because that basename is the legacy name, `claude-setup-token` was added to `commandsSpawnedInsideJobs` so the legacy-name notice is not printed inside the container. `isolation.MountableRunnerExecutable` is shared by the exchange and the sign-in.
+- Container argv for Claude: `--log-driver none`, `--env HOME=/tmp`, `--volume <loginDir>:/login`, `--volume <runner>:/opt/our-runner-helper/our-runner:ro`, `--entrypoint /opt/our-runner-helper/our-runner`, image, `claude-setup-token`. The helper then runs `claude setup-token` in a pty. Codex argv is unchanged (it still has no `--log-driver none`; out of scope).
+- Capture. `claudelogin.SetupTokenCapture` holds back any possible marker prefix, stops forwarding at the success marker and masks any `sk-ant-` run fail-closed, so a token in an unexpected place is never forwarded. A malformed token gives the fixed error "Claude Code showed a token in an unexpected form". Every failure message is a fixed string starting "claude sign-in failed: ".
+- Process control. The child gets its own session and controlling tty; on success, deadline (15 min) or a signal the helper sends SIGTERM to the process group, waits 5 s, then SIGKILL. The window size and SIGWINCH are forwarded, and the terminal is put in raw mode and always restored.
+- The helper's scratch HOME is `/tmp` and `CLAUDE_CONFIG_DIR=/tmp/claude-setup`, so Claude's own state never lands in the login folder. The login is written with `claudelogin.WriteFileAtomic` (0600, rename), which replaces an approach-A file and keeps `.claude.json`.
+- Echo. The pty echoes the pasted authorization code back to the user's own terminal. That is the user's input on the user's terminal, not the token, so it is not masked.
+- Pinned image. The success and prompt markers were checked offline against the `claude` 2.1.326 binary in `ghcr.io/meltora/runner-job@sha256:0ba7b128...`. The pty tests passed inside that image with the sign-in flags (`--cap-drop ALL`, `--read-only`, uid 10001, `--log-driver none`, no network). An end-to-end run in the image with a fake `claude` on PATH and the runner at the helper path exited 0, forwarded no `sk-ant` bytes, and wrote a 0600 `.credentials.json` owned by the container user. The real Ink output has not been checked live (L1).
+- Readiness (D3, D11, D14). `providerLoginReady` for Claude is `HasRefresh || LongLivedReady(now)`; approach-A logins still pass, and their sync and refresh code is untouched. `configure` never runs `claude auth login`; a ready approach-A login gets an offer to switch ("Switch to a long-lived login now? [Y/n]"), a non-interactive run prints the switch hint, and a sign-in that leaves a refreshing login is reported as not done.
+- Doctor. The check keeps its name `claude-login-sync`. Long-lived: Fail without `user:inference`, Fail when expired (expiry exactly now counts as expired), Warn when 30 days or less remain, OK otherwise; Warn and Fail name the renew command from `SignInHint` (packaged or `--state-dir`). The approach-A detail is unchanged, and the extra switch line is added as a new line on both the sync path and the direct-isolation path.
+- D17 is a separate check `claude-work-intake`, shown only for a Claude subscription file login with no API key: Warn when work intake is enabled with the Claude adapter, otherwise Skip, both saying intake needs an API key.
+- Capability (D4). `auth_login_kind` and `auth_expires_at` are set only for `claude` and its `claude-code` alias, in subscription mode, from the configured `CLAUDE_CONFIG_DIR`, and only when the login parses. `refreshing` carries no date; `long_lived` carries an RFC 3339 UTC date in whole seconds with `Z`. Both use `omitempty` and follow `subscription_configured` in the agreed signing order. `subscriptionType` is never read. Status reads the same configured folder.
+- Daily re-collection. The daemon re-publishes the capability every 5 minutes (`capabilityRefreshInterval`, `internal/daemon/daemon.go:47`), so the expiry and kind are already re-collected well within a day; no new timer was added.
+- Shared vector. The app's `go-agent-capability-login-vectors.json` (runner-setup-token worktree) is mirrored byte for byte as `api/runner/v1/testdata/agent-capability-login-vectors.json`; the test decodes each `agent` with unknown fields disallowed and checks that `json.Marshal` equals `signed`. It failed before the fields existed and passes now. This is the runner half of the P1-REQ-10/11 byte-for-byte evidence.
+
+### Changed paths
+
+Modified: `api/runner/v1/capability.go`, `cmd/meltora-runner/configure_command.go`, `cmd/meltora-runner/configure_prompts_test.go`, `cmd/meltora-runner/doctor_command.go`, `cmd/meltora-runner/legacy_command_name.go`, `cmd/meltora-runner/legacy_command_name_test.go`, `cmd/meltora-runner/main.go`, `cmd/meltora-runner/provider_sign_in.go`, `cmd/meltora-runner/status_report.go`, `internal/capability/capability.go`, `internal/claudelogin/login.go`, `internal/doctor/claude_login_check.go`, `internal/doctor/claude_login_check_test.go`, `internal/doctor/doctor.go`, `internal/doctor/setup.go`, `internal/isolation/claude_login_status.go`, `internal/isolation/claude_login_status_test.go`, `internal/isolation/login_exchange.go`.
+
+New: `api/runner/v1/agent_capability_login_vectors_test.go`, `api/runner/v1/testdata/agent-capability-login-vectors.json`, `cmd/meltora-runner/claude_setup_token.go`, `cmd/meltora-runner/claude_setup_token_test.go`, `cmd/meltora-runner/provider_sign_in_test.go`, `cmd/meltora-runner/status_claude_login.go`, `cmd/meltora-runner/status_claude_login_test.go`, `internal/capability/claude_login_kind.go`, `internal/capability/claude_login_kind_test.go`, `internal/claudelogin/login_kind.go`, `internal/claudelogin/login_kind_test.go`, `internal/claudelogin/setup_token.go`, `internal/claudelogin/setup_token_test.go`, `internal/daemon/claude_login_long_lived_test.go`, `internal/isolation/job_home_long_lived_login_test.go`, `internal/isolation/runner_helper.go`, `internal/isolation/runner_helper_test.go`, `internal/pty/pty_linux.go`, `internal/pty/pty_other.go`, `internal/pty/pty_linux_test.go`, `internal/supportbundle/supportbundle_login_test.go`.
+
+### Test evidence (2026-12-02, linux/amd64)
+
+| Command | Result |
+|---|---|
+| `go test -count=1 ./internal/claudelogin/... ./internal/isolation/... ./internal/doctor/... ./internal/capability/...` | 605 passed |
+| `go test -count=1 ./cmd/meltora-runner/ -run 'SignIn\|SetupToken\|Configure\|Status\|ProviderLogin\|LegacyName\|Doctor'` | 135 passed |
+| `go test -count=1 ./internal/daemon/ -run 'ClaudeLogin\|LongLived\|Refresh'` | 32 passed |
+| `go test -count=1 ./internal/pty/ ./internal/supportbundle/ ./internal/redact/ ./api/runner/v1/` | 266 passed |
+| `go test -race -count=1 ./internal/claudelogin/ ./internal/pty/` | 107 passed |
+| `go test -race -count=1 ./cmd/meltora-runner/ -run 'SetupToken\|SignIn'` | 22 passed |
+| `go test ./cmd/meltora-runner/ -run 'SetupToken\|LegacyName' -count=3` | 57 passed (flake check) |
+| `sh scripts/check.sh format vet` (includes darwin vet) | exit 0 |
+| Pinned image: pty tests and the fake-claude end-to-end run | passed (see notes) |
+
+The Part 2 daemon and lease commands were not run; Part 1 does not touch those packages. Fallow audit was not run (no commit).
+
+### Candidate status (Part 1, runner side; the reviewer decides)
+
+| ID | Candidate | Evidence |
+|---|---|---|
+| P1-REQ-01 | met | `provider_sign_in_test.go` exact argv for Claude and Codex, no `--env` with a login value; `claudeSetupTokenCommand` is `claude setup-token`. |
+| P1-REQ-02 | met (fake stream) | `setup_token_test.go` Ink-like stream at widths 80 and 200, split markers, every chunk size 1 byte to 64 KiB, no `sk-ant-` forwarded; command success test writes the exact token. Real Ink output is live check L1. |
+| P1-REQ-03 | met | Command success test (injected clock): 0600, exact contents, `expiresAt` now plus 365 days (`LongLivedLifetime`, also in `login_kind_test.go`), no `refreshToken`, approach-A file replaced, `.claude.json` kept. Rename safety: `WriteFileAtomic` tests in `lock_test.go`, and failures keep the existing login. |
+| P1-REQ-04 | met | Command failure table: arguments, early exit, no marker, bad token form, deadline, signal, claude missing; nothing written, nothing leaked, fixed message. Token-form cases (empty, space, over 4096 bytes, non-ASCII) are in `setup_token_test.go` and `login_kind_test.go`. `configure`'s retry text is unchanged. |
+| P1-REQ-05 | met in tests | Capture masking; fixed error strings; `ParseCredentials` error test; status, capability and doctor leak checks; `supportbundle_login_test.go` with a fake `sk-ant-oat01-` login under `providers/claude`; `--log-driver none` for Docker's log. Live log check is L-series. |
+| P1-REQ-06 | met | Readiness table in `provider_sign_in_test.go` and `login_kind_test.go` (expired, exactly now, no access token, no or wrong scope); doctor long-lived tests. |
+| P1-REQ-07 | met | `job_home_long_lived_login_test.go` (three jobs, `SyncsLogin` false) and `claude_login_long_lived_test.go` (three jobs register no sync entry, `refreshDue` false at expiry within the window, no exchange). |
+| P1-REQ-08 | met | `TestClaudeLoginCheckForALongLivedLogin`, `TestClaudeLoginCheckRecommendsTheSwitchForARefreshingLogin`, `TestStateDirSignInHintForDoctor`. Note: between 30 and 31 days remaining the check is OK (Warn starts at 30 days or less). |
+| P1-REQ-09 | met | `status_claude_login_test.go`: kind, date, 30-day warning, expired, no value; no line for API key, no login folder, keychain or no file. `subscriptionType` is not read. |
+| P1-REQ-10 | met (runner) | `claude_login_kind_test.go` (only Claude subscription file login, signing order, absent for API key, Codex, OpenCode, no file) and the shared vector test. The app-first rollout is the app's step. |
+| P1-REQ-11 | runner half only | Shared vector test passes byte for byte; the app schema is not in this part. |
+| P1-REQ-12 | not started | App side. |
+| P1-REQ-13 | met in tests | Command success test replaces an existing login; the configure switch test re-signs in; jobs keep their copied home until cleanup (unchanged copy-in). |
+| P1-REQ-14 | met | Configure tests (switch offer, refused switch, a sign-in that leaves a refreshing login); refreshing readiness rows; existing sync and refresh tests unchanged and passing; `TestClaudeWorkIntakeCheckSaysASubscriptionLoginNeedsAnAPIKey`. |
+
+### Open risks
+
+- The real `claude setup-token` Ink output was not checked live (L1). The marker strings come from the 2.1.326 binary; a Claude Code update that changes them makes the sign-in fail closed with "the sign-in ended without a long-lived token".
+- `status` run without root cannot read a root-owned login folder, so the Claude line is then absent rather than wrong.
+- The pasted authorization code is echoed to the user's terminal by the pty.
+- The Codex sign-in container still has no `--log-driver none`.
+
+## Review (Part 1 runner)
+
+Reviewer: fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-02. Reviewed the uncommitted tree against `9b00457` (18 modified, 21 untracked paths) from the contract, the source and my own runs, not from the implementation record. No product code was changed.
+
+Verdict: `changes_requested (Part 1 runner)`. One in-scope ID is `partial` (P1-REQ-05: a required test extension is missing; the behaviour itself is in place). Every other in-scope ID is `implemented`. P1-REQ-12 is app-only and out of scope here; P1-REQ-11 is reviewed here only for the runner half (the shared vector).
+
+### Commands run by the reviewer
+
+| Command | Result |
+|---|---|
+| `go test -count=1 ./internal/claudelogin/... ./internal/isolation/... ./internal/doctor/... ./internal/capability/...` | 605 passed |
+| `go test -count=1 ./cmd/meltora-runner/ -run 'SignIn\|SetupToken\|Configure\|Status\|ProviderLogin\|LegacyName\|Doctor'` | 135 passed |
+| `go test -race -count=1 ./internal/claudelogin/ ./internal/pty/` | 107 passed |
+| `go test -race -count=1 ./cmd/meltora-runner/ -run 'SetupToken\|SignIn'` | 22 passed |
+| `go test -count=1 ./internal/daemon/ -run 'ClaudeLogin\|LongLived\|Refresh'` | 32 passed |
+| `go test -count=1 ./internal/pty/ ./internal/supportbundle/ ./internal/redact/ ./api/runner/v1/` | 266 passed |
+| `sh scripts/check.sh format vet` | exit 0 |
+| `cmp` and `sha256sum` of `api/runner/v1/testdata/agent-capability-login-vectors.json` against the app's `go-agent-capability-login-vectors.json` (runner-setup-token worktree) | byte-identical, `26698e53…5e6f` for both |
+| Fallow audit | not applicable: no `fallow` binary or configuration in this Go repository |
+| Pinned image (`runner-job@sha256:0ba7b128…`), offline: `claude --version` and `grep -c -a -F` on `claude.exe` | 2.1.326; "Long-lived authentication token created" 1, "Your OAuth token (valid for" 2, "Store this token securely" 2. The success component renders, in order: the marker, "Your OAuth token (valid for <duration>):", the token (`color:"warning"`), then "Store this token securely". No clipboard or OSC 52 write of the token was found near the setup-token code. The shown duration comes from the server's `expiresAt` (`Qo(o.expiresAt…)`), so L2 is what proves the 365-day assumption (D3). |
+| Reviewer end-to-end run in the pinned image: a freshly built runner mounted read-only at `/opt/our-runner-helper/our-runner`, with a fake `claude` on PATH, under `script` (a real tty, 40×120), with `--log-driver none --read-only --cap-drop ALL --user 10001:10001 --network none`, and an approach-A file in `/login` | Success case: exit 0; the window size reached claude (`stty size` → `40 120`); 0 `sk-ant` and 0 token bytes in the terminal capture; `.credentials.json` replaced whole, `-rw-------` owned by the container user, `{"claudeAiOauth":{"accessToken":…,"expiresAt":<now+365d>,"scopes":["user:inference"]}}`. Ctrl-C case (byte `0x03` typed at the paste prompt): exit 1, `claude sign-in failed: the sign-in ended without a long-lived token`, the old login file left as it was. |
+
+### Requirement status
+
+| ID | Status | Evidence |
+|---|---|---|
+| P1-REQ-01 | implemented | Argv: `cmd/meltora-runner/provider_sign_in.go:78-110`. For Claude it has `--log-driver none`, `--env HOME=/tmp` (the only `--env`), the login folder at `/login`, the runner mounted `:ro` at `isolation.RunnerHelperBinary`, `--entrypoint` set to that binary, and `claude-setup-token`. There is no `CLAUDE_CONFIG_DIR` and no login value in `-e`. The helper runs `claude setup-token` (`claude_setup_token.go:28`) in a pty (`internal/pty/pty_linux.go:11-33`, `claude_setup_token.go:68-76`, `Setsid`/`Setctty`). Tests: `TestProviderSignInArgumentsRunTheSetupTokenHelperForClaude` (exact argv, no `--env` other than HOME, no `auth login`). The executable path is validated (`internal/isolation/runner_helper.go:23-38`). |
+| P1-REQ-02 | implemented (fake stream; real Ink output is L1) | Filter: `internal/claudelogin/setup_token.go:35-122`. Before the marker it holds back the longest pending suffix that is a prefix of either the success marker or `sk-ant-` (`heldMarkerPrefix`, `:111-122`), so a marker or an `sk-ant-` split at any chunk boundary is still seen. At the first `sk-ant-` it forwards only the bytes before it plus `[hidden]` and then stops forwarding for good (`:99-109`). After the marker it only collects, up to 256 KiB (`:36-39`, `:91-97`). On EOF, `Flush` forwards held bytes through the same mask (`:54-60`). Those bytes are at most a strict prefix of a marker (≤ 38 bytes, or ≤ 6 bytes of `sk-ant`), so no token byte is released. Input shorter than the marker is held and then flushed the same way. Extraction strips ANSI, OSC and charset sequences and joins the trimmed lines between "):" and "Store this token securely" (`:62-89`). Tests: `TestSetupTokenCaptureFindsTheTokenAndForwardsNoneOfIt` at widths 80, 80 coloured per line, 200 and 40, chunk sizes 1-97, 128, 256, 1000, 4096, 32 KiB and 64 KiB; the forwarded bytes equal exactly the stream before the marker, with no 12-byte window of the token. `TestSetupTokenCaptureHidesAnSkAntRunBeforeTheMarker`, `TestSetupTokenCaptureForwardsScreenOutputAtOnce`. Reviewer e2e above. |
+| P1-REQ-03 | implemented | `claudelogin.LongLivedCredentials` (`login_kind.go:59-71`) writes exactly `accessToken`, `expiresAt` = now + `LongLivedLifetime` (365 d), `scopes:["user:inference"]` and no `refreshToken`. `WriteFileAtomic(loginDir, ".credentials.json", …, -1)` (`claude_setup_token.go:117`, `lock.go:180-…`) uses an `O_EXCL` 0600 temp file in the same directory, fsync, then rename. The temp file is removed on error. Tests: `TestClaudeSetupTokenWritesTheLongLivedLogin` (0600, byte-equal contents, approach-A file replaced, `.claude.json` kept), `TestClaudeSetupTokenKeepsAnExistingLoginOnFailure`. Reviewer e2e confirmed the mode, the owner and the replacement. Residual (not blocking): a SIGKILL between the temp-file write and the rename could leave a 0600 `.tmp-<hex>` holding the token in the 0700 login folder. The old file stays intact, as required. |
+| P1-REQ-04 | implemented | Every failure returns before the write, with a fixed `claude sign-in failed: …` string (`claude_setup_token.go:47-50, 88-119`). Covered: no marker or claude exits first (`exited` → 2 s drain → `ErrSetupTokenNotShown`); empty token, token with a space, token over 4096 bytes, or non-ASCII (`CheckSetupToken`, `login_kind.go:47-57`); the 15-minute deadline (`:96-99`); a signal (`:100-103`, with SIGINT, SIGTERM and SIGHUP registered at `:213-216`). Ctrl-C reaches claude as `0x03` through the raw pty, claude exits, and the helper fails closed (reviewer e2e). In each case the child's process group gets SIGTERM, then SIGKILL after 5 s (`:198-211`). A token shown just before claude exits is accepted (`TestClaudeSetupTokenAcceptsATokenShownJustBeforeClaudeExits`); that is a reasonable reading of "claude exits first". `configure` adds "try again with: <hint>" (`configure_command.go:380-386`). Tests: `TestClaudeSetupTokenFailuresWriteNothing` (7 cases: no `.credentials.json`, no `.tmp-*`, no token bytes on stdout or stderr), `TestSetupTokenCaptureFailures`. |
+| P1-REQ-05 | **partial** | The behaviour is in place: the token never enters argv or env; `--log-driver none` is set; the filter is as above; error strings are fixed; the support bundle leaves out `providers/claude/.credentials.json` (`supportbundle_login_test.go`); status, capability and doctor tests check that no value leaks; and the daemon sync test calls `assertNoTokenLogged`. **Missing:** the contract says "Redaction tests are extended with a fake `sk-ant-oat01-...` value". Neither `internal/redact/*_test.go` nor `internal/agentactivity/sanitize_test.go` (the pattern redaction applied to job output, which only covers `sk-ant-api03-…` at lines 31 and 111) has been changed. A job agent can read its copied `.credentials.json` and print it, so the job-output redaction of an `oat01` token is the path this test must pin. |
+| P1-REQ-06 | implemented | `LongLivedReady` (`login_kind.go:43-45`): access token present (`ParseCredentials` refuses an empty or missing one, `login.go:152-154`), `ExpiresAt > now` in ms, and the exact `user:inference` in scopes. `providerLoginReady` is `HasRefresh \|\| LongLivedReady(now)` (`provider_sign_in.go:57-62`). Doctor: `longLivedLoginCheck` (`internal/doctor/claude_login_check.go:104-122`) fails when the login lacks the scope or `remaining <= 0`. Boundaries tested: `TestLongLivedReady` (exactly now → false; 1 ms ahead → true; wrong case → false; no scopes → false); `TestProviderLoginReadyForClaude`; doctor "expires exactly now" → Fail. A login with no access token makes doctor Warn with "unparsable" (existing path), not OK. |
+| P1-REQ-07 | implemented | Job copy-in is unchanged (no diff in `home.go` or the sync code). Tests: `TestPrepareHomeWithLoginDoesNotSyncALongLivedLoginForParallelJobs` and `TestClaudeLoginSyncLeavesThreeLongLivedJobsAlone` (three attempts register no sync entry, `refreshDue` is false, a tick runs no exchange, nothing is logged). |
+| P1-REQ-08 | implemented | `claude_login_check.go:104-122`: OK above 30 days, Warn when 30 days or less remain, Fail when expired or the scope is missing. Warn and Fail end with "renew it with: <hint>"; the hint comes from `stateDirSignInHint` (`configure_command.go:333-335`, wired at `doctor_command.go:96`). Approach-A detail is unchanged, with `\na long-lived login avoids refresh problems and allows parallel jobs; switch with: <hint>` added on the sync path and the direct path (`:75, :96, :100-102`). Tests: `TestClaudeLoginCheckForALongLivedLogin` (365 d, 31 d OK; 30 d and 1 s Warn; exactly now and expired Fail; packaged and `--state-dir` hints), `TestClaudeLoginCheckRecommendsTheSwitchForARefreshingLogin` (exact text). The check name is still `claude-login-sync`, as the design asks. |
+| P1-REQ-09 | implemented | `cmd/meltora-runner/status_claude_login.go:13-50`, wired at `status_report.go:28`. The line shows "long-lived, expires on <date> (in N days)", plus the renew hint at 30 days or less and "expired on" after expiry. A refreshing login gets the switch line. There is no line for an API key, no `CLAUDE_CONFIG_DIR` (keychain) or an unreadable file. No value is printed. `subscriptionType` is not read anywhere in the diff (grep). Tests: `status_claude_login_test.go`. |
+| P1-REQ-10 | implemented (runner) | `api/runner/v1/capability.go:129-130` adds `auth_login_kind` then `auth_expires_at`, `omitempty`, right after `subscription_configured`. They are filled only for `claude` in subscription mode from the configured `CLAUDE_CONFIG_DIR` (`internal/capability/claude_login_kind.go:9-26`, `capability.go:272`). `refreshing` has no date; `long_lived` has an RFC 3339 UTC date in whole seconds. Tests: `TestCollectReportsTheClaudeLoginKindAndExpiry` and `TestCollectOmitsTheClaudeLoginKindWithoutASubscriptionFileLogin` (API key, Codex, OpenCode, no file). The shared vector test `TestAgentCapabilityLoginVectorsMatchTheAppSigningOrder` passes, and the vector file is byte-identical to the app's copy (sha256 above). The capability is re-collected on every 5-minute publish: `capabilityRefreshLoop` (`internal/daemon/daemon.go:764-783`) → `publishCapability` builds a fresh `Detector` and `Collect`. I accept this in place of the daily timer in the design, because it is strictly more frequent. "App ships first" is a release-order step, not runner code. |
+| P1-REQ-11 | runner half verified; app half not reviewed here | Byte-identical vector, as above. The app's schema, signing order and invalid fixtures are the app review's job. |
+| P1-REQ-12 | out of scope | App only. |
+| P1-REQ-13 | implemented | `configure --sign-in` always runs the sign-in (`configure_command.go:344-389`). The helper replaces the file by rename (tested). Running jobs read a copied home and are not changed (copy-in is unchanged). The next job copies the new file. |
+| P1-REQ-14 | implemented | The Claude spec no longer has `auth login` (`provider_sign_in.go:27-33`). The only remaining `claude auth login` is approach A's refresh helper (`claude_login_refresh.go:58`), which D11 keeps for existing logins. On a ready refreshing login, `configure` offers "Switch to a long-lived login now?" (`configure_command.go:350-360, 391-406`); a non-interactive run prints the hint. A sign-in that leaves a refreshing login is an error (`providerSignInLeftLogin`, `:408-413`). Approach-A readiness, sync and refresh are unchanged: daemon `ClaudeLogin\|Refresh` tests pass and the code has no diff. D17: the separate `claude-work-intake` check (`claude_login_check.go:44-55`) appears only for a Claude subscription file login with no API key; it is Warn when intake uses Claude and Skip otherwise, and its one line says intake needs an API key. I accept it as a separate check. Tests: `TestConfigureOffersALongLivedLoginOverARefreshingLogin`, `TestConfigureReportsASignInThatLeftTheRefreshingLogin`, `TestClaudeWorkIntakeCheckSaysASubscriptionLoginNeedsAnAPIKey`. |
+
+### Implementer decisions
+
+- Reusing `/opt/our-runner-helper/our-runner` instead of the planned `/opt/meltora-runner-helper/meltora-runner` is accepted. It is the same read-only helper mount the login exchange already uses (`RunnerHelperBinary = loginExchangeHelperBinary`), so there is one path to keep safe. Adding `claude-setup-token` to `commandsSpawnedInsideJobs` (`legacy_command_name.go:20`, test at `legacy_command_name_test.go:40`) is needed and correct, so the legacy-name warning is not printed inside the sign-in container.
+- D17 as the separate `claude-work-intake` check: accepted (see P1-REQ-14).
+- The 5-minute capability publish in place of a daily timer: accepted (see P1-REQ-10).
+
+### pty and process review
+
+- File descriptors: master and slave are opened `O_CLOEXEC\|O_NOCTTY`. The slave is closed after `Start` and on every early return; the master is closed by `defer`.
+- Goroutines: the SIGWINCH goroutine stops on `done`, and `signal.Stop` runs in `restore`. The `io.Copy(master, stdin)` goroutine can stay blocked on stdin until the process exits, which is harmless in this one-shot CLI. If a grandchild keeps the slave open, the reader goroutine can outlive the 2 s drain, but it still forwards through the mask.
+- Terminal: `restore` is idempotent. It is called before every failure message and before the success line, and is also deferred. The raw mode applies to the container's tty; the Docker client restores the host terminal.
+- SIGWINCH: the size is copied at start (reviewer e2e: 40×120 reached claude) and again on each SIGWINCH.
+
+### Finding to fix
+
+1. **P1-REQ-05 (partial).**
+   - Evidence: there is no `sk-ant-oat01-` case in `internal/agentactivity/sanitize_test.go` (only `sk-ant-api03-…` at lines 31 and 111) and none in `internal/redact/*_test.go`. The contract asks for both kinds of redaction test to be extended.
+   - Required fix: add table cases with a fake long-lived token, for example `sk-ant-oat01-FAKE0123456789abcdefghijklmnop_-XYZ`:
+     - in `sanitize_test.go`: a bare token, a token inside JSON (`"accessToken":"sk-ant-oat01-…"`), and a token after a `CLAUDE_CODE_OAUTH_TOKEN=` assignment. Each must come out `[redacted]` with category `credential`, with no `oat01-FAKE` remaining.
+     - in `internal/redact/known_secrets_test.go`: a `RememberSecret` / `KnownSecrets` case with the same value, if the runner's own log scrubbing uses it.
+   - Verify: `go test -count=1 ./internal/agentactivity/ ./internal/redact/`.
+
+### Non-blocking observations (no change required for `done`)
+
+- Cosmetic: the filter forwards the `\x1b[32m✓ ` that comes just before the success marker. The matching `\x1b[39m` comes after the marker and is never forwarded, so the owner's terminal can stay green for the success line and for `configure`'s later output (seen in the reviewer e2e capture). Printing `\x1b[0m` before the final success or failure line would fix it.
+- The `.tmp-<hex>` residue after a SIGKILL mid-write (P1-REQ-03 note above).
+- `auth_expires_at` is formatted from an untrusted `expiresAt`. A hand-edited file with a year past 9999 would give a value the strict app schema rejects. Not reachable through the helper.
+
+### Still needs live checks (owner approval)
+
+- L1: the real 2.1.326 `claude setup-token` Ink output in the pinned image must contain the markers as contiguous bytes. Claude Code's renderer may write spaces as cursor moves or redraw only the cells that changed. In that case the marker is not found and the sign-in fails closed: nothing is written and `sk-ant-` is masked. That is safe, but sign-in would not work.
+- L2: the real lifetime and the token format.
+- L3: a full runner job under Docker isolation and `provider_proxy`, with a real platform MCP bridge call.
+- L4: the startup delay inside a full job.
+- L5: usage-limit detection.
+- L6: three parallel jobs (Part 2).
+- L7: a revoked token.
+- Also confirm with a real run that no token appears in `journalctl -u meltora-runner`, in `docker logs`, or in the support bundle.
+
+## Repair 1 (Part 1 runner)
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. One directed repair pass. Uncommitted.
+
+### Changes
+
+| Path | Change |
+|---|---|
+| `internal/agentactivity/sanitize_test.go` | `TestSanitizeRedactsALongLivedClaudeToken`: the fake `sk-ant-oat01-FAKE0123456789abcdefghijklmnop_-XYZ` bare, inside JSON (`"accessToken":"…"`) and after `CLAUDE_CODE_OAUTH_TOKEN=`. Each must give the exact `[redacted]` message, a count of 1, category `credential`, and no `oat01-FAKE`. |
+| `internal/redact/known_secrets_test.go` | `TestKnownSecretsRedactsALongLivedClaudeToken`: `RememberSecret` of the same value, then `KnownSecrets` on the bare value, the `claudeAiOauth` JSON and the env assignment, plus `KnownSecretsError`. No `oat01-FAKE` may remain and the placeholder must appear. |
+| `cmd/meltora-runner/claude_setup_token.go` | Forwarded output now goes through `setupTokenTerminal`, a mutex-guarded writer. `finish()` runs after `restore()` on every path that ends the sign-in (result, timeout, signal). It stops forwarding and writes `\x1b[0m` once, before the final fixed success or failure line. |
+| `cmd/meltora-runner/claude_setup_token_test.go` | `TestClaudeSetupTokenResetsTheTerminalColourBeforeItsFinalLine` (the reset comes after the forwarded `\x1b[32m` and before the success line, with no token bytes) and `TestClaudeSetupTokenResetsTheTerminalColourBeforeAFailureLine`. |
+
+Both redaction tests passed on the first run, so the redaction code needed no change: `sk-ant-` plus 12 or more `[A-Za-z0-9_-]` already covers `oat01`, and the key-name rule already covers `accessToken` and `CLAUDE_CODE_OAUTH_TOKEN`. The two colour tests failed before the code change and pass after it.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `go test -count=1 ./internal/agentactivity/ ./internal/redact/ ./internal/claudelogin/...` | 204 passed |
+| `go test -count=1 ./cmd/meltora-runner/ -run 'SetupToken\|SignIn'` | 24 passed |
+| `go test -race -count=1 ./cmd/meltora-runner/ -run 'SetupToken\|SignIn'` | 24 passed |
+| `sh scripts/check.sh format vet` | exit 0 |
+
+## Re-review after repair 1 (Part 1 runner)
+
+Reviewer: a fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-02. It did not write the code and did not take part in the first review or the repair. It reviewed the uncommitted tree on `9b00457` from the contract, the source and its own test runs. No product code was changed. No real token was used.
+
+Verdict: `verified (Part 1 runner); live checks L1 to L7 pending`. Every in-scope runner ID (P1-REQ-01 to 10, the runner half of 11, 13 and 14) is `implemented`. P1-REQ-11 (app half) and P1-REQ-12 belong to the app review.
+
+### Commands run by the reviewer
+
+| Command | Result |
+|---|---|
+| `go test -count=1 ./internal/claudelogin/... ./internal/isolation/... ./internal/doctor/... ./internal/capability/... ./internal/agentactivity/ ./internal/redact/ ./internal/pty/ ./internal/supportbundle/ ./api/runner/v1/` | 965 passed, 0 failed, 18 skipped. The skips are env-gated Docker integration tests in `internal/isolation` that this slice does not change. |
+| `go test -count=1 ./cmd/meltora-runner/ -run 'SignIn\|SetupToken\|Configure\|Status\|ProviderLogin\|LegacyName\|Doctor'` | 137 passed, 0 failed |
+| `go test -race -count=1 ./internal/claudelogin/ ./internal/pty/` | 107 passed |
+| `go test -race -count=1 ./cmd/meltora-runner/ -run 'SetupToken\|SignIn'` | 24 passed |
+| `go test -race -count=5 ./cmd/meltora-runner/ -run 'SetupToken'` | 70 passed (stress run for deadlocks and races on the timeout, signal and success paths) |
+| `go test -count=1 ./internal/daemon/ -run 'ClaudeLogin\|LongLived\|Refresh'` | 32 passed, 1 skipped (`TestClaudeLoginRefreshChildProcess`, a helper-process entry point that skips when called directly) |
+| `sh scripts/check.sh format vet` | exit 0 |
+
+### P1-REQ-05: now implemented
+
+- `internal/agentactivity/sanitize_test.go`, `TestSanitizeRedactsALongLivedClaudeToken`, has 3 cases with the fake `sk-ant-oat01-FAKE0123456789abcdefghijklmnop_-XYZ`: a bare token, JSON `"accessToken":"…"` and `CLAUDE_CODE_OAUTH_TOKEN=…`. Each case asserts:
+  - the exact output message (for example `token [redacted] end`);
+  - `RedactionCount == 1`;
+  - `Categories == ["credential"]`;
+  - no `oat01-FAKE` left.
+
+  Because the message must match exactly, the test cannot pass vacuously: an unredacted or partly redacted token changes the message. The rules that match are the `sk-ant-` prefix rule (`sanitize.go:31`, `[A-Za-z0-9_-]{12,}`, which covers `oat01`) and the key-name rule (`:42`).
+- `internal/redact/known_secrets_test.go`, `TestKnownSecretsRedactsALongLivedClaudeToken`, resets the global set and cleans up afterwards. It remembers the token and checks `KnownSecrets` on three texts: the bare value, the `claudeAiOauth` JSON and the env assignment. Each output must contain `Placeholder` and must not contain `oat01-FAKE`. It also checks that `KnownSecretsError` leaves no `oat01-FAKE`. The tests in this package do not call `t.Parallel`, so the global reset cannot race with another test.
+- The behaviour evidence from the first review still holds: no argv or env value, `--log-driver none`, the filter, fixed error strings, the support bundle exclusion and `assertNoTokenLogged`.
+
+### Repair to the colour reset (`setupTokenTerminal`, `finish()`)
+
+- **No token byte can reach the terminal.** `setupTokenTerminal` is only the writer that sits after `claudelogin.NewSetupTokenCapture` (`claude_setup_token.go:84-86, 155`). Before the repair, that writer was `deps.stdout`. Masking still happens in the capture, which did not change, and the new writer adds no output path. `finish()` writes only the fixed `\x1b[0m`. Both colour tests and every other setup-token test call `assertNothingLeaked`, which checks stdout and stderr for `sk-ant-` and `FAKE0123`.
+- **Nothing is forwarded after `finish()`.** `Write` and `finish` share one mutex. After `finished` is set, `Write` drops the bytes and still returns `len(p)` (`:135-142`). That includes a late `Flush` from the reader goroutine after the child is killed on the timeout or signal path. The final success line is written directly to `deps.stdout` only after `finish()`, so it can no longer run at the same time as a forwarded write. This also removes a data race that was possible before the repair.
+- **No deadlock.** The mutex is held only for one `out.Write`, and `finish()` is idempotent. `outcome` has a buffer of 1 and the reader sends once, so the reader never blocks after a timeout or a signal. Both paths still run in order: `stopSetupTokenProcess` (SIGTERM, then SIGKILL after 5 s), `restore()`, `finish()`, then the fixed failure line. The "deadline passes" and "signal cancels it" cases finish well within the 15 s test bound under `-race -count=5`.
+- **The terminal is restored on every path.** `restore()` is called before `finish()` on the result, timeout and signal paths. It is also deferred for early returns. It is idempotent.
+- The colour tests are meaningful. `TestClaudeSetupTokenResetsTheTerminalColourBeforeItsFinalLine` requires this order: the last forwarded `\x1b[32m`, then `\x1b[0m`, then the success line. The failure variant requires a reset after a forwarded `\x1b[33m`. The repair record says both failed before the change.
+
+### Requirement status (re-review)
+
+| ID | Status | Evidence |
+|---|---|---|
+| P1-REQ-01 | implemented | Unchanged since the first review. `TestProviderSignInArgumentsRunTheSetupTokenHelperForClaude` passes. |
+| P1-REQ-02 | implemented (fake stream; real Ink output is L1) | Capture filter unchanged; `TestSetupTokenCapture*` pass under `-race`. |
+| P1-REQ-03 | implemented | `TestClaudeSetupTokenWritesTheLongLivedLogin`, `TestClaudeSetupTokenKeepsAnExistingLoginOnFailure` pass. |
+| P1-REQ-04 | implemented | `TestClaudeSetupTokenFailuresWriteNothing` (7 cases) passes 5 times under `-race`. Every failure path still writes nothing and prints a fixed line. |
+| P1-REQ-05 | implemented | See above. |
+| P1-REQ-06 | implemented | `TestLongLivedReady`, `TestProviderLoginReadyForClaude` and the doctor tests pass. |
+| P1-REQ-07 | implemented | `TestClaudeLoginSyncLeavesThreeLongLivedJobsAlone` and the isolation copy-in test pass. |
+| P1-REQ-08 | implemented | The doctor long-lived and switch-text tests pass. |
+| P1-REQ-09 | implemented | `status_claude_login_test.go` passes. |
+| P1-REQ-10 | implemented (runner) | The capability collect tests and `TestAgentCapabilityLoginVectorsMatchTheAppSigningOrder` pass. |
+| P1-REQ-11 | runner half implemented; app half for the app review | The shared vector test passes. |
+| P1-REQ-12 | out of scope | App only. |
+| P1-REQ-13 | implemented | Unchanged. |
+| P1-REQ-14 | implemented | The configure switch and work-intake tests pass. The daemon `ClaudeLogin\|Refresh` tests pass. |
+
+### Still open (not blocking the runner verdict)
+
+- Live checks L1 to L7, which need owner approval, listed under "Still needs live checks" above.
+- The app half: P1-REQ-11's app schema and signing order, and P1-REQ-12.
+- The non-blocking observations from the first review still apply: `.tmp-<hex>` residue after a SIGKILL mid-write, and `auth_expires_at` with a year past 9999 from a hand-edited file. The colour observation is fixed.

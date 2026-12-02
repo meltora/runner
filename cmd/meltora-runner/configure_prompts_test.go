@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/example/app-runner/internal/claudelogin"
 )
 
 const savedEnvironmentValue = "/home/runner/.claude-private-account"
@@ -42,7 +45,7 @@ func writeFakeLogin(t *testing.T, provider, dir string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	name, content := ".credentials.json", fakeClaudeCredentials
+	name, content := ".credentials.json", longLivedLogin(t, time.Now().Add(claudelogin.LongLivedLifetime), []string{claudelogin.InferenceScope})
 	if provider == "codex" {
 		name, content = "auth.json", `{"tokens":{"refresh_token":"refresh"}}`
 	}
@@ -333,6 +336,93 @@ func TestConfigureSkipsTheSignInWhenTheRunnerIsAlreadySignedIn(t *testing.T) {
 	}
 	if len(fake.requests) != 1 {
 		t.Fatal("--sign-in did not run the sign-in again")
+	}
+}
+
+func TestStateDirSignInHintForDoctor(t *testing.T) {
+	t.Parallel()
+	for stateDir, want := range map[string]string{
+		packagedStateDir:     "sudo meltora-runner configure --sign-in",
+		"/srv/runner state":  "meltora-runner configure --sign-in --state-dir '/srv/runner state'",
+		"/home/o/it's-state": `meltora-runner configure --sign-in --state-dir '/home/o/it'\''s-state'`,
+		"":                   "meltora-runner configure --sign-in",
+	} {
+		if got := stateDirSignInHint(stateDir); got != want {
+			t.Fatalf("stateDirSignInHint(%q) = %q, want %q", stateDir, got, want)
+		}
+	}
+}
+
+func writeRefreshingLogin(t *testing.T, dir string) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, ".credentials.json")
+	if err := os.WriteFile(path, []byte(fakeClaudeCredentials), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestConfigureOffersALongLivedLoginOverARefreshingLogin(t *testing.T) {
+	h := newConfigureHarness(t)
+	fake := &fakeSignIn{t: t}
+	h.signIn = fake.run
+	loginDir := providerLoginDir(h.stateDir, "claude")
+	path := writeRefreshingLogin(t, loginDir)
+	h.respond(http.StatusOK, configureDelivery(t, h.runnerID, "docker"))
+
+	if err := h.run("", false, "--non-interactive"); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.requests) != 0 {
+		t.Fatal("a non-interactive configure ran the sign-in")
+	}
+	if !strings.Contains(h.output.String(), "Claude Code: signed in with a refreshing login. A long-lived login avoids refresh problems and allows parallel jobs; switch with: meltora-runner configure --sign-in --state-dir") {
+		t.Fatalf("output:\n%s", h.output.String())
+	}
+
+	h.output.Reset()
+	if err := h.run("n\n", true); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.requests) != 0 {
+		t.Fatal("the sign-in ran after the user said no")
+	}
+	for _, want := range []string{"Switch to a long-lived login now? [Y/n] (Enter means yes): ", "Kept the refreshing login. Switch later with: meltora-runner configure --sign-in --state-dir"} {
+		if !strings.Contains(h.output.String(), want) {
+			t.Fatalf("output missing %q:\n%s", want, h.output.String())
+		}
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != fakeClaudeCredentials {
+		t.Fatalf("the refreshing login changed: %q %v", got, err)
+	}
+
+	h.output.Reset()
+	if err := h.run("\n", true); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.requests) != 1 || fake.requests[0].provider != "claude" {
+		t.Fatalf("requests = %+v", fake.requests)
+	}
+	if !claudeLoginLongLived(loginDir) || claudeLoginRefreshing(loginDir) {
+		t.Fatal("the sign-in did not leave a long-lived login")
+	}
+	if !strings.Contains(h.output.String(), "Signed in to Claude Code.") {
+		t.Fatalf("output:\n%s", h.output.String())
+	}
+}
+
+func TestConfigureReportsASignInThatLeftTheRefreshingLogin(t *testing.T) {
+	h := newConfigureHarness(t)
+	fake := &fakeSignIn{t: t, noLogin: true}
+	h.signIn = fake.run
+	writeRefreshingLogin(t, providerLoginDir(h.stateDir, "claude"))
+	h.respond(http.StatusOK, configureDelivery(t, h.runnerID, "docker"))
+	err := h.run("", true, "--sign-in")
+	if err == nil || !strings.Contains(err.Error(), "finished without a usable login; try again with: meltora-runner configure --sign-in --state-dir") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

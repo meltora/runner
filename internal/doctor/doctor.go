@@ -77,6 +77,7 @@ type Options struct {
 	PreviewHostingMaxConcurrent int
 	ClaudeAPIKey                bool
 	ClaudeConfigDir             string
+	SignInHint                  string
 	AutoUpdate                  *AutoUpdateProbe
 	ConfigPath                  string
 	Progress                    io.Writer

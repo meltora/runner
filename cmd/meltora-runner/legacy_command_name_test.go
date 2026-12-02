@@ -37,7 +37,7 @@ func TestRunEntryWarnsOnceWhenInvokedThroughTheLegacyName(t *testing.T) {
 }
 
 func TestLegacyNameWarningSkipsCommandsSpawnedInsideJobs(t *testing.T) {
-	for _, command := range []string{"mcp-serve", "hook-event", "plan-command-guard", "claude-login-exchange", "claude-login-refresh"} {
+	for _, command := range []string{"mcp-serve", "hook-event", "plan-command-guard", "claude-login-exchange", "claude-login-refresh", "claude-setup-token"} {
 		var warnings bytes.Buffer
 		warnLegacyCommandName("/usr/local/bin/our-runner", []string{command}, &warnings)
 		if warnings.Len() != 0 {

@@ -269,6 +269,7 @@ func (d *Detector) Collect(ctx context.Context) v1.CapabilityManifest {
 			ac.AuthReady, ac.SubscriptionConfigured = d.providerAuthReady(name)
 		}
 		ac.AuthMode = d.authMode(name)
+		ac.AuthLoginKind, ac.AuthExpiresAt = d.claudeLoginKind(name, ac.AuthMode)
 		m.Agents = append(m.Agents, providerCapabilityAliases(ac)...)
 	}
 	for _, sup := range []string{"herdr", "tmux"} {

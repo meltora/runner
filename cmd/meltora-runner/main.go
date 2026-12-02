@@ -81,6 +81,8 @@ func runCLI(args []string) int {
 		return cmdClaudeLoginExchange(args[1:])
 	case "claude-login-refresh":
 		return cmdClaudeLoginRefresh(args[1:])
+	case "claude-setup-token":
+		return cmdClaudeSetupToken(args[1:])
 	case "auto-update":
 		err = cmdAutoUpdate(args[1:])
 	case "support-bundle":

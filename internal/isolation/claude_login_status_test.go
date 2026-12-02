@@ -28,7 +28,7 @@ func TestHostClaudeLoginReportsTheFileLoginWithoutValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Source != ClaudeLoginFile || !status.HasRefresh || status.AccountKnown || !status.ExpiresAt.Equal(expires) {
+	if status.Source != ClaudeLoginFile || !status.HasRefresh || status.AccountKnown || !status.ExpiresAt.Equal(expires) || !status.HasInferenceScope {
 		t.Fatalf("status = %+v", status)
 	}
 	writeStatusFile(t, filepath.Join(home, ".claude.json"), `{"oauthAccount":{"accountUuid":"acc","organizationUuid":"org"}}`)
@@ -47,7 +47,7 @@ func TestHostClaudeLoginUsesTheConfiguredDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Source != ClaudeLoginFile || status.HasRefresh || !status.AccountKnown {
+	if status.Source != ClaudeLoginFile || status.HasRefresh || !status.AccountKnown || status.HasInferenceScope {
 		t.Fatalf("status = %+v", status)
 	}
 }

@@ -25,6 +25,7 @@ func statusReport(stateDir string, now time.Time) ([]string, error) {
 	if runnerID, err := daemon.ReadRunnerID(stateDir); err == nil {
 		lines = append(lines, "runner id: "+runnerID, previewHostingStatus(stateDir))
 	}
+	lines = append(lines, claudeLoginStatus(stateDir, now)...)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	summary, err := journal.ReadRejectionSummary(ctx, filepath.Join(stateDir, "journal.db"), now)

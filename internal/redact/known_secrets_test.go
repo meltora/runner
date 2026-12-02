@@ -25,6 +25,26 @@ func TestKnownSecretsRedactsRememberedValuesAndEncodings(t *testing.T) {
 	}
 }
 
+func TestKnownSecretsRedactsALongLivedClaudeToken(t *testing.T) {
+	const token = "sk-ant-oat01-FAKE0123456789abcdefghijklmnop_-XYZ"
+	t.Cleanup(ForgetSecretsForTest)
+	ForgetSecretsForTest()
+	RememberSecret(token)
+	for _, text := range []string{
+		token,
+		`{"claudeAiOauth":{"accessToken":"` + token + `"}}`,
+		"CLAUDE_CODE_OAUTH_TOKEN=" + token,
+	} {
+		got := KnownSecrets(text)
+		if strings.Contains(got, "oat01-FAKE") || !strings.Contains(got, Placeholder) {
+			t.Fatalf("long-lived token leaked: %q", got)
+		}
+	}
+	if err := KnownSecretsError(errors.New("sign-in wrote " + token)); strings.Contains(err.Error(), "oat01-FAKE") {
+		t.Fatalf("error leaked token: %v", err)
+	}
+}
+
 func TestRememberedSecretsReturnsSortedSnapshot(t *testing.T) {
 	t.Cleanup(ForgetSecretsForTest)
 	ForgetSecretsForTest()

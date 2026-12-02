@@ -93,6 +93,7 @@ func loadedConfigurationDoctorOptions(cfg config.Config) doctor.Options {
 		PreviewHostingEnabled: cfg.PreviewHosting.Enabled, PreviewHostingMaxConcurrent: cfg.PreviewHosting.MaxConcurrent,
 		WorkIntakeProposalAdapter: cfg.WorkIntakeProposal.Adapter, WorkIntakeProposalBinary: cfg.ProviderBinaries[cfg.WorkIntakeProposal.Adapter],
 		ClaudeAPIKey: hasProviderAPIKey(cfg, "claude"), ClaudeConfigDir: cfg.ProviderEnvironment["claude"]["CLAUDE_CONFIG_DIR"],
+		SignInHint: stateDirSignInHint(cfg.StateDir),
 		ProviderEnvironmentNames: map[string][]string{
 			"codex": cfg.ProviderEnvironmentNames("codex"), "claude": cfg.ProviderEnvironmentNames("claude"), "opencode": cfg.ProviderEnvironmentNames("opencode"),
 		},

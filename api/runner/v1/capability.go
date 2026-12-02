@@ -126,4 +126,6 @@ type AgentCapability struct {
 	ManagedHooksVersion    string   `json:"managed_hooks_version,omitempty"`
 	ManagedHookEvents      []string `json:"managed_hook_events,omitempty"`
 	SubscriptionConfigured bool     `json:"subscription_configured"`
+	AuthLoginKind          string   `json:"auth_login_kind,omitempty"`
+	AuthExpiresAt          string   `json:"auth_expires_at,omitempty"`
 }

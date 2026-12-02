@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -67,19 +66,13 @@ func (o DockerOwnership) ExchangeLogin(ctx context.Context, runnerID, attemptID,
 func (o DockerOwnership) helperExecutable() (string, error) {
 	lookup := o.Executable
 	if lookup == nil {
-		lookup = func() (string, error) {
-			exe, err := os.Executable()
-			if err != nil {
-				return "", err
-			}
-			return filepath.EvalSymlinks(exe)
-		}
+		lookup = runningExecutable
 	}
 	exe, err := lookup()
 	if err != nil {
 		return "", fmt.Errorf("find the runner executable for the login exchange: %w", err)
 	}
-	if !filepath.IsAbs(exe) || filepath.Clean(exe) != exe || strings.ContainsAny(exe, ":,\x00\r\n") {
+	if !mountableExecutablePath(exe) {
 		return "", fmt.Errorf("the runner executable path cannot be mounted into the login exchange helper")
 	}
 	return exe, nil

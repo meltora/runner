@@ -17,6 +17,7 @@ var commandsSpawnedInsideJobs = map[string]bool{
 	"plan-command-guard":    true,
 	"claude-login-exchange": true,
 	"claude-login-refresh":  true,
+	"claude-setup-token":    true,
 }
 
 func warnLegacyCommandName(invokedAs string, args []string, warnings io.Writer) {

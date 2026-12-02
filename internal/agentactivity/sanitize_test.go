@@ -55,6 +55,30 @@ func TestSanitize(t *testing.T) {
 	}
 }
 
+func TestSanitizeRedactsALongLivedClaudeToken(t *testing.T) {
+	const token = "sk-ant-oat01-FAKE0123456789abcdefghijklmnop_-XYZ"
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"bare token", "token " + token + " end", "token [redacted] end"},
+		{"json access token", `login {"accessToken":"` + token + `"} end`, "login {[redacted]} end"},
+		{"oauth token assignment", "env CLAUDE_CODE_OAUTH_TOKEN=" + token + " end", "env [redacted] end"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Sanitize(tc.in, 280)
+			if got.Message != tc.want || got.RedactionCount != 1 || !reflect.DeepEqual(got.Categories, []string{"credential"}) {
+				t.Fatalf("got %#v", got)
+			}
+			if strings.Contains(got.Message, "oat01-FAKE") {
+				t.Fatalf("long-lived token leaked: %q", got.Message)
+			}
+		})
+	}
+}
+
 func TestSanitizeDropsMessagesContainingPEMBlocks(t *testing.T) {
 	for _, in := range []string{
 		"-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAabc\n-----END RSA PRIVATE KEY-----",

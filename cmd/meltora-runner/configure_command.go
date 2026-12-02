@@ -330,6 +330,10 @@ func doctorHint(opts configureOptions) string {
 	return "meltora-runner doctor --state-dir " + shellQuote(opts.stateDir)
 }
 
+func stateDirSignInHint(stateDir string) string {
+	return signInHint(configureOptions{stateDir: stateDir, stateDirSet: stateDir != ""})
+}
+
 func signInHint(opts configureOptions) string {
 	if packagedStateDirInUse(opts) {
 		return "sudo meltora-runner configure --sign-in"
@@ -341,16 +345,24 @@ func offerProviderSignIn(deps configureDependencies, prompter configurePrompter,
 	spec := providerSignIns[provider]
 	name := providerDisplayName(provider)
 	ready := providerLoginReady(provider, loginDir)
+	switching := false
 	if ready && !opts.signIn {
-		fmt.Fprintf(deps.output, "%s: signed in with the runner's own login. To use another account, run: %s\n", name, signInHint(opts))
-		return nil
+		if provider != "claude" || !claudeLoginRefreshing(loginDir) {
+			fmt.Fprintf(deps.output, "%s: signed in with the runner's own login. To use another account, run: %s\n", name, signInHint(opts))
+			return nil
+		}
+		proceed, err := offerLongLivedSwitch(deps, prompter, opts, interactive, name)
+		if err != nil || !proceed {
+			return err
+		}
+		switching = true
 	}
 	if !interactive || deps.signIn == nil {
 		fmt.Fprintf(deps.output, "%s is not signed in yet. Sign in with: %s\n", name, signInHint(opts))
 		return nil
 	}
 	fmt.Fprintf(deps.output, "The runner uses its own %s login. Sign in with the %s account whose subscription should pay for this runner's jobs; this does not touch your own %s login on this computer.\n", name, spec.account, name)
-	if !opts.signIn {
+	if !opts.signIn && !switching {
 		answer, err := prompter.ask(fmt.Sprintf("Sign in to %s now? [Y/n] (Enter means yes): ", name))
 		if err != nil {
 			return err
@@ -369,18 +381,42 @@ func offerProviderSignIn(deps configureDependencies, prompter configurePrompter,
 	if err != nil {
 		return fmt.Errorf("%w; the rest of the configuration is saved, so try again with: %s", err, signInHint(opts))
 	}
-	if !providerLoginReady(provider, loginDir) {
+	if !providerSignInLeftLogin(provider, loginDir) {
 		return fmt.Errorf("the %s sign-in finished without a usable login; try again with: %s", name, signInHint(opts))
 	}
 	fmt.Fprintf(deps.output, "Signed in to %s. The login is stored in %s and only the runner can read it.\n", name, loginDir)
 	return nil
 }
 
+func offerLongLivedSwitch(deps configureDependencies, prompter configurePrompter, opts configureOptions, interactive bool, name string) (bool, error) {
+	if !interactive || deps.signIn == nil {
+		fmt.Fprintf(deps.output, "%s: signed in with a refreshing login. A long-lived login avoids refresh problems and allows parallel jobs; switch with: %s\n", name, signInHint(opts))
+		return false, nil
+	}
+	fmt.Fprintf(deps.output, "%s: signed in with a refreshing login. A long-lived login avoids refresh problems and allows parallel jobs.\n", name)
+	answer, err := prompter.ask("Switch to a long-lived login now? [Y/n] (Enter means yes): ")
+	if err != nil {
+		return false, err
+	}
+	if strings.HasPrefix(strings.ToLower(answer), "n") {
+		fmt.Fprintf(deps.output, "Kept the refreshing login. Switch later with: %s\n", signInHint(opts))
+		return false, nil
+	}
+	return true, nil
+}
+
+func providerSignInLeftLogin(provider, loginDir string) bool {
+	if provider == "claude" {
+		return claudeLoginLongLived(loginDir)
+	}
+	return providerLoginReady(provider, loginDir)
+}
+
 func signInInstructions(provider string) string {
 	if provider == "codex" {
 		return "Open the link it shows in any browser, sign in, and enter the code it shows."
 	}
-	return "Open the link it shows in any browser, sign in, then paste the code you get back here."
+	return "Open the link it shows in any browser, sign in, then paste the code you get back here. The runner saves the long-lived login it creates (valid for one year) and does not show it on screen."
 }
 
 func startingLocal(opts configureOptions) (remoteconfig.Local, error) {

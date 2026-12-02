@@ -1,0 +1,58 @@
+{
+  "vectors": [
+    {
+      "name": "claude long-lived file login",
+      "agent": {
+        "provider": "claude",
+        "version": "2.1.326",
+        "auth_ready": true,
+        "auth_mode": "subscription",
+        "available": true,
+        "managed_hooks_supported": false,
+        "subscription_configured": true,
+        "auth_login_kind": "long_lived",
+        "auth_expires_at": "2027-12-02T11:59:59Z"
+      },
+      "signed": "{\"provider\":\"claude\",\"version\":\"2.1.326\",\"auth_ready\":true,\"auth_mode\":\"subscription\",\"available\":true,\"managed_hooks_supported\":false,\"subscription_configured\":true,\"auth_login_kind\":\"long_lived\",\"auth_expires_at\":\"2027-12-02T11:59:59Z\"}"
+    },
+    {
+      "name": "claude refreshing file login",
+      "agent": {
+        "provider": "claude",
+        "auth_ready": true,
+        "auth_mode": "subscription",
+        "available": true,
+        "managed_hooks_supported": true,
+        "managed_hooks_version": "claude-command-hooks/v1",
+        "managed_hook_events": ["SessionStart", "Stop"],
+        "subscription_configured": true,
+        "auth_login_kind": "refreshing"
+      },
+      "signed": "{\"provider\":\"claude\",\"auth_ready\":true,\"auth_mode\":\"subscription\",\"available\":true,\"managed_hooks_supported\":true,\"managed_hooks_version\":\"claude-command-hooks/v1\",\"managed_hook_events\":[\"SessionStart\",\"Stop\"],\"subscription_configured\":true,\"auth_login_kind\":\"refreshing\"}"
+    },
+    {
+      "name": "claude api key",
+      "agent": {
+        "provider": "claude",
+        "auth_ready": true,
+        "auth_mode": "api_key",
+        "available": true,
+        "managed_hooks_supported": false,
+        "subscription_configured": false
+      },
+      "signed": "{\"provider\":\"claude\",\"auth_ready\":true,\"auth_mode\":\"api_key\",\"available\":true,\"managed_hooks_supported\":false,\"subscription_configured\":false}"
+    },
+    {
+      "name": "codex subscription",
+      "agent": {
+        "provider": "codex",
+        "auth_ready": true,
+        "auth_mode": "subscription",
+        "available": true,
+        "managed_hooks_supported": false,
+        "subscription_configured": true
+      },
+      "signed": "{\"provider\":\"codex\",\"auth_ready\":true,\"auth_mode\":\"subscription\",\"available\":true,\"managed_hooks_supported\":false,\"subscription_configured\":true}"
+    }
+  ]
+}

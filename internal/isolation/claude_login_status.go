@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/example/app-runner/internal/claudelogin"
@@ -24,6 +25,8 @@ type ClaudeLoginStatus struct {
 	HasRefresh   bool
 	AccountKnown bool
 	ExpiresAt    time.Time
+
+	HasInferenceScope bool
 }
 
 func HostClaudeConfigDir(environment []string) (string, error) {
@@ -65,7 +68,7 @@ func HostClaudeLogin(environment []string) (ClaudeLoginStatus, error) {
 	if err != nil {
 		return ClaudeLoginStatus{}, errors.New("the Claude login in .credentials.json is unparsable")
 	}
-	status := ClaudeLoginStatus{Source: ClaudeLoginFile, HasRefresh: login.HasRefresh, AccountKnown: login.Account.Known(), ExpiresAt: time.UnixMilli(login.ExpiresAt).UTC()}
+	status := ClaudeLoginStatus{Source: ClaudeLoginFile, HasRefresh: login.HasRefresh, AccountKnown: login.Account.Known(), ExpiresAt: time.UnixMilli(login.ExpiresAt).UTC(), HasInferenceScope: slices.Contains(login.Scopes, claudelogin.InferenceScope)}
 	if !status.AccountKnown {
 		if state, err := readPrivateCredential(stateFile); err == nil {
 			if account, err := claudelogin.ParseAccount(state); err == nil {
