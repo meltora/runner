@@ -234,7 +234,8 @@ sudo rm -rf /opt/meltora-runner /etc/meltora-runner /var/lib/meltora-runner \
   /var/lib/meltora-runner-updater /var/log/meltora-runner
 ```
 
-This deletes the runner's identity and job history. Remove the
+Stopping the service also removes the runner's provider proxy container and
+its two Docker networks. This deletes the runner's identity and job history. Remove the
 `meltora-runner` user only after you have stopped its rootless Docker daemon
 and turned off its lingering (`sudo loginctl disable-linger meltora-runner`).
 

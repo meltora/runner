@@ -182,11 +182,12 @@ The npm cache is per job, at `job-results/<job>.npm-cache` (mode 0700), outside
 the job workspace. Only the install container mounts it; agent and check
 containers never do. It is wiped when it exceeds 4 GiB and removed with the
 job's results. In Docker the install runs in its own container with the same
-limits as checks. With `job_network: none` it runs with `--offline`, so only
-dependencies already in the published tree (for example `file:` tarballs) or
-in the cache install; a registry dependency needs `job_network: restricted`
-with an egress policy that reaches the registry. During the pilot, Node checks
-on a runner with `job_network: none` that depend on registry packages fail.
+limits as checks. With `job_network: none` or `provider_proxy` it runs with
+`--offline`, so only dependencies already in the published tree (for example
+`file:` tarballs) or in the cache install; a registry dependency needs
+`job_network: restricted` with an egress policy that reaches the registry.
+During the pilot, Node checks on a runner with `job_network: none` or
+`provider_proxy` that depend on registry packages fail.
 Direct mode runs the same commands unisolated, with the host `HOME` (D52).
 
 For every terminal required check that reached its check workspace, the runner
@@ -512,6 +513,42 @@ The Claude probe is advertised as both `claude` and the signed Pack/runtime name
 `claude-code`, with identical availability, authentication and hook facts; these
 compatibility aliases represent one adapter, not additional runner capacity.
 
+### Job network
+
+`job_network` decides what a Docker job container can reach. Git always runs on
+the runner host, so a job only needs its coding agent's service.
+
+| Value | What a job can reach |
+| --- | --- |
+| `provider_proxy` | Only its coding agent's HTTPS hosts, through a proxy the runner manages. The default for Claude Code and Codex. |
+| `none` | Nothing. The default for OpenCode, which `provider_proxy` does not support. |
+| `restricted` | What the host administrator's pre-created, egress-enforced Docker network allows. Needs `job_network_name` and `egress_policy_id`. |
+
+With `provider_proxy`, the runner creates a private internal Docker network
+with no route to the internet, a second network with internet access, and a
+small proxy container attached to both. The job joins only the internal
+network and gets `HTTPS_PROXY` pointing at the proxy on port 3128. The proxy
+allows `CONNECT` to port 443 of these hosts and refuses everything else:
+
+| Provider | Allowed hosts |
+| --- | --- |
+| `claude` | `api.anthropic.com`, `platform.claude.com`, `console.anthropic.com`, `claude.ai` |
+| `codex` | `api.openai.com`, `chatgpt.com`, `ab.chatgpt.com`, `auth.openai.com` |
+
+Package registries, `github.com` and telemetry hosts are blocked, so the
+dependency install runs `--offline` as with `none`. The job network has no
+internet DNS, so a tool that ignores `HTTPS_PROXY` fails. The runner creates
+the proxy at start and checks it; `meltora-runner doctor --config` reports the
+result as `job-network-proxy`. When the check passes, the runner tells the
+control plane that its job network is verified. When the runner stops, it
+removes the proxy container, its probe and both networks. If the proxy is not
+healthy when a job starts, the job fails with "the runner's provider proxy is
+not running, so the agent cannot reach its provider; restart the runner with:
+sudo systemctl restart meltora-runner".
+
+Prompt-only work-intake consultation still requires `restricted`; see
+`work_intake_proposal`.
+
 ### Provider environment
 
 `provider_environment` sets extra environment variables for the agent process of
@@ -556,7 +593,7 @@ From every source, the job's `.credentials.json` holds only the
 `claudeAiOauth` login. Other tokens in the host file, such as the `mcpOAuth`
 logins of MCP servers and plugins, are never copied into a job. A
 `.credentials.json` without `claudeAiOauth` counts as missing.
-Under Docker isolation with `job_network: restricted`, a Claude file login stays
+Under Docker isolation with `job_network: provider_proxy` or `restricted`, a Claude file login stays
 fresh across jobs: when a Claude job is running or about to start and the host
 access token expires within 15 minutes, the runner refreshes the host login once with
 `claude auth login` in a short container from the job image, writes it under
@@ -667,7 +704,7 @@ document with any other key is rejected as a whole. The host keeps
 the merged configuration passes the same validation as `config.yaml`.
 
 `configure` shows the runner ID, isolation, provider, job image, the job network
-(`none`, or the restricted Docker network and egress policy ID that `start`
+(`none`, `provider_proxy` with the hosts a job can reach, or the restricted Docker network and egress policy ID that `start`
 checks against the network labels), repository counts, then asks only for local values: the provider environment variable for
 the selected provider (`CLAUDE_CONFIG_DIR` for Claude Code, `CODEX_HOME` for
 Codex), an optional provider binary path, and, when the dashboard selected direct

@@ -536,6 +536,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		d.providerPullRequestCommands.Wait()
 		d.workIntakeProposalCommands.Wait()
 		d.rotationCommands.Wait()
+		d.stopJobProxy()
 		_ = d.journal.Close()
 		_ = d.runLock.Close()
 	}()

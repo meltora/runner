@@ -15,10 +15,15 @@ job_pids: 512
 artifact_spool_mb: 1024
 journal_retention_days: 30
 journal_max_mb: 512
-job_network: none
-# Cloud-backed Codex/Claude jobs require a pre-created, egress-enforced Docker
-# network labeled com.ourplatform.egress-enforced=true and
-# com.ourplatform.egress-policy=<policy ID>:
+job_network: provider_proxy
+# provider_proxy is the default for Claude Code and Codex. Each job runs on a
+# private Docker network with no internet route; a proxy the runner starts and
+# removes itself lets the job reach only its coding agent's HTTPS hosts. Package
+# registries are blocked. OpenCode does not support it and defaults to none.
+# job_network: none
+# Jobs that need more than the provider hosts can use a pre-created,
+# egress-enforced Docker network labeled com.ourplatform.egress-enforced=true
+# and com.ourplatform.egress-policy=<policy ID>:
 # job_network: restricted
 # job_network_name: runner-egress
 # egress_policy_id: provider-git-v1

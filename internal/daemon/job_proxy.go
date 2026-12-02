@@ -18,6 +18,21 @@ type jobProxy interface {
 	Healthy(ctx context.Context) error
 	Verify(ctx context.Context) error
 	Endpoint() jobproxy.Endpoint
+	Shutdown(ctx context.Context) error
+}
+
+const jobProxyStopTimeout = 30 * time.Second
+
+func (d *Daemon) stopJobProxy() {
+	if d.jobProxy == nil {
+		return
+	}
+	d.jobNetworkVerified.Store(false)
+	ctx, cancel := context.WithTimeout(context.Background(), jobProxyStopTimeout)
+	defer cancel()
+	if err := d.jobProxy.Shutdown(ctx); err != nil && d.logger != nil {
+		d.logger.Warn("could not remove the provider proxy", "err", err)
+	}
 }
 
 var startJobProxy = func(ctx context.Context, cfg config.Config, runnerID string) (jobProxy, error) {

@@ -21,6 +21,29 @@ type fakeJobProxy struct {
 	healthErr error
 	verifyErr error
 	endpoint  jobproxy.Endpoint
+	shutdowns int
+}
+
+func (f *fakeJobProxy) Shutdown(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	f.shutdowns++
+	return nil
+}
+
+func TestStopJobProxyRemovesTheProxyWithAFreshContext(t *testing.T) {
+	proxy := &fakeJobProxy{endpoint: testProxyEndpoint}
+	d := &Daemon{jobProxy: proxy, logger: slog.New(slog.DiscardHandler)}
+	d.jobNetworkVerified.Store(true)
+	d.stopJobProxy()
+	if proxy.shutdowns != 1 {
+		t.Fatalf("shutdowns = %d", proxy.shutdowns)
+	}
+	if d.jobNetworkVerified.Load() {
+		t.Fatal("the proxy is still reported as verified after it was removed")
+	}
+	(&Daemon{}).stopJobProxy()
 }
 
 func (f *fakeJobProxy) Healthy(context.Context) error { return f.healthErr }

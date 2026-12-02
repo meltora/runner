@@ -20,6 +20,9 @@
   not a package registry, and its line says what jobs can and cannot reach.
 - The capability report lists `job_network_modes` and, once the proxy check
   passed, `job_network_verified`.
+- When the runner stops, it removes its proxy container, the proxy probe and
+  both proxy networks, so stopping or uninstalling the runner leaves no proxy
+  containers or networks behind.
 
 ### Changed
 

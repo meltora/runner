@@ -233,8 +233,10 @@ sudo rm -rf /opt/meltora-runner /etc/meltora-runner /var/lib/meltora-runner \
   /var/lib/meltora-runner-updater /var/log/meltora-runner
 ```
 
-This deletes the runner's identity, its Claude or Codex login and its job
-history. Your own logins on this computer are not touched.
+Stopping the runner also removes its provider proxy and the two Docker
+networks it made for jobs. This deletes the runner's identity, its Claude or
+Codex login and its job history. Your own logins on this computer are not
+touched.
 
 ## What a failed check means
 

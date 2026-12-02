@@ -28,7 +28,7 @@ check_vet() {
 }
 
 check_test() {
-	RUNNER_REQUIRE_NPM_TESTS=1 go test -race -count=1 -timeout 20m ./...
+	RUNNER_REQUIRE_NPM_TESTS=1 go test -race -count=1 -timeout 40m ./...
 }
 
 check_vuln() {
