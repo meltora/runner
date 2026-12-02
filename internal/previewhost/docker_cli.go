@@ -30,6 +30,7 @@ var (
 	dockerContainerIDPattern    = regexp.MustCompile(`^[0-9a-f]{12,64}$`)
 	dockerOrphanEndpointPattern = regexp.MustCompile(`^ep-[0-9a-f]{12,64}$`)
 	dockerObjectNamePattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	dockerExitStatusLine        = regexp.MustCompile(`^exit status [0-9]+$`)
 )
 
 type DockerCLI struct {
@@ -63,7 +64,8 @@ func dockerOnlySoftBesides(output string, removed []string, soft ...dockerSoftLi
 	matched := false
 	for _, line := range strings.Split(output, "\n") {
 		lower := strings.ToLower(strings.TrimSpace(line))
-		if lower == "" || lower == "[]" || slices.ContainsFunc(removed, func(name string) bool { return strings.ToLower(name) == lower }) {
+		if lower == "" || lower == "[]" || dockerExitStatusLine.MatchString(lower) ||
+			slices.ContainsFunc(removed, func(name string) bool { return strings.ToLower(name) == lower }) {
 			continue
 		}
 		if !slices.ContainsFunc(soft, func(match dockerSoftLine) bool { return match(lower) }) {
