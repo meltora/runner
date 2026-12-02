@@ -64,6 +64,7 @@ type Options struct {
 	CheckImages                 map[string]string
 	JobNetwork                  string
 	JobNetworkName              string
+	RunnerID                    string
 	EgressPolicyID              string
 	WorkIntakeProposalEnabled   bool
 	WorkIntakeProposalAdapter   string
@@ -105,7 +106,7 @@ func runSystemChecks(ctx context.Context, opts Options) Report {
 		mappingCheck, mapping, mappingErr = checkDockerUserMapping(ctx, opts)
 	}
 	r.Checks = append(r.Checks, mappingCheck)
-	r.Checks = append(r.Checks, checkRestrictedNetwork(ctx, opts))
+	r.Checks = append(r.Checks, checkJobNetwork(ctx, opts))
 	r.Checks = append(r.Checks, checkNestedSandbox(ctx, opts, mapping, mappingErr))
 	r.Checks = append(r.Checks, checkProviderCLI(ctx, opts, mapping, mappingErr))
 	r.Checks = append(r.Checks, checkRunnerHelper(opts, mapping, mappingErr))

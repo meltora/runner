@@ -49,6 +49,7 @@ type Config struct {
 	Allow         []string
 	AllowAddress  func(netip.Addr) bool
 	EgressSources []netip.Prefix
+	ConnectOnly   bool
 }
 
 type gateway struct {
@@ -75,12 +76,14 @@ func Run(ctx context.Context, cfg Config, resolver Resolver, dialer Dialer, logg
 			return err
 		}
 	}
-	ingress, err := net.Listen("tcp", cfg.IngressListen)
-	if err != nil {
-		if egress != nil {
-			_ = egress.Close()
+	var ingress net.Listener
+	if cfg.IngressListen != "" {
+		if ingress, err = net.Listen("tcp", cfg.IngressListen); err != nil {
+			if egress != nil {
+				_ = egress.Close()
+			}
+			return err
 		}
-		return err
 	}
 	return g.serve(ctx, ingress, egress)
 }
@@ -146,11 +149,19 @@ func interfaceIP(address net.Addr) (netip.Addr, bool) {
 }
 
 func newGateway(cfg Config, resolver Resolver, dialer Dialer, logger *slog.Logger) (*gateway, error) {
-	if cfg.IngressListen == "" || cfg.IngressTarget == "" {
-		return nil, errors.New("preview gateway needs an ingress listen address and target")
+	if (cfg.IngressListen == "") != (cfg.IngressTarget == "") {
+		return nil, errors.New("preview gateway needs both an ingress listen address and target, or neither")
 	}
-	if _, _, err := net.SplitHostPort(cfg.IngressTarget); err != nil {
-		return nil, errors.New("preview gateway ingress target must be host:port")
+	if cfg.IngressListen == "" && cfg.EgressListen == "" {
+		return nil, errors.New("preview gateway needs an ingress or an egress listen address")
+	}
+	if cfg.IngressTarget != "" {
+		if _, _, err := net.SplitHostPort(cfg.IngressTarget); err != nil {
+			return nil, errors.New("preview gateway ingress target must be host:port")
+		}
+	}
+	if cfg.ConnectOnly && cfg.EgressListen == "" {
+		return nil, errors.New("preview gateway connect-only mode needs an egress listen address")
 	}
 	if cfg.EgressListen == "" && len(cfg.Allow) > 0 {
 		return nil, errors.New("preview gateway allow list needs an egress listen address")
@@ -199,8 +210,11 @@ func (g *gateway) serve(ctx context.Context, ingress, egress net.Listener) error
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	errs := make(chan error, 2)
-	ingressLimited := newLimitListener(ingress, g.limit)
-	go func() { errs <- g.serveIngress(ctx, ingressLimited) }()
+	var ingressLimited net.Listener
+	if ingress != nil {
+		ingressLimited = newLimitListener(ingress, g.limit)
+		go func() { errs <- g.serveIngress(ctx, ingressLimited) }()
+	}
 	var server *http.Server
 	if egress != nil {
 		server = &http.Server{
@@ -223,7 +237,9 @@ func (g *gateway) serve(ctx context.Context, ingress, egress net.Listener) error
 	case err = <-errs:
 	}
 	cancel()
-	_ = ingressLimited.Close()
+	if ingressLimited != nil {
+		_ = ingressLimited.Close()
+	}
 	if server != nil {
 		_ = server.Close()
 	}
@@ -270,6 +286,10 @@ func (g *gateway) forwardIngress(ctx context.Context, conn net.Conn) {
 func (g *gateway) proxy(writer http.ResponseWriter, request *http.Request) {
 	if request.Method == http.MethodConnect {
 		g.connect(writer, request)
+		return
+	}
+	if g.cfg.ConnectOnly {
+		g.refuse(writer, http.StatusMethodNotAllowed, request.URL.Host, "only CONNECT allowed")
 		return
 	}
 	if !request.URL.IsAbs() {

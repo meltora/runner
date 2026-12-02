@@ -17,6 +17,7 @@ import (
 
 	v1 "github.com/example/app-runner/api/runner/v1"
 	"github.com/example/app-runner/internal/apikey"
+	"github.com/example/app-runner/internal/jobnetwork"
 	"github.com/example/app-runner/internal/safeio"
 	"gopkg.in/yaml.v3"
 )
@@ -109,7 +110,7 @@ func Default() Config {
 		ArtifactSpoolMB:            1024,
 		JournalRetentionDays:       30,
 		JournalMaxMB:               512,
-		JobNetwork:                 "none",
+		JobNetwork:                 jobnetwork.DefaultMode("codex"),
 		UpdateSocketPath:           "/run/meltora-runner-updater/control.sock",
 		EgressPolicyVerifierSocket: "/run/our-runner-egress/policy.sock",
 		PreviewHosting:             defaultPreviewHosting(),
@@ -154,7 +155,7 @@ func Normalize(in Config) Config {
 		out.JournalMaxMB = defaults.JournalMaxMB
 	}
 	if out.JobNetwork == "" {
-		out.JobNetwork = defaults.JobNetwork
+		out.JobNetwork = jobnetwork.DefaultMode(out.Provider)
 	}
 	if out.UpdateSocketPath == "" {
 		out.UpdateSocketPath = defaults.UpdateSocketPath
@@ -351,8 +352,11 @@ func (c Config) Validate() error {
 	if c.JournalMaxMB < 64 || c.JournalMaxMB > 4096 {
 		return fmt.Errorf("journal_max_mb must be between 64 and 4096")
 	}
-	if c.JobNetwork != "none" && c.JobNetwork != "restricted" {
-		return fmt.Errorf("job_network must be none or restricted")
+	if c.JobNetwork != jobnetwork.ModeNone && c.JobNetwork != jobnetwork.ModeRestricted && c.JobNetwork != jobnetwork.ModeProviderProxy {
+		return fmt.Errorf("job_network must be none, provider_proxy, or restricted")
+	}
+	if c.JobNetwork == jobnetwork.ModeProviderProxy && !jobnetwork.ProxySupported(c.Provider) {
+		return fmt.Errorf("job_network provider_proxy has no allowed hosts for provider %s; use none or restricted", c.Provider)
 	}
 	if c.JobNetwork == "restricted" {
 		if !idPattern.MatchString(c.JobNetworkName) || !idPattern.MatchString(c.EgressPolicyID) {

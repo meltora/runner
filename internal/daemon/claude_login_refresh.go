@@ -40,6 +40,16 @@ func (d *Daemon) claudeLoginRefresher() claudeLoginRefresher {
 		return nil
 	}
 	return func(ctx context.Context, refreshToken string, scopes []string) ([]byte, error) {
+		if d.cfg.Isolation == "docker" && d.cfg.JobNetwork == "provider_proxy" {
+			endpoint, err := d.providerProxyEndpoint(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return helper.RefreshLogin(ctx, isolation.LoginRefresh{
+				RunnerID: d.runnerID, Network: endpoint.InternalNetwork, ProxyURL: endpoint.ProxyURL(),
+				RefreshToken: refreshToken, Scopes: scopes,
+			})
+		}
 		if d.cfg.Isolation != "docker" || d.cfg.JobNetwork != "restricted" || d.cfg.JobNetworkName == "" {
 			return nil, errClaudeLoginRefreshUnavailable
 		}

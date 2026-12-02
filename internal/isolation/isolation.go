@@ -22,6 +22,7 @@ type Policy struct {
 	PIDs                 int
 	NetworkNone          bool
 	NetworkName          string
+	ProxyURL             string
 	ReadOnlyFS           bool
 	ReadOnlyWorkDir      bool
 	WorkDir              string
@@ -148,6 +149,14 @@ func (d Docker) Wrap(command string, args []string, p Policy) (string, []string,
 	} else {
 		return "", nil, fmt.Errorf("docker isolation requires network none or an approved restricted network")
 	}
+	if p.ProxyURL != "" && p.NetworkNone {
+		return "", nil, fmt.Errorf("docker isolation cannot use the provider proxy without its network")
+	}
+	proxyEnv, err := proxyEnvironment(p.ProxyURL)
+	if err != nil {
+		return "", nil, err
+	}
+	dockerArgs = append(dockerArgs, proxyEnv...)
 	if p.ReadOnlyFS {
 		dockerArgs = append(dockerArgs, "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=256m")
 	}

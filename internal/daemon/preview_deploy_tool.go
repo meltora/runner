@@ -152,7 +152,7 @@ func (d *Daemon) previewDeployAdvertised() bool {
 
 func (jr *jobRunner) previewJobNetworkConfigured() bool {
 	cfg := jr.d.cfg
-	return cfg.Isolation == "docker" && cfg.JobNetwork == "restricted" && cfg.JobNetworkName != ""
+	return cfg.Isolation == "docker" && (cfg.JobNetwork == "provider_proxy" || (cfg.JobNetwork == "restricted" && cfg.JobNetworkName != ""))
 }
 
 func (jr *jobRunner) previewJobNetworkSupported() bool {

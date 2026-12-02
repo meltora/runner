@@ -133,6 +133,15 @@ func (d *Docker) ensureGatewayImage(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("locate runner executable: %w", err)
 	}
+	return EnsureGatewayImage(ctx, d.engine, executable)
+}
+
+type GatewayImageEngine interface {
+	ImagePresent(ctx context.Context, image string) (bool, error)
+	ImportImage(ctx context.Context, tag string, tar io.Reader, changes []string) error
+}
+
+func EnsureGatewayImage(ctx context.Context, engine GatewayImageEngine, executable string) (string, error) {
 	file, err := os.Open(executable)
 	if err != nil {
 		return "", fmt.Errorf("open runner executable: %w", err)
@@ -154,7 +163,7 @@ func (d *Docker) ensureGatewayImage(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("hash runner executable: %w", err)
 	}
 	tag := gatewayImageRepo + ":" + hex.EncodeToString(digest.Sum(nil))[:16]
-	present, err := d.engine.ImagePresent(ctx, tag)
+	present, err := engine.ImagePresent(ctx, tag)
 	if err != nil {
 		return "", err
 	}
@@ -172,7 +181,7 @@ func (d *Docker) ensureGatewayImage(ctx context.Context) (string, error) {
 		`ENTRYPOINT ["/` + gatewayBinary + `","preview-gateway"]`,
 		"LABEL " + gatewayImageLabel + "=1",
 	}
-	importErr := d.engine.ImportImage(ctx, tag, reader, changes)
+	importErr := engine.ImportImage(ctx, tag, reader, changes)
 	_ = reader.CloseWithError(errors.New("gateway image import finished"))
 	writeErr := <-done
 	if importErr != nil {

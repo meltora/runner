@@ -50,6 +50,8 @@ type Detector struct {
 	WorkIntakeProposalPolicyDigest                        string
 	WorkIntakeProposalModelExecutionConfigDigest          string
 	RunnerConfigurationDigest                             string
+	JobNetworkModes                                       []string
+	JobNetworkVerified                                    bool
 	WorkIntakeProposalHardened                            bool
 	WorkIntakeProposalRestrictedEgress                    bool
 	AuthReady                                             func(string) bool
@@ -192,6 +194,8 @@ func (d *Detector) Collect(ctx context.Context) v1.CapabilityManifest {
 	if validCapabilityDigest(d.RunnerConfigurationDigest) {
 		m.RunnerConfigurationDigest = d.RunnerConfigurationDigest
 	}
+	m.JobNetworkModes = slices.Clone(d.JobNetworkModes)
+	m.JobNetworkVerified = d.JobNetworkVerified
 	if len(sourcePublicationProviders) != 0 {
 		m.SourcePublicationTransportVersion = v1.SourcePublicationTransportVersion
 	}

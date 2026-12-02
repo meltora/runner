@@ -84,14 +84,14 @@ func (jr *jobRunner) npmInstallArgv() []string {
 }
 
 func (jr *jobRunner) offlineInstall() bool {
-	return jr.d.cfg.Isolation == "docker" && jr.d.cfg.JobNetwork == "none"
+	return jr.d.cfg.Isolation == "docker" && jr.d.cfg.JobNetwork != "restricted"
 }
 
 func (jr *jobRunner) installNetwork() string {
 	switch {
 	case jr.d.cfg.Isolation != "docker":
 		return installNetworkHost
-	case jr.d.cfg.JobNetwork == "none":
+	case jr.d.cfg.JobNetwork != "restricted":
 		return installNetworkNone
 	default:
 		return installNetworkRestricted

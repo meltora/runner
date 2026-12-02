@@ -8,6 +8,7 @@ import (
 func TestOpenCodeProviderAllowsOptionalCustomerModel(t *testing.T) {
 	cfg := productionConfig()
 	cfg.Provider = "opencode"
+	cfg.JobNetwork = "none"
 	cfg.ProviderBinaries = map[string]string{"opencode": "/usr/local/bin/opencode"}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("OpenCode without an explicit model rejected: %v", err)

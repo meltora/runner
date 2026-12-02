@@ -43,11 +43,11 @@ func claudeLoginSyncCheck(opts Options, deps Dependencies) (Check, bool) {
 		return check, true
 	}
 	parts := []string{"file login", "sync applies"}
-	if opts.JobNetwork == "restricted" && opts.JobNetworkName != "" {
+	if opts.JobNetwork == "provider_proxy" || (opts.JobNetwork == "restricted" && opts.JobNetworkName != "") {
 		check.Status = OK
 		parts = append(parts, "scheduled refresh available")
 	} else {
-		parts = append(parts, "scheduled refresh unavailable: it needs job_network restricted")
+		parts = append(parts, "scheduled refresh unavailable: it needs job_network provider_proxy or restricted")
 	}
 	if status.AccountKnown {
 		parts = append(parts, "account check available")

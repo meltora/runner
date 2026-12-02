@@ -112,6 +112,8 @@ func (jr *jobRunner) runNetworkPolicyEvent(observedAt time.Time) v1.RunNetworkPo
 		policyID := jr.d.cfg.EgressPolicyID
 		event.Isolation, event.JobNetwork, event.EgressPolicyID = v1.RunIsolationDocker, v1.RunJobNetworkRestricted, &policyID
 		event.EgressRules = jr.reportedEgressRules()
+	case jr.d.cfg.JobNetwork == "provider_proxy":
+		event.Isolation, event.JobNetwork = v1.RunIsolationDocker, v1.RunJobNetworkProviderProxy
 	default:
 		event.Isolation, event.JobNetwork = v1.RunIsolationDocker, v1.RunJobNetworkNone
 	}

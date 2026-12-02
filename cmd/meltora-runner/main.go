@@ -93,6 +93,8 @@ func runCLI(args []string) int {
 		err = cmdScanConfig(args[1:])
 	case "preview-gateway":
 		err = cmdPreviewGateway(args[1:])
+	case "job-proxy-probe":
+		err = cmdJobProxyProbe(args[1:])
 	default:
 		usage()
 		return 2

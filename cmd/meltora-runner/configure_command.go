@@ -14,6 +14,7 @@ import (
 	"github.com/example/app-runner/internal/config"
 	"github.com/example/app-runner/internal/daemon"
 	"github.com/example/app-runner/internal/identity"
+	"github.com/example/app-runner/internal/jobnetwork"
 	"github.com/example/app-runner/internal/remoteconfig"
 )
 
@@ -418,9 +419,12 @@ func printConfigureSummary(output io.Writer, delivery remoteconfig.Delivery) {
 		fmt.Fprintln(output, "Isolation: direct. Jobs are not sandboxed and run with this user's access to the host.")
 	} else {
 		fmt.Fprintf(output, "Isolation: docker, job image %s\n", remote.JobImage)
-		if remote.JobNetwork == "restricted" {
+		switch remoteconfig.EffectiveJobNetwork(remote) {
+		case jobnetwork.ModeRestricted:
 			fmt.Fprintf(output, "Job network: restricted, Docker network %s, egress policy %s (checked against the network labels at start)\n", remote.JobNetworkName, remote.EgressPolicyID)
-		} else {
+		case jobnetwork.ModeProviderProxy:
+			fmt.Fprintf(output, "Job network: provider_proxy; %s\n", jobnetwork.ReachabilitySummary(remote.Provider))
+		default:
 			fmt.Fprintln(output, "Job network: none (jobs have no network access)")
 		}
 	}

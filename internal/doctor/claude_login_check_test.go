@@ -45,7 +45,11 @@ func TestClaudeLoginSyncCheck(t *testing.T) {
 		},
 		"no restricted network": {
 			opts: Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "docker", JobNetwork: "none"}, status: file,
-			want: Warn, details: []string{"sync applies", "scheduled refresh unavailable"},
+			want: Warn, details: []string{"sync applies", "scheduled refresh unavailable: it needs job_network provider_proxy or restricted"},
+		},
+		"provider proxy network": {
+			opts: Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "docker", JobNetwork: "provider_proxy"}, status: file,
+			want: OK, details: []string{"sync applies", "scheduled refresh available"},
 		},
 		"direct isolation": {
 			opts: Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "direct"}, status: file,

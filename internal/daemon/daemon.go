@@ -26,6 +26,7 @@ import (
 	"github.com/example/app-runner/internal/hookspool"
 	"github.com/example/app-runner/internal/identity"
 	"github.com/example/app-runner/internal/isolation"
+	"github.com/example/app-runner/internal/jobnetwork"
 	"github.com/example/app-runner/internal/journal"
 	"github.com/example/app-runner/internal/lease"
 	"github.com/example/app-runner/internal/previewhost"
@@ -41,7 +42,7 @@ import (
 	"github.com/example/app-runner/internal/validation"
 )
 
-var Version = "0.5.1"
+var Version = "0.5.2"
 
 const capabilityRefreshInterval = 5 * time.Minute
 
@@ -75,6 +76,8 @@ type Daemon struct {
 
 	jobNetworkAttestation isolation.DockerNetworkAttestation
 	acquireJobEgressRules jobEgressRulesAcquirer
+	jobProxy              jobProxy
+	jobNetworkVerified    atomic.Bool
 
 	jobMu                                                 sync.Mutex
 	activeJob                                             *jobRunner
@@ -301,6 +304,8 @@ func newDaemon(
 	var userMapping isolation.UserMapping
 	var ownership isolation.Ownership
 	var verifiedProviderCLIs map[providerCLIKey]string
+	var startedJobProxy jobProxy
+	var jobProxyVerified bool
 	if cfg.Isolation == "docker" {
 		info := isolation.WaitForDocker(ctx, func(delay time.Duration) {
 			logger.Info("waiting for the Docker daemon to answer", "retry_in", delay.String())
@@ -369,6 +374,12 @@ func newDaemon(
 			_ = lock.Close()
 			return nil, err
 		}
+		startedJobProxy, jobProxyVerified, err = setUpJobProxy(ctx, cfg, runnerID, logger)
+		if err != nil {
+			_ = j.Close()
+			_ = lock.Close()
+			return nil, err
+		}
 	} else {
 		warnUnusedCheckImages(cfg.Checks, logger)
 	}
@@ -411,6 +422,8 @@ func newDaemon(
 		providerPullRequestRunner:            pullRequestRunner,
 		agentPackTrust:                       trust,
 	}
+	d.jobProxy = startedJobProxy
+	d.jobNetworkVerified.Store(jobProxyVerified)
 	if workIntakeNetworkAttestation.ID != "" {
 		d.jobNetworkAttestation = workIntakeNetworkAttestation
 		d.acquireJobEgressRules = newJobEgressRulesAcquirer(cfg, workIntakeNetworkAttestation)
@@ -681,6 +694,8 @@ func (d *Daemon) publishCapability(ctx context.Context) error {
 	}
 	det.AgentConfigScanRepositoryIDs = d.agentConfigScanRepositoriesFrom(hot.repositories)
 	det.RunnerConfigurationDigest = hot.digest
+	det.JobNetworkModes = jobnetwork.SupportedModes()
+	det.JobNetworkVerified = d.cfg.Isolation == "docker" && d.cfg.JobNetwork == jobnetwork.ModeProviderProxy && d.jobNetworkVerified.Load()
 	if d.cfg.WorkIntakeProposal.Enabled && d.cfg.Isolation == "docker" && d.cfg.JobNetwork == "restricted" {
 		det.WorkIntakeProposalHardened = true
 		det.WorkIntakeProposalRestrictedEgress = true

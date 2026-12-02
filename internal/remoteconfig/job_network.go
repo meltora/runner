@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+
+	"github.com/example/app-runner/internal/jobnetwork"
 )
 
 const MaxNetworkIdentifierLength = 128
@@ -21,8 +23,8 @@ func parseJobNetwork(fields map[string]json.RawMessage, out *Remote) error {
 		if err != nil {
 			return fmt.Errorf("config job_network: %w", err)
 		}
-		if mode != "none" && mode != "restricted" {
-			return fmt.Errorf("config job_network must be none or restricted")
+		if mode != jobnetwork.ModeNone && mode != jobnetwork.ModeRestricted && mode != jobnetwork.ModeProviderProxy {
+			return fmt.Errorf("config job_network must be none, provider_proxy, or restricted")
 		}
 		out.JobNetwork = mode
 	}

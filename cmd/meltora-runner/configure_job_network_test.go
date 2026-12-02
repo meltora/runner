@@ -40,6 +40,8 @@ func jobNetworkLines(output string) []string {
 	return lines
 }
 
+const claudeProxySummary = "jobs can reach only Claude Code's hosts (api.anthropic.com, platform.claude.com, console.anthropic.com, claude.ai) through the runner's proxy; everything else, including package registries such as npm and PyPI, is blocked"
+
 func TestConfigureSummaryNamesTheJobNetwork(t *testing.T) {
 	for name, test := range map[string]struct {
 		remote remoteconfig.Remote
@@ -48,7 +50,9 @@ func TestConfigureSummaryNamesTheJobNetwork(t *testing.T) {
 		"none": {remoteconfig.Remote{Isolation: "docker", JobImage: configureJobImage, JobNetwork: "none"},
 			[]string{"Job network: none (jobs have no network access)\n"}},
 		"absent": {remoteconfig.Remote{Isolation: "docker", JobImage: configureJobImage},
-			[]string{"Job network: none (jobs have no network access)\n"}},
+			[]string{"Job network: provider_proxy; " + claudeProxySummary + "\n"}},
+		"provider_proxy": {remoteconfig.Remote{Isolation: "docker", JobImage: configureJobImage, JobNetwork: "provider_proxy"},
+			[]string{"Job network: provider_proxy; " + claudeProxySummary + "\n"}},
 		"restricted": {remoteconfig.Remote{Isolation: "docker", JobImage: configureJobImage, JobNetwork: "restricted", JobNetworkName: "meltora-runner-jobs-dev", EgressPolicyID: "local-dev-egress-not-enforced"},
 			[]string{"Job network: restricted, Docker network meltora-runner-jobs-dev, egress policy local-dev-egress-not-enforced (checked against the network labels at start)\n"}},
 		"direct": {remoteconfig.Remote{Isolation: "direct", AllowUnsafeDirect: true}, nil},

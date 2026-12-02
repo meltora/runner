@@ -78,7 +78,12 @@ func hasProviderAPIKey(cfg config.Config, provider string) bool {
 }
 
 func loadedConfigurationDoctorOptions(cfg config.Config) doctor.Options {
+	runnerID, err := daemon.ReadRunnerID(cfg.StateDir)
+	if err != nil {
+		runnerID = ""
+	}
 	return doctor.Options{
+		RunnerID:            runnerID,
 		ConfigurationLoaded: true, Provider: cfg.Provider, ProviderBinary: cfg.ProviderBinaries[cfg.Provider],
 		PlatformTrustedKeySet: cfg.AgentPackTrustedKeySet, BuildChannel: daemon.Channel,
 		RepositoryCount: len(cfg.Repositories), TrustedAgentPackKeyCount: len(cfg.AgentPackPublicKeys),

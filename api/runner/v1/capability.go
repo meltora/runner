@@ -76,6 +76,8 @@ type CapabilityManifest struct {
 	ElevatedCapabilityTransportVersion                       int                                                              `json:"elevated_capability_transport_version,omitempty"`
 	ProtocolFeatures                                         []string                                                         `json:"protocol_features,omitempty"`
 	RunnerConfigurationDigest                                string                                                           `json:"runner_configuration_digest,omitempty"`
+	JobNetworkModes                                          []string                                                         `json:"job_network_modes,omitempty"`
+	JobNetworkVerified                                       bool                                                             `json:"job_network_verified,omitempty"`
 	Signature                                                string                                                           `json:"signature"`
 }
 

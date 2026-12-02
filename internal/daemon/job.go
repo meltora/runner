@@ -594,6 +594,12 @@ func (jr *jobRunner) run() {
 			)
 			return
 		}
+		network, err := d.agentJobNetwork(ctx)
+		if err != nil {
+			finish(jr.startupFailureOutcome(v1.JobFailureAgentStart, err.Error()), nil)
+			return
+		}
+		isoPolicy.NetworkNone, isoPolicy.NetworkName, isoPolicy.ProxyURL = network.None, network.Name, network.ProxyURL
 		isoPolicy.User = d.userMapping.User()
 		isoPolicy.UnprivilegedBwrap = isoPolicy.NestedSandbox && provider.UsesUnprivilegedBubblewrap(adapter)
 		spec, err = adapter.BuildSpec(provider.StartParams{

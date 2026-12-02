@@ -275,8 +275,9 @@ More tips are in [docs/TESTING.md](docs/TESTING.md#troubleshooting).
   credentials and your Git credentials live on your host, in files only the
   runner can read.
 - **Each job is boxed in.** Jobs run in containers under rootless Docker, as a
-  non-root user, with a read-only system, resource limits, and no network
-  unless you set up a restricted, verified one.
+  non-root user, with a read-only system and resource limits. By default a job
+  can reach only its coding agent's service, through a proxy the runner starts
+  for it; see [What jobs can reach](docs/setup.md#what-jobs-can-reach).
 - **Nothing runs unverified.** Releases, updates and Agent Packs are signed,
   and the runner checks the signatures before it uses them.
 - **It fails closed.** When a check cannot be proven, the runner refuses to run
@@ -297,7 +298,7 @@ The service reads `/etc/meltora-runner/config.yaml`. Start from
 | `state_dir` | Where the runner keeps its identity and journal |
 | `provider` | Which coding agent to use: `codex`, `claude` or `opencode` |
 | `job_image` | The job container image, pinned by `sha256` digest; set by the installer |
-| `job_network` | `none` (default) or `restricted` |
+| `job_network` | `provider_proxy` (default for Claude Code and Codex: only the coding agent's hosts), `none` (default for OpenCode) or `restricted` |
 | `job_memory_mb`, `job_cpus`, `job_pids` | Limits for each job container |
 
 An enrolled runner can also fetch its settings from the Meltora app with

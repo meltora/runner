@@ -22,6 +22,7 @@ type LoginRefresh struct {
 	Network      string
 	RefreshToken string
 	Scopes       []string
+	ProxyURL     string
 }
 
 func (o DockerOwnership) RefreshLogin(ctx context.Context, in LoginRefresh) ([]byte, error) {
@@ -36,6 +37,10 @@ func (o DockerOwnership) RefreshLogin(ctx context.Context, in LoginRefresh) ([]b
 	}
 	if !runnerLabelPattern.MatchString(in.Network) || in.Network == "host" || in.Network == "none" || in.Network == "bridge" {
 		return nil, fmt.Errorf("the login refresh requires the restricted job network")
+	}
+	proxyEnv, err := proxyEnvironment(in.ProxyURL)
+	if err != nil {
+		return nil, err
 	}
 	if o.StateDir == "" || !filepath.IsAbs(o.StateDir) || filepath.Clean(o.StateDir) != o.StateDir {
 		return nil, fmt.Errorf("the login refresh requires an absolute clean state directory")
@@ -71,10 +76,13 @@ func (o DockerOwnership) RefreshLogin(ctx context.Context, in LoginRefresh) ([]b
 		"--label", "com.ourplatform.runner-id=" + in.RunnerID,
 		"--label", "com.ourplatform.attempt-id=" + attemptID,
 		"--env-file", envPath,
-		"-v", exe + ":" + loginExchangeHelperBinary + ":ro",
+	}
+	args = append(args, proxyEnv...)
+	args = append(args,
+		"-v", exe+":"+loginExchangeHelperBinary+":ro",
 		"--entrypoint", loginExchangeHelperBinary,
 		o.Image, "claude-login-refresh",
-	}
+	)
 	runCtx, cancel := context.WithTimeout(ctx, loginRefreshTimeout)
 	defer cancel()
 	stdout, err := o.runIO(runCtx, name, args, nil)

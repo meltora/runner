@@ -40,9 +40,10 @@ const (
 type RunJobNetwork string
 
 const (
-	RunJobNetworkNone       RunJobNetwork = "none"
-	RunJobNetworkRestricted RunJobNetwork = "restricted"
-	RunJobNetworkHost       RunJobNetwork = "host"
+	RunJobNetworkNone          RunJobNetwork = "none"
+	RunJobNetworkRestricted    RunJobNetwork = "restricted"
+	RunJobNetworkProviderProxy RunJobNetwork = "provider_proxy"
+	RunJobNetworkHost          RunJobNetwork = "host"
 )
 
 type AgentSandboxNetwork string

@@ -42,14 +42,21 @@ func parsePreviewGatewayFlags(args []string) (previewgateway.Config, error) {
 	set.StringVar(&cfg.EgressListen, "egress-listen", "", "")
 	set.Var(&allow, "allow", "")
 	set.Var(&sources, "egress-source", "")
+	set.BoolVar(&cfg.ConnectOnly, "connect-only", false, "")
 	if err := set.Parse(args); err != nil {
 		return previewgateway.Config{}, err
 	}
 	if set.NArg() != 0 {
 		return previewgateway.Config{}, errors.New("preview-gateway takes no positional arguments")
 	}
-	if cfg.IngressListen == "" || cfg.IngressTarget == "" {
-		return previewgateway.Config{}, errors.New("preview-gateway requires --ingress-listen and --ingress-target")
+	if (cfg.IngressListen == "") != (cfg.IngressTarget == "") {
+		return previewgateway.Config{}, errors.New("preview-gateway requires --ingress-listen and --ingress-target together")
+	}
+	if cfg.IngressListen == "" && cfg.EgressListen == "" {
+		return previewgateway.Config{}, errors.New("preview-gateway requires --ingress-listen and --ingress-target, or --egress-listen")
+	}
+	if cfg.ConnectOnly && cfg.EgressListen == "" {
+		return previewgateway.Config{}, errors.New("preview-gateway --connect-only requires --egress-listen")
 	}
 	if len(allow) > 0 && cfg.EgressListen == "" {
 		return previewgateway.Config{}, errors.New("preview-gateway --allow requires --egress-listen")

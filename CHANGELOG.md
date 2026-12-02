@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased / v0.5.2
+
+### Added
+
+- Job network `provider_proxy`. Under Docker isolation the runner creates a
+  private job network with no route out, plus a small proxy that joins it and
+  lets jobs reach only the coding agent's own hosts over HTTPS. Claude Code
+  may reach `api.anthropic.com`, `platform.claude.com`,
+  `console.anthropic.com` and `claude.ai`; Codex may reach `api.openai.com`,
+  `chatgpt.com`, `ab.chatgpt.com` and `auth.openai.com`. Telemetry and update
+  checks to any other host are blocked on purpose. The scheduled Claude login
+  refresh also runs through the proxy.
+- Before each job the runner checks that the proxy is running. If it is not,
+  the job fails with a message that names
+  `sudo systemctl restart meltora-runner`; the restart starts a new proxy.
+- `doctor` has a `job-network-proxy` check: it passes when both networks and
+  the proxy are up and a test connection reaches the provider's API host but
+  not a package registry, and its line says what jobs can and cannot reach.
+- The capability report lists `job_network_modes` and, once the proxy check
+  passed, `job_network_verified`.
+
+### Changed
+
+- `provider_proxy` is the default job network for Claude Code and Codex,
+  including configurations that do not set `job_network`. OpenCode keeps
+  `none`, and `restricted` works as before.
+
+### Known limits
+
+- Package registries such as npm and PyPI are blocked, so jobs install only
+  dependencies already in the runner's cache.
+- Tools that ignore `HTTPS_PROXY` and resolve host names themselves fail.
+
 ## v0.5.1
 
 Setting up a runner now takes four commands, with no file to edit and no

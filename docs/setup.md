@@ -98,6 +98,40 @@ fix; see [What a failed check means](#what-a-failed-check-means).
 Back in the Meltora app, the runner's page shows every check in green when
 the runner is ready for work.
 
+## What jobs can reach
+
+Git runs on the runner itself, so a job only needs to talk to its coding
+agent's service. With the default job network, `provider_proxy`, each job
+runs on a private Docker network with no route to the internet. Its only way
+out is a small proxy the runner starts next to it, and that proxy lets a job
+reach these hosts and nothing else, over HTTPS (port 443):
+
+| Coding agent | Allowed hosts |
+| --- | --- |
+| Claude Code | `api.anthropic.com`, `platform.claude.com`, `console.anthropic.com`, `claude.ai` |
+| Codex | `api.openai.com`, `chatgpt.com`, `ab.chatgpt.com`, `auth.openai.com` |
+
+Telemetry, update checks and other calls the coding agents make to any other
+host, such as `github.com` or a logging service, are blocked on purpose.
+
+What this means in practice:
+
+- Package registries such as npm and PyPI are blocked, so a job cannot
+  install new dependencies. Dependencies already in the repository's lockfile
+  are installed offline from the runner's cache, as with job network `none`.
+- A tool that ignores the `HTTPS_PROXY` setting and looks up host names
+  itself fails, because the job's network has no DNS to the internet.
+- If the proxy stops, jobs fail with a message that says so. Restart the
+  runner to start a new proxy:
+
+  ```sh
+  sudo systemctl restart meltora-runner
+  ```
+
+OpenCode has no fixed list of hosts, so it uses job network `none` or
+`restricted` instead. `sudo meltora-runner doctor` shows what jobs can reach
+in its `job-network-proxy` line.
+
 ## If you want…
 
 ### …to use a different Claude or Codex account
@@ -224,6 +258,7 @@ sudo meltora-runner doctor
 | `disk-space` | The disk is almost full. | Free some space; jobs need room for repositories and images. |
 | `job-image` | No job image is set, so no job can start. | Run `sudo meltora-runner configure` to download the settings again. |
 | `job-image-pull` | The job image could not be downloaded. | Check the internet connection, then run `sudo meltora-runner start` again. |
+| `job-network-proxy` | The proxy that lets jobs reach the coding agent's service is not running, or it did not answer a test connection. | `sudo systemctl restart meltora-runner`, then run `sudo meltora-runner doctor` again. |
 | `claude-login-sync` says *no Claude file login* | The runner is not signed in to Claude Code. | `sudo meltora-runner configure --sign-in` |
 | `git-version` | Git is old or missing. Jobs still run, but previews need Git 2.29 or newer. | `sudo apt install git` |
 | `auto-update`, `update-manifest`, `updater` | Something is wrong with automatic updates. Jobs still run. | Run the installer again, or turn updates off (see above). |

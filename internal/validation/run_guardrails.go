@@ -89,8 +89,8 @@ func runNetworkPolicyShape(value v1.RunNetworkPolicyEvent) error {
 	switch value.AgentSandboxNetwork {
 	case v1.AgentSandboxNetworkDenyAll, v1.AgentSandboxNetworkNotRecorded:
 	case v1.AgentSandboxNetworkPreviewOnly:
-		if value.Isolation != v1.RunIsolationDocker || value.JobNetwork != v1.RunJobNetworkRestricted {
-			return fmt.Errorf("preview_only agent sandbox network requires docker isolation and the restricted job network")
+		if value.Isolation != v1.RunIsolationDocker || (value.JobNetwork != v1.RunJobNetworkRestricted && value.JobNetwork != v1.RunJobNetworkProviderProxy) {
+			return fmt.Errorf("preview_only agent sandbox network requires docker isolation and the restricted or provider_proxy job network")
 		}
 	default:
 		return fmt.Errorf("run network policy agent_sandbox_network is invalid")
@@ -109,9 +109,9 @@ func runNetworkPolicyShape(value v1.RunNetworkPolicyEvent) error {
 		return fmt.Errorf("run network policy isolation is invalid")
 	}
 	switch value.JobNetwork {
-	case v1.RunJobNetworkNone:
+	case v1.RunJobNetworkNone, v1.RunJobNetworkProviderProxy:
 		if value.EgressPolicyID != nil {
-			return fmt.Errorf("job network none must not name an egress policy")
+			return fmt.Errorf("job network %s must not name an egress policy", value.JobNetwork)
 		}
 		return nil
 	case v1.RunJobNetworkRestricted:
@@ -120,6 +120,6 @@ func runNetworkPolicyShape(value v1.RunNetworkPolicyEvent) error {
 		}
 		return ID("egress_policy_id", *value.EgressPolicyID)
 	default:
-		return fmt.Errorf("docker isolation requires job network none or restricted")
+		return fmt.Errorf("docker isolation requires job network none, provider_proxy, or restricted")
 	}
 }

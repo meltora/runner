@@ -335,7 +335,7 @@ func (jr *jobRunner) checkRepository(id string) (checkedOutRepository, bool) {
 func (jr *jobRunner) commandPolicy(dir, root, home, attempt string, configuredNetwork bool) isolation.Policy {
 	return isolation.Policy{
 		MemoryMB: jr.d.cfg.JobMemoryMB, CPUs: jr.d.cfg.JobCPUs, PIDs: jr.d.cfg.JobPIDs,
-		NetworkNone: !configuredNetwork || jr.d.cfg.JobNetwork == "none", NetworkName: jr.d.cfg.JobNetworkName,
+		NetworkNone: !configuredNetwork || jr.d.cfg.JobNetwork != "restricted", NetworkName: jr.d.cfg.JobNetworkName,
 		ReadOnlyFS: true, WorkDir: dir, WorkspaceRoot: root, JobHome: home,
 		Image: jr.d.cfg.JobImage, RunnerID: jr.d.runnerID, AttemptID: attempt, User: jr.d.userMapping.User(),
 	}

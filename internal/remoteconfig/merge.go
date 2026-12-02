@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/example/app-runner/internal/config"
+	"github.com/example/app-runner/internal/jobnetwork"
 )
 
 var ErrDirectNotAcknowledged = errors.New("the dashboard selected direct isolation, which runs jobs on this host without a sandbox; run meltora-runner configure and confirm it, or pass --acknowledge-direct")
@@ -66,9 +67,7 @@ func Merge(local Local, delivery Delivery) (Merged, error) {
 	cfg.AllowUnsafeDirect = remote.Isolation == "direct"
 	cfg.Provider = remote.Provider
 	cfg.JobImage = remote.JobImage
-	if remote.JobNetwork != "" {
-		cfg.JobNetwork = remote.JobNetwork
-	}
+	cfg.JobNetwork = EffectiveJobNetwork(remote)
 	if remote.JobNetwork == "restricted" {
 		cfg.JobNetworkName = remote.JobNetworkName
 		cfg.EgressPolicyID = remote.EgressPolicyID
@@ -101,4 +100,15 @@ func Merge(local Local, delivery Delivery) (Merged, error) {
 	out.Config = cfg
 	out.OmittedChecks = omitted
 	return out, nil
+}
+
+func EffectiveJobNetwork(remote Remote) string {
+	switch {
+	case remote.JobNetwork != "":
+		return remote.JobNetwork
+	case remote.Isolation == "direct":
+		return jobnetwork.ModeNone
+	default:
+		return jobnetwork.DefaultMode(remote.Provider)
+	}
 }
