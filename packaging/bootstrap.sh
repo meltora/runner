@@ -5,6 +5,7 @@ DEFAULT_RELEASE_REPOSITORY=__MELTORA_RUNNER_RELEASE_REPOSITORY__
 DEFAULT_RELEASE_TAG=__MELTORA_RUNNER_RELEASE_TAG__
 FIRST_MELTORA_RELEASE=v0.5.0
 COSIGN_VERSION=v3.0.6
+COSIGN_MAX_BYTES=268435456
 COSIGN_OIDC_ISSUER=https://token.actions.githubusercontent.com
 
 say() {
@@ -127,6 +128,16 @@ cosign_digest() {
     esac
 }
 
+cosign_size() {
+    case "$OS/$ARCH" in
+        linux/amd64) printf '%s\n' 135178161 ;;
+        linux/arm64) printf '%s\n' 127697847 ;;
+        darwin/amd64) printf '%s\n' 142309248 ;;
+        darwin/arm64) printf '%s\n' 134320242 ;;
+        *) fail "no pinned cosign binary for $OS/$ARCH" ;;
+    esac
+}
+
 prepare_cosign() {
     if command -v cosign >/dev/null 2>&1; then
         COSIGN=$(command -v cosign)
@@ -136,7 +147,8 @@ prepare_cosign() {
     cosign_asset="cosign-$OS-$ARCH"
     cosign_url="https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/$cosign_asset"
     say "cosign not found; downloading pinned $COSIGN_VERSION verifier"
-    download "$cosign_url" "$COSIGN" 104857600
+    download "$cosign_url" "$COSIGN" "$COSIGN_MAX_BYTES"
+    [ "$(file_size "$COSIGN")" = "$(cosign_size)" ] || fail "downloaded cosign binary is not the pinned size"
     expected=$(cosign_digest)
     actual=$(sha256_file "$COSIGN")
     [ "$actual" = "$expected" ] || fail "downloaded cosign binary failed its pinned SHA-256 check"

@@ -114,13 +114,18 @@ set -eu
 OUTPUT=
 URL=
 HEAD=0
+MAX_FILESIZE=
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --output|-o)
             shift
             OUTPUT=${1:-}
             ;;
-        --connect-timeout|--max-time|--max-filesize|--retry|--proto|--proto-redir|--write-out)
+        --max-filesize)
+            shift
+            MAX_FILESIZE=${1:-}
+            ;;
+        --connect-timeout|--max-time|--retry|--proto|--proto-redir|--write-out)
             shift
             ;;
         --head)
@@ -141,8 +146,25 @@ if [ "$HEAD" -eq 1 ]; then
     exit 0
 fi
 printf '%s\n' "$URL" >> "$BOOTSTRAP_TEST_DOWNLOADS"
+case "$URL" in
+    https://github.com/sigstore/cosign/releases/download/*)
+        size=${BOOTSTRAP_TEST_COSIGN_SIZE:?}
+        if [ -n "$MAX_FILESIZE" ] && [ "$size" -gt "$MAX_FILESIZE" ]; then
+            echo 'curl: (63) Maximum file size exceeded' >&2
+            exit 63
+        fi
+        cp "$BOOTSTRAP_TEST_COSIGN_PROGRAM" "$OUTPUT"
+        truncate -s "$size" "$OUTPUT"
+        exit 0
+        ;;
+esac
 release=${URL%/*}
-cp "$BOOTSTRAP_TEST_FIXTURES/${release##*/}/${URL##*/}" "$OUTPUT"
+source="$BOOTSTRAP_TEST_FIXTURES/${release##*/}/${URL##*/}"
+if [ -n "$MAX_FILESIZE" ] && [ "$(wc -c < "$source")" -gt "$MAX_FILESIZE" ]; then
+    echo 'curl: (63) Maximum file size exceeded' >&2
+    exit 63
+fi
+cp "$source" "$OUTPUT"
 EOF
 chmod 0755 "$FAKE_BIN"/*
 
@@ -425,5 +447,66 @@ grep -q -- 'https://github.com/acme/runner/.github/workflows/release.yml@refs/ta
 reset_logs
 bootstrap "$GENERATED" MELTORA_RUNNER_VERSION=v1.0.0 || fail "generated installer refused a requested version"
 grep -q -- '--version 1.0.0 ' "$MARKER" || fail "generated installer ignored MELTORA_RUNNER_VERSION"
+
+cosign_limit=$(sed -n 's/^COSIGN_MAX_BYTES=\([0-9][0-9]*\)$/\1/p' "$BOOTSTRAP")
+[ -n "$cosign_limit" ] || fail "bootstrap.sh does not set COSIGN_MAX_BYTES"
+grep -Fq 'download "$cosign_url" "$COSIGN" "$COSIGN_MAX_BYTES"' "$BOOTSTRAP" || \
+    fail "bootstrap.sh does not download cosign with COSIGN_MAX_BYTES"
+pinned_sizes=$(sed -n '/^cosign_size() {/,/^}/s/.*printf .%s\\n. \([0-9][0-9]*\) ;;$/\1/p' "$BOOTSTRAP")
+[ "$(printf '%s\n' "$pinned_sizes" | grep -c .)" -eq 4 ] || fail "bootstrap.sh does not pin four cosign sizes: $pinned_sizes"
+for pinned_size in $pinned_sizes; do
+    [ "$pinned_size" -lt "$cosign_limit" ] || \
+        fail "cosign download limit $cosign_limit is not above the pinned cosign size $pinned_size"
+done
+
+NO_COSIGN_BIN="$TEST_ROOT/no-cosign-bin"
+mkdir -p "$NO_COSIGN_BIN"
+for tool in "$FAKE_BIN"/*; do
+    [ "${tool##*/}" = cosign ] || cp "$tool" "$NO_COSIGN_BIN/"
+done
+COSIGN_PROGRAM="$TEST_ROOT/cosign-program"
+cp "$FAKE_BIN/cosign" "$COSIGN_PROGRAM"
+cat > "$NO_COSIGN_BIN/sha256sum" <<'EOF'
+#!/bin/sh
+case "$1" in
+    */cosign) printf '%s  %s\n' "$BOOTSTRAP_TEST_COSIGN_DIGEST" "$1" ;;
+    *) exec /usr/bin/sha256sum "$@" ;;
+esac
+EOF
+chmod 0755 "$NO_COSIGN_BIN/sha256sum"
+NO_COSIGN_PATH="$NO_COSIGN_BIN:/usr/bin:/bin:/usr/sbin:/sbin"
+if PATH="$NO_COSIGN_PATH" command -v cosign >/dev/null 2>&1; then
+    fail "the no-cosign installer test needs a PATH without cosign; found $(PATH="$NO_COSIGN_PATH" command -v cosign)"
+fi
+
+run_without_cosign() {
+    run_installer PATH="$NO_COSIGN_PATH" BOOTSTRAP_TEST_COSIGN_PROGRAM="$COSIGN_PROGRAM" \
+        BOOTSTRAP_TEST_COSIGN_DIGEST=c956e5dfcac53d52bcf058360d579472f0c1d2d9b69f55209e256fe7783f4c74 \
+        MELTORA_RUNNER_VERSION=v0.5.0 "$@"
+}
+
+reset_logs
+run_without_cosign BOOTSTRAP_TEST_COSIGN_SIZE=135178161 || fail "install without cosign: installer failed"
+grep -Fxq https://github.com/sigstore/cosign/releases/download/v3.0.6/cosign-linux-amd64 "$DOWNLOADS" || \
+    fail "install without cosign: pinned cosign was not downloaded"
+grep -q -- '--bundle' "$COSIGN_LOG" || fail "install without cosign: downloaded cosign did not verify the bundle"
+grep -q -- '--version 0.5.0 ' "$MARKER" || fail "install without cosign: release installer did not run"
+if grep -q 'Maximum file size exceeded' "$OUT"; then
+    fail "install without cosign: cosign download hit the size limit"
+fi
+
+reset_logs
+if run_without_cosign BOOTSTRAP_TEST_COSIGN_SIZE=135178160; then
+    fail "install without cosign: accepted a cosign binary of the wrong size"
+fi
+grep -Fq 'downloaded cosign binary is not the pinned size' "$OUT" || fail "install without cosign: wrong-size refusal missing"
+[ ! -e "$MARKER" ] || fail "install without cosign: wrong-size cosign ran the release installer"
+
+reset_logs
+if run_without_cosign BOOTSTRAP_TEST_COSIGN_SIZE=$((cosign_limit + 1)); then
+    fail "install without cosign: accepted a cosign download over the limit"
+fi
+grep -Fq 'Maximum file size exceeded' "$OUT" || fail "install without cosign: over-limit download was not refused by curl"
+[ ! -e "$MARKER" ] || fail "install without cosign: over-limit cosign ran the release installer"
 
 echo "bootstrap installer tests passed"
