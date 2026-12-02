@@ -6,15 +6,15 @@
 |---|---|
 | ID | `runner-setup-token-parallel` |
 | Kind | slice in three parts, one reviewed commit per part |
-| Status | `verified (Part 2 runner); live check L6 pending`: see "Re-review after repair 1 (Part 2 runner)", which confirms that R2-F1 to R2-F5 from "Review (Part 2 runner)" are resolved. Implementation record: "Part 2 implementation record (runner side)". Part 2 app side (step 11) is with another implementer. Part 1: `verified (Part 1 runner); live checks L1 to L7 pending`: see "Re-review after repair 1 (Part 1 runner)". The app side (P1-REQ-11 app schema, P1-REQ-12) and live checks L1 to L7 are not done. Q1 to Q7 were answered on 2026-12-02 (see Decisions D11 to D17). |
+| Status | D18 change (P2-REQ-19, runner): `verified (D18 runner)` after "D18 repair 1"; see "Re-review (D18, P2-REQ-19)", which confirms that D18-F1, D18-F2 and D18-N1 are resolved, plus "Review (D18, P2-REQ-19)" and "D18 implementation record (runner side, P2-REQ-19)". Part 2 runner before D18: `verified (Part 2 runner); live check L6 pending`: see "Re-review after repair 1 (Part 2 runner)", which confirms that R2-F1 to R2-F5 from "Review (Part 2 runner)" are resolved. Implementation record: "Part 2 implementation record (runner side)". Part 2 app side (step 11) is with another implementer. Part 1: `verified (Part 1 runner); live checks L1 to L7 pending`: see "Re-review after repair 1 (Part 1 runner)". The app side (P1-REQ-11 app schema, P1-REQ-12) and live checks L1 to L7 are not done. Q1 to Q7 were answered on 2026-12-02 (see Decisions D11 to D17). |
 | Order | Part 1, then Part 2, then Part 3. Release v0.5.3 after Parts 1 and 2. |
 | Risk | critical. Part 1 handles the owner's model login (a secret) and changes how it is captured and stored. Part 2 changes execution authority: leases, the journal, container cleanup and the app's dispatch gate. A defect could leak the token, kill one job when another ends, or run two jobs on one lease. Part 3 gives a Unix group control of the herdr socket, and that socket can type into job panes. |
 | Complexity | complex. Part 1 adds a pty capture inside a container. Part 2 removes four single-job structures in the runner and changes the strict wire contract, a Prisma column and the runner page in the app. Part 3 adds a systemd unit and installer changes. |
 | Product sources | App `PRODUCT.md`: `## Capability manifest` (line 3212, "CPU, memory, disk, and configured concurrency", "Boolean authentication readiness per agent runtime"); readiness "spare configured concurrency" (3301); RUN-01 (1765, runner capacity); lines 85-93 (Claude subscriptions on self-hosted runners, expired sign-in); line 22 and 159 (Herdr preferred supervisor, "persistence, local observation, and human attachment, not workflow authority"). No PRODUCT.md requirement ID covers `job_slots`, setup-token or live terminal watching. |
 | Parent records | [runner-oauth-writeback.md](runner-oauth-writeback.md) (approach A, Q1 spike, approach B), [runner-api-key-credentials.md](runner-api-key-credentials.md) |
 | Planner | Opus 5.5 (`claude-opus-5-5`), develop-planner, 2026-12-02 |
-| Implementer | Part 1 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Part 2 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Both uncommitted in this worktree. |
-| Reviewer | Part 1 runner: fresh `develop-reviewer` (changes_requested, P1-REQ-05), then a second fresh `develop-reviewer` after repair 1 (verified), both Opus 5.5, 2026-12-02. Parts 2 and 3: pending. |
+| Implementer | Part 1 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Part 2 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Both uncommitted in this worktree. D18 (P2-REQ-19): Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02, uncommitted on top of `58e3b41`. |
+| Reviewer | Part 1 runner: fresh `develop-reviewer` (changes_requested, P1-REQ-05), then a second fresh `develop-reviewer` after repair 1 (verified), both Opus 5.5, 2026-12-02. Parts 2 and 3: pending. D18 (P2-REQ-19): fresh `develop-reviewer`, Opus 5.5, 2026-12-02, changes_requested, then a second fresh `develop-reviewer` after repair 1 (verified), Opus 5.5, 2026-12-02. |
 | Repair attempt | 1 (Part 1 runner, 2026-12-02); 1 (Part 2 runner, 2026-12-02) |
 | Baseline | app-runner `origin/main` at `9b00457` (v0.5.2), branch `feat/setup-token-parallel`, clean. App: main checkout at `c2535cf61` (read only while planning). |
 | Updated | 2026-12-02 |
@@ -361,6 +361,7 @@ Evidence. Claude Code 2.1.330 is the installed version closest to the pinned 2.1
 | P2-REQ-16 | Migration: existing runners get NULL (automatic). An old runner that reports no slots stays at 1. A runner reporting 3 gets 3 concurrent leases. A pool cap still applies. Covered by repository tests against an isolated test database. |
 | P2-REQ-17 | Runner page: the capacity fact and its reason show for each `limited_by` value and for an old runner, in all 15 locales, with no pending keys. The reason is text, not colour. Checked against the prototype Runners detail screen at 1440×900, and at 390 px wide with no horizontal scroll. |
 | P2-REQ-18 | Authorization: only members who can see the runner see its capacity. No new write API. The cap is edited on the runner host (Q2). |
+| P2-REQ-19 | D18: a `start_job` is never refused with `runner_busy` while the runner's active jobs are fewer than the `job_slots` of the last heartbeat it sent successfully, even when free memory fell since then. At or above that count, and before the first heartbeat, live admission decides as in P2-REQ-05, and the first job is still always admitted. A draining runner refuses every new job. `max_jobs` and the login cap still win: when either is lower now than what was advertised, a job above it is refused with `runner_busy`. |
 
 ## Part 3: supervisor docs and the herdr offer (P3)
 
@@ -484,6 +485,7 @@ Owner decisions of 2026-12-02 (given through the master session; the owner's rul
 - D15 (Q5, a). `R_mem` defaults to 2 GiB. `memory.peak` is logged per job. The 4 GiB hard limit stays.
 - D16 (Q6, a). The herdr service with its socket in `/run/meltora-runner-herdr` and group `meltora-runner-viewers`. The docs and the installer prompt carry the trusted-admins warning. A read-only `meltora-runner watch` is the next follow-up.
 - D17 (Q7, a). Dropping `--bare` for subscription file logins is a separate small commit after Part 1. Until then, doctor says clearly that work intake needs an API key.
+- D18 (master, 2026-12-02, defence in depth). The runner honours what it last advertised. While its active jobs are fewer than the `job_slots` of the last heartbeat it sent successfully, it never refuses a `start_job` with `runner_busy`. Live admission still applies at or above that count and before the first heartbeat, and the first job is always admitted. Only the memory and CPU check is relaxed: draining, `max_jobs` and the login cap still refuse. The app's re-dispatch of refused jobs is a separate app slice (Part 2b).
 
 ## Open questions
 
@@ -1090,3 +1092,162 @@ Operations doc: `docs/operations.md` ("Updates and the updater") now says that g
 - Close the `readLoop` and shutdown window described under R2-F3.
 - Delete or lock the unused `CreateWorktree` and `RemoveWorktree`.
 - Holding the mirror lock across a network push makes other jobs on the same repository wait for that push. This is bounded by their contexts and accepted as the cost of correctness.
+
+## D18 implementation record (runner side, P2-REQ-19)
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. On top of `58e3b41` (Part 2 runner, unpushed). Uncommitted.
+
+### Execution notes and decisions
+
+- "Last advertised" is the `job_slots` value of the most recent heartbeat whose write succeeded. The transport client gets an optional `HeartbeatSent func(v1.HeartbeatPayload)` hook, called only after `send` returns no error. The daemon stores the value in `advertisedJobSlots` under `jobMu`, the lock that admission holds. A heartbeat that fails to write does not change the stored value.
+- The value is not reset on disconnect or reconnect. The app keeps the last reported slots across a reconnect, so the runner keeps honouring that value too.
+- Before the first heartbeat the stored value is 0, so only live admission decides. The first job on an idle runner is still always admitted.
+- `startJob` uses a new `admitsStartJobLocked`: live admission first (`Capacity.Admits(occupied)`), else admit when `len(activeJobs) < advertisedJobSlots` and `occupied < policy.HardLimit()`.
+- `Policy.HardLimit()` (in `internal/hostcapacity`) is 1 for a capped login, otherwise `max_jobs` clamped to 1 to 1024, otherwise 1024. It is computed from the current configuration and the current login at the time of the start, so a lower `max_jobs` or a refreshing Claude login, Codex or OpenCode login set after the heartbeat wins over the advertised value. It counts all occupants (jobs, a running scan, a running work-intake proposal), as `Compute` does.
+- The advertised value is compared with active jobs only, as D18 says. The advertised `job_slots` already excludes the scan and proposal that ran when it was sent. A scan or proposal that starts after that heartbeat can let in one job more than live admission would. This is accepted as the cost of D18; the hard limits still apply.
+- The drain check comes before admission in `startJob` and returns `runner_draining`, whatever was advertised.
+- Agent config scans and work-intake proposals keep the old live-only `admitsJobLocked`. D18 covers `start_job` only.
+
+### Changed paths
+
+- New: `internal/daemon/advertised_job_slots_test.go`, `internal/transport/heartbeat_sent_test.go`.
+- Modified: `internal/daemon/job_admission.go`, `internal/daemon/job.go`, `internal/daemon/daemon.go`, `internal/transport/client.go`, `internal/hostcapacity/admission.go`, `internal/hostcapacity/admission_test.go`, this record.
+
+### Test evidence (2026-12-02, linux/amd64)
+
+- Red first: the new tests did not compile before the change (`HardLimit`, `HeartbeatSent` and `recordAdvertisedJobSlots` undefined).
+- Mutation checks: without the hard-limit condition, `TestHardLimitsWinOverTheAdvertisedSlots` fails (both `max_jobs` and `login`). Without the advertised path, `TestStartJobBelowTheAdvertisedSlotsIsAdmittedWhenMemoryFell` and `TestOwnerCapBelowTheAdvertisedSlotsStillAdmitsUpToTheCap` fail.
+- `gofmt -l internal api cmd`: no files. `go vet` and `GOOS=darwin GOARCH=arm64 go vet` on `./internal/daemon ./internal/transport ./internal/hostcapacity`: pass.
+- `go test -race -count=1 ./internal/hostcapacity ./internal/transport ./api/runner/v1`: 319 passed, 0 failed.
+- `go test -race -count=1 -timeout 30m ./internal/daemon` (the whole package, not filtered): `ok` in 578 s.
+
+### Candidate status (the reviewer decides)
+
+| ID | Candidate | Evidence |
+|---|---|---|
+| P2-REQ-19 | implemented | Below the advertised count with memory now low, admitted: `TestStartJobBelowTheAdvertisedSlotsIsAdmittedWhenMemoryFell`, `TestOwnerCapBelowTheAdvertisedSlotsStillAdmitsUpToTheCap`. At the advertised count with low memory, `runner_busy`: `TestStartJobAtTheAdvertisedSlotsFallsBackToLiveAdmission`, `TestAdvertisedSlotsFollowTheLastSentHeartbeat`. Draining: `TestStartJobWhileDrainingIsRefusedWhateverWasAdvertised`. Before any heartbeat: `TestStartJobBeforeAnyHeartbeatUsesLiveAdmission`, `TestFirstJobBeforeAnyHeartbeatIsStillAdmitted`. A lower `max_jobs` or login cap wins: `TestHardLimitsWinOverTheAdvertisedSlots`, `TestHardLimitKeepsOnlyTheOwnerAndLoginLimits`. The value is recorded only after a successful write: `TestHeartbeatSentReportsThePayloadAfterItIsWritten`. |
+| P2-REQ-05 | unchanged | `TestStartJobThatNoLongerFitsIsRefusedWithoutResidue` and `TestFirstJobOnAnIdleRunnerIsAlwaysAdmitted` still pass (no heartbeat has been recorded in them). |
+
+## Review (D18, P2-REQ-19)
+
+Fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-02. I reviewed `git diff HEAD` plus the two untracked test files on `feat/setup-token-parallel`, with `58e3b41` as the baseline. I judged it from D18, P2-REQ-19, P2-REQ-05, the source and the tests, not from the implementer's summary.
+
+### Verdict
+
+`changes_requested`. The runtime behaviour is correct, and I found no lock, race or semantic defect. But the one production line that makes D18 work is not covered by any test (D18-F1), and the "only a successful write counts" rule has no negative test (D18-F2).
+
+### Requirement status
+
+| ID | Status | Evidence |
+|---|---|---|
+| P2-REQ-19 | partial (behaviour correct, wiring unproven) | `admitsStartJobLocked` (`internal/daemon/job_admission.go:94-101`) admits on live admission first. Otherwise it admits when `len(activeJobs) < advertisedJobSlots && occupied < policy.HardLimit()`. `startJob` (`job.go:192-198`) checks drain first under `jobMu`, so a draining runner gets `runner_draining`. `HardLimit` (`hostcapacity/admission.go:32-40`) is built from `jobAdmissionPolicy()` at start time, which reads the current `cfg.JobAdmissionConfig` and `jobLoginCapped()`. The stored value is written only in `recordAdvertisedJobSlots` under `jobMu`, and the transport calls it only after `send` returns nil (`transport/client.go:232-242`). The daemon tests cover each case and are not vacuous; see the note below. Gap: nothing proves `daemon.go:539` (`d.client.HeartbeatSent = d.recordAdvertisedJobSlots`). Every daemon test calls `recordAdvertisedJobSlots` directly. Deleting line 539 would make D18 a no-op in production, and every test would still pass (see D18-F1). |
+| P2-REQ-05 | implemented (unchanged) | Scans (`TestAgentConfigScanAdmissionAndReservation`) and work-intake proposals still use the live-only `admitsJobLocked`. `TestStartJobThatNoLongerFitsIsRefusedWithoutResidue` and `TestFirstJobOnAnIdleRunnerIsAlwaysAdmitted` pass. |
+
+### Checks requested by the master
+
+- "Last advertised": the payload is the one written to the socket, and it is stored only after `conn.Write` returns nil. A failed write returns from `connectOnce` before the hook runs. The value is written and read only under `jobMu`, the lock `startJob` holds during admission. Correct.
+- Lock order and deadlock: the hook runs in the heartbeat goroutine with no transport lock held (`c.mu` and `c.writeMu` were released inside `send`). `heartbeatPayload` already takes and releases `jobMu` in the same goroutine, so the change adds no new lock edge. Nothing holds `jobMu` while it waits for the heartbeat loop. No deadlock risk.
+- Data races: `advertisedJobSlots` is accessed only under `jobMu`. `HeartbeatSent` is set before `client.Run` starts. The race-enabled runs are clean.
+- Occupants: the advertised path compares active jobs only. `HardLimit` counts every occupant, as `Compute`'s owner cap does. As a result: (a) a scan or proposal that starts after a heartbeat can let in one job more than live admission would. The record accepts this, and the hard limits still bound it. (b) With `max_jobs` unchanged, a scan that starts after the heartbeat can still cause a `runner_busy` while active jobs < advertised, because the scan counts against `max_jobs`. This matches Part 2's rule that `max_jobs` caps all occupants, and D18 says `max_jobs` wins. It is narrower than the literal P2-REQ-19 text ("when either is lower now"); see D18-N1.
+- Hard limit at start time: yes. `admitsStartJobLocked` calls `jobAdmissionPolicy()` once, and that call reads the current config under `hotMu` and probes the current login, the same way the heartbeat does.
+- Reconnect: the value survives a reconnect and resets to 0 only when the process restarts. A restart therefore behaves as "before the first heartbeat". Keeping the value across a reconnect matches the app keeping the last reported slots. This is sensible.
+- Unrelated behaviour: the diff touches only `startJob` admission, one transport hook, one `Policy` method and one daemon field. `Compute`, the reservation accounting, `JobSlots` in the heartbeat and the scan and proposal admission have no diff.
+- Memory reservation and the 4 GiB cap (Part 2, D15): unaffected. `Compute`, `hostReserve`, the config key validation and the container memory limits have no diff. `TestHeartbeatCountsRunningJobsByTheirUnusedReservation`, `TestHeartbeatJobSlotsFollowFreeMemoryAndCPUs`, `TestCheckContainersGetTheJobMemoryReservation` and `TestAgentConfigScanFinalizationCancellationAndReservationOwnership` pass.
+- Test quality: `TestStartJobBelowTheAdvertisedSlotsIsAdmittedWhenMemoryFell` first asserts that live admission refuses, so the admission really comes from the advertised path. `TestHardLimitsWinOverTheAdvertisedSlots` uses a 64 GiB host and advertises 16, so only the hard-limit term can refuse. `TestAdvertisedSlotsFollowTheLastSentHeartbeat` proves that the value is overwritten and not taken as a maximum. The drain test also passed before the change; it guards against regression. The transport test checks that the hook fires with the written payload, but not the failure path (D18-F2).
+
+### Findings
+
+- D18-F1 (P2-REQ-19, required). Evidence: `grep -rn HeartbeatSent internal cmd` shows that the only daemon reference is `daemon.go:539`. No test drives `Run`, and no test checks the client the daemon builds. Removing the line would pass every test and disable D18 in production. Fix: extract the client construction in `Run` (`NewClient` plus `ReplayUnacked`, `HeartbeatPayload` and `HeartbeatSent`) into a small daemon method, use it from `Run`, and add a test. The test builds the client through that method, calls `client.HeartbeatSent` with `JobSlots: N` (or drives one heartbeat against an `httptest` websocket server, as `heartbeat_sent_test.go` does), and asserts that a `startJob` that is below N and refused by live admission is admitted.
+- D18-F2 (P2-REQ-19, required). Evidence: `TestHeartbeatSentReportsThePayloadAfterItIsWritten` covers only the success path. Nothing proves that a heartbeat whose write fails leaves the hook uncalled, and the contract states that rule explicitly. Fix: add a transport test where the write fails, for example a server that closes the socket after `hello_ack` or a cancelled write context, and assert that `HeartbeatSent` is never called.
+- D18-N1 (doc, not blocking). P2-REQ-19 says `max_jobs` wins "when either is lower now than what was advertised". The code also refuses when `max_jobs` is unchanged but a scan or proposal started after the heartbeat now fills it. Add one sentence to P2-REQ-19 or to the record saying that the hard limit counts scans and proposals, as Part 2's `max_jobs` does.
+
+### Commands and results (2026-12-02, linux/amd64)
+
+- `gofmt -l internal api cmd`: no output.
+- `go vet ./internal/daemon ./internal/transport ./internal/hostcapacity` and the same with `GOOS=darwin GOARCH=arm64`: clean.
+- `go test -race -count=1 ./internal/hostcapacity ./internal/transport ./api/runner/v1`: 319 passed.
+- `go test -race -count=1 -run '<the 8 D18 tests>|TestStartJobThatNoLongerFitsIsRefusedWithoutResidue|TestFirstJobOnAnIdleRunnerIsAlwaysAdmitted|Heartbeat|JobSlots|Capacity|MemoryPeak|Admission' ./internal/daemon`: ok (26 top-level tests pass, including all 8 D18 tests).
+- `go test -race -count=1 -run 'Memory|Reservation|Occupan|HardLimit|...' ./internal/daemon`: ok.
+- I did not rerun the whole daemon package. The diff does not touch shared paths beyond `startJob` admission, and those are covered by the filtered runs.
+
+## D18 repair 1
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. One directed repair pass for D18-F1, D18-F2 and D18-N1, test-first. Uncommitted on top of `58e3b41`.
+
+### Changes
+
+- D18-F1: `Run` now builds the control client through a new `(*Daemon).newControlClient(tlsCfg)` in `internal/daemon/daemon.go`. That method calls `transport.NewClient` and sets `ReplayUnacked`, `HeartbeatPayload` and `HeartbeatSent = d.recordAdvertisedJobSlots`. `Run` sets `d.client = d.newControlClient(tlsCfg)` and nothing else changed. New test `TestControlClientRecordsTheSlotsOfEachSentHeartbeat` in `internal/daemon/advertised_job_slots_test.go`. It builds the client through `newControlClient`, gets the payload from the client's own `HeartbeatPayload`, sets `JobSlots` to 3 and calls the client's `HeartbeatSent`. It then adds one active job and drops host memory, asserts that live admission (`admitsJobLocked`) now refuses, and asserts that `startJob` admits the second job.
+- D18-F2: new test `TestHeartbeatSentIsNotCalledWhenTheHeartbeatWriteFails` in `internal/transport/heartbeat_sent_test.go`. The server completes `hello_ack` with a 1 s interval. The client's `HeartbeatPayload` hook closes the client's own socket (`CloseNow`) before it returns, so the heartbeat write that follows must fail. The test waits on channels, not sleeps: first a signal that the payload was built, then `connectOnce` returning. It asserts that `connectOnce` returned an error and that `HeartbeatSent` was never called. The ordering is deterministic because the socket is closed inside the ticker branch, before `send`.
+- D18-N1: the hard limit (`Policy.HardLimit()`) counts every occupant, including a running agent config scan and a running work-intake proposal, as Part 2's `max_jobs` does. So with `max_jobs` unchanged, a scan or proposal that started after the heartbeat can still cause `runner_busy` while active jobs are below the advertised `job_slots`.
+- No production behaviour changed. `internal/transport/client.go` is the same as before the repair.
+
+### Mutation checks
+
+- D18-F1, the wiring line removed (`client.HeartbeatSent = d.recordAdvertisedJobSlots` deleted): `TestControlClientRecordsTheSlotsOfEachSentHeartbeat` fails ("control client is missing a daemon hook").
+- D18-F1, the wiring replaced with a no-op hook (`client.HeartbeatSent = func(v1.HeartbeatPayload) {}`), so that only the admission assertion can catch it: the test fails with `runner_busy` ("start below the slots of the sent heartbeat = command rejected ...").
+- D18-F2, the hook moved before the error check in `connectOnce`: `TestHeartbeatSentIsNotCalledWhenTheHeartbeatWriteFails` fails ("heartbeat sent was reported for a failed write").
+- All three mutations were reverted. `grep` confirms `client.HeartbeatSent = d.recordAdvertisedJobSlots` is back in `newControlClient`.
+
+### Commands and results (2026-12-02, linux/amd64)
+
+- Red first: `go vet ./internal/daemon` failed with `d.newControlClient undefined` before the extraction.
+- `gofmt -l internal api cmd`: no output.
+- `go vet ./internal/daemon ./internal/transport ./internal/hostcapacity` and the same with `GOOS=darwin GOARCH=arm64`: clean.
+- `go test -race -count=1 ./internal/transport ./internal/hostcapacity`: 62 passed.
+- `go test -race -count=10 -run TestHeartbeatSent ./internal/transport`: 20 passed (both hook tests, ten times each, no flakes).
+- `go test -race -count=1 -run '<the 9 D18 tests, including the new wiring test>|TestStartJobThatNoLongerFitsIsRefusedWithoutResidue|TestFirstJobOnAnIdleRunnerIsAlwaysAdmitted|Heartbeat' -v ./internal/daemon`: ok, 16 top-level tests pass.
+- The whole daemon package was not rerun. The only production change in it is the extraction of four lines into `newControlClient`, which the new test covers.
+
+### Changed paths in this repair
+
+- `internal/daemon/daemon.go` (extraction into `newControlClient`).
+- `internal/daemon/advertised_job_slots_test.go` (new wiring test).
+- `internal/transport/heartbeat_sent_test.go` (new failed-write test).
+- This record (status, D18-N1 note, this section).
+
+### Candidate status (the reviewer decides)
+
+| ID | Candidate | Evidence |
+|---|---|---|
+| P2-REQ-19 | implemented | The evidence from "D18 implementation record" still applies. In addition, the production wiring is covered by `TestControlClientRecordsTheSlotsOfEachSentHeartbeat`, and the failed-write rule by `TestHeartbeatSentIsNotCalledWhenTheHeartbeatWriteFails`. Both are mutation-checked. |
+
+## Re-review (D18, P2-REQ-19)
+
+Fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-02. I reviewed `git diff HEAD` plus the two untracked test files against `58e3b41`, judging from D18, P2-REQ-19, P2-REQ-05, the source and the tests. I did not edit any source file. My mutation checks used `go test -overlay` with copies in the session scratchpad, so the worktree stayed unchanged.
+
+### Verdict
+
+`verified`. D18-F1 and D18-F2 are fixed with non-vacuous tests, the D18-N1 sentence is present, and I found no regression.
+
+### Requirement status
+
+| ID | Status | Evidence |
+|---|---|---|
+| P2-REQ-19 | implemented | Behaviour as in "Review (D18, P2-REQ-19)": `admitsStartJobLocked` (`internal/daemon/job_admission.go`) admits on live admission first, otherwise when `len(activeJobs) < advertisedJobSlots && occupied < policy.HardLimit()`. `startJob` (`job.go:191-198`) holds `jobMu`, refuses with `runner_draining` before admission, and refuses with `runner_busy` otherwise. Wiring: `Run` sets `d.client = d.newControlClient(tlsCfg)` (`daemon.go:536`), and `newControlClient` (`daemon.go:560-566`) sets `HeartbeatSent = d.recordAdvertisedJobSlots`. `TestControlClientRecordsTheSlotsOfEachSentHeartbeat` drives that client's hooks and proves through `startJob` that a start below the sent slots is admitted while live admission refuses. Only a successful write counts: the hook runs after `send` returns nil (`transport/client.go:230-242`), proven by `TestHeartbeatSentIsNotCalledWhenTheHeartbeatWriteFails` and `TestHeartbeatSentReportsThePayloadAfterItIsWritten`. |
+| P2-REQ-05 | implemented (unchanged) | Scans and proposals still use `admitsJobLocked`. `TestStartJobThatNoLongerFitsIsRefusedWithoutResidue`, `TestFirstJobOnAnIdleRunnerIsAlwaysAdmitted` and `TestAgentConfigScanAdmissionAndReservation` pass. |
+
+### Findings from the first review
+
+- D18-F1: fixed. My overlay mutations: with the hook replaced by `func(v1.HeartbeatPayload) {}`, the test fails at the admission assertion (`runner_busy`, want admitted). With the hook line removed, it fails at "control client is missing a daemon hook". The test reaches the production line through `newControlClient`, which `Run` calls. Remaining limit (not blocking): if `Run` stopped calling `newControlClient` and built the client inline again, no test would notice. No test drives `Run`. This is the extraction the first review asked for, and a test that drives `Run` would cost much more than it would add.
+- D18-F2: fixed. The test is deterministic: the `HeartbeatPayload` hook closes the client's own socket (`CloseNow`) inside the ticker branch, before `send`, so the write must fail. The test waits on channels with a 10 s context and no sleeps. `sent` is read only after `connectOnce` has returned through the `done` channel, so there is no data race. It is not vacuous: my overlay that moves the `HeartbeatSent` call before `send` makes it fail ("heartbeat sent was reported for a failed write"). It passed 5 out of 5 runs with `-race`.
+- D18-N1: present. The sentence is under "D18 repair 1", Changes. It says that `Policy.HardLimit()` counts scans and proposals, as Part 2's `max_jobs` does, and that they can cause `runner_busy` below the advertised `job_slots`. The first review accepted the record as the place for it.
+
+### Regression checks
+
+- Locking: `advertisedJobSlots` is read and written only under `jobMu`. `startJob` holds `jobMu` during the drain check and admission. The `HeartbeatSent` hook runs in the heartbeat goroutine with no transport lock held. `jobAdmissionPolicy()` is called under `jobMu` exactly as `admitsJobLocked` did before, so there is no new lock edge. The repair changed no production code apart from extracting `newControlClient`.
+- Races: all race-enabled runs are clean, including 5 runs each of the two new tests.
+- Drain: `TestStartJobWhileDrainingIsRefusedWhateverWasAdvertised` passes (`runner_draining` with 16 advertised).
+- Before the first heartbeat: the value starts at 0. `TestStartJobBeforeAnyHeartbeatUsesLiveAdmission` and `TestFirstJobBeforeAnyHeartbeatIsStillAdmitted` pass.
+- Hard limits: `TestHardLimitsWinOverTheAdvertisedSlots` (`max_jobs` and login), `TestOwnerCapBelowTheAdvertisedSlotsStillAdmitsUpToTheCap` and `TestHardLimitKeepsOnlyTheOwnerAndLoginLimits` pass.
+- Scans and proposals: still live-only. `TestAgentConfigScanAdmissionAndReservation` and `TestAgentConfigScanFinalizationCancellationAndReservationOwnership` pass.
+- Part 2 memory semantics: `Compute`, the reservations, `hostReserve` and the heartbeat `JobSlots` have no diff. `TestHeartbeatJobSlotsFollowFreeMemoryAndCPUs`, `TestHeartbeatCountsRunningJobsByTheirUnusedReservation`, `TestHeartbeatOwnerCapAndLoginCap`, `TestLoginCapFollowsTheClaudeLoginAtTheNextHeartbeat` and `TestCheckContainersGetTheJobMemoryReservation` pass.
+
+### Commands and results (2026-12-02, linux/amd64)
+
+- `gofmt -l internal api cmd`: no output.
+- `go vet ./internal/daemon ./internal/transport ./internal/hostcapacity` and the same with `GOOS=darwin GOARCH=arm64`: clean.
+- `go test -race -count=1 ./internal/transport ./internal/hostcapacity ./api/runner/v1`: 320 passed in 3 packages.
+- `go test -race -count=1 -v -run '<the 9 D18 tests>|TestStartJobThatNoLongerFitsIsRefusedWithoutResidue|TestFirstJobOnAnIdleRunnerIsAlwaysAdmitted|Heartbeat|JobSlots|Capacity|Admission|Reservation' ./internal/daemon`: ok, 29 top-level tests pass.
+- `go test -race -count=5 -run TestHeartbeatSentIsNotCalledWhenTheHeartbeatWriteFails ./internal/transport`: 5 out of 5 pass. `go test -race -count=5 -run TestControlClientRecordsTheSlotsOfEachSentHeartbeat ./internal/daemon`: 5 out of 5 pass.
+- Mutations with `go test -overlay` (hook no-op, hook removed, transport hook before `send`): each one fails its target test, as listed above.
+- I did not run the whole daemon package, because memory is tight and the repair's only production change in it is the `newControlClient` extraction.

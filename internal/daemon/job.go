@@ -193,7 +193,7 @@ func (d *Daemon) startJobWithReviewFeedbackContinuation(
 	if d.updateDrain != nil {
 		return rejectCommand(v1.CommandAckReasonRunnerDraining, nil)
 	}
-	if d.activeJobs[job.AttemptID] != nil || !d.admitsJobLocked() {
+	if d.activeJobs[job.AttemptID] != nil || !d.admitsStartJobLocked() {
 		return rejectCommand(v1.CommandAckReasonRunnerBusy, nil)
 	}
 	expiresAt := job.LeaseExpiresAt

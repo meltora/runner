@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	v1 "github.com/example/app-runner/api/runner/v1"
 	"github.com/example/app-runner/internal/hostcapacity"
 	"github.com/example/app-runner/internal/isolation"
 )
@@ -72,16 +73,35 @@ func (d *Daemon) jobOccupancyLocked() []int64 {
 }
 
 func (d *Daemon) jobCapacityLocked() (hostcapacity.Capacity, int) {
+	return d.jobCapacityForPolicyLocked(d.jobAdmissionPolicy())
+}
+
+func (d *Daemon) jobCapacityForPolicyLocked(policy hostcapacity.Policy) (hostcapacity.Capacity, int) {
 	host, err := d.readJobHost()
 	if err != nil {
 		d.logger.Debug("read host capacity; advertising one job", "err", err)
 		host = hostcapacity.Host{CPUs: 1}
 	}
 	usage := d.jobOccupancyLocked()
-	return hostcapacity.Compute(host, d.jobAdmissionPolicy(), usage), len(usage)
+	return hostcapacity.Compute(host, policy, usage), len(usage)
 }
 
 func (d *Daemon) admitsJobLocked() bool {
 	capacity, occupied := d.jobCapacityLocked()
 	return capacity.Admits(occupied)
+}
+
+func (d *Daemon) admitsStartJobLocked() bool {
+	policy := d.jobAdmissionPolicy()
+	capacity, occupied := d.jobCapacityForPolicyLocked(policy)
+	if capacity.Admits(occupied) {
+		return true
+	}
+	return len(d.activeJobs) < d.advertisedJobSlots && occupied < policy.HardLimit()
+}
+
+func (d *Daemon) recordAdvertisedJobSlots(payload v1.HeartbeatPayload) {
+	d.jobMu.Lock()
+	d.advertisedJobSlots = payload.JobSlots
+	d.jobMu.Unlock()
 }

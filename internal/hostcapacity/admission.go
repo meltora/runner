@@ -29,6 +29,16 @@ func (c Capacity) Admits(active int) bool {
 	return active <= 0 || active < c.Slots
 }
 
+func (p Policy) HardLimit() int {
+	if p.LoginCapped {
+		return 1
+	}
+	if p.OwnerCap != nil {
+		return clampInt(*p.OwnerCap, 1, MaxSlots)
+	}
+	return MaxSlots
+}
+
 func Compute(host Host, policy Policy, runningUsage []int64) Capacity {
 	perJob := policy.MemoryPerJobBytes
 	if perJob <= 0 {

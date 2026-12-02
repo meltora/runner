@@ -14,6 +14,24 @@ func defaultPolicy() Policy {
 	return Policy{MemoryPerJobBytes: 2 * gib, CPUMilliPerJob: 1000}
 }
 
+func TestHardLimitKeepsOnlyTheOwnerAndLoginLimits(t *testing.T) {
+	cases := []struct {
+		name   string
+		policy Policy
+		want   int
+	}{
+		{"none", Policy{}, MaxSlots},
+		{"owner cap", Policy{OwnerCap: intPointer(3)}, 3},
+		{"login", Policy{OwnerCap: intPointer(3), LoginCapped: true}, 1},
+		{"owner cap above the maximum", Policy{OwnerCap: intPointer(MaxSlots + 5)}, MaxSlots},
+	}
+	for _, tc := range cases {
+		if got := tc.policy.HardLimit(); got != tc.want {
+			t.Fatalf("%s: HardLimit() = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestComputeFollowsMemoryOnAnIdleEightGiBHost(t *testing.T) {
 	got := Compute(Host{MemTotalBytes: 8 * gib, MemAvailableBytes: 7 * gib, CPUs: 4}, defaultPolicy(), nil)
 	if got.Slots != 3 || got.Wire.LimitedBy != v1.JobCapacityLimitedByMemory {

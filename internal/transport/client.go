@@ -51,6 +51,7 @@ type Client struct {
 
 	ReplayUnacked    func(ctx context.Context, send func(v1.Envelope) error) error
 	HeartbeatPayload func(context.Context) v1.HeartbeatPayload
+	HeartbeatSent    func(v1.HeartbeatPayload)
 }
 
 func NewClient(url, runnerID, version string, tlsCfg *tls.Config, h Handler) *Client {
@@ -235,6 +236,9 @@ func (c *Client) connectOnce(ctx context.Context) error {
 				Payload: payload,
 			}); err != nil {
 				return err
+			}
+			if c.HeartbeatSent != nil {
+				c.HeartbeatSent(payload)
 			}
 		}
 	}

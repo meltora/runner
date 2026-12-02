@@ -70,6 +70,7 @@ type Daemon struct {
 
 	jobHostReader             func() (hostcapacity.Host, error)
 	jobLoginCapProbe          func() bool
+	advertisedJobSlots        int
 	jobResourceReader         func(context.Context, string) (hostcapacity.ProcessResources, error)
 	jobResourceSampleInterval time.Duration
 
@@ -532,9 +533,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.resumePromotedIdentity(tlsCfg)
 	d.setControlTLS(tlsCfg)
 
-	d.client = transport.NewClient(d.cfg.ControlPlaneURL, d.runnerID, Version, tlsCfg, d)
-	d.client.ReplayUnacked = d.replayUnacked
-	d.client.HeartbeatPayload = d.heartbeatPayload
+	d.client = d.newControlClient(tlsCfg)
 	d.previewTunnel = d.newPreviewTunnel(tlsCfg)
 	defer d.stopPreviewTunnel()
 
@@ -556,6 +555,14 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	d.logger.Info("starting daemon", "runner_id", d.runnerID, "control_plane", d.cfg.ControlPlaneURL)
 	return d.client.Run(ctx)
+}
+
+func (d *Daemon) newControlClient(tlsCfg *tls.Config) *transport.Client {
+	client := transport.NewClient(d.cfg.ControlPlaneURL, d.runnerID, Version, tlsCfg, d)
+	client.ReplayUnacked = d.replayUnacked
+	client.HeartbeatPayload = d.heartbeatPayload
+	client.HeartbeatSent = d.recordAdvertisedJobSlots
+	return client
 }
 
 func (d *Daemon) shutdownAfterRun() {
