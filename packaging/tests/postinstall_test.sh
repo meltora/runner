@@ -65,12 +65,17 @@ DROPIN="$TARGET/etc/systemd/system/meltora-runner.service.d/docker-host.conf"
 [ "$(cat "$DROPIN")" = "$(expected_dropin)" ] || fail "drop-in content differs: $(cat "$DROPIN")"
 grep -Fqx 'systemctl daemon-reload' "$FAKE_LOG" || fail "systemd was not reloaded"
 grep -Fqx 'systemctl enable meltora-runner.service' "$FAKE_LOG" || fail "the runner service was not enabled"
-grep -Fq 'sudo -u meltora-runner tee /var/lib/meltora-runner/state/enrollment-code' "$TEST_ROOT/out" || \
-    fail "the next steps do not have meltora-runner write the enrollment code"
-grep -Fq 'sudo runuser -u meltora-runner -- env XDG_RUNTIME_DIR=/run/user/991 DOCKER_HOST=unix:///run/user/991/docker.sock meltora-runner doctor --config /etc/meltora-runner/config.yaml' "$TEST_ROOT/out" || \
-    fail "the next steps do not run doctor as meltora-runner with its Docker socket"
-if grep -q 'chown meltora-runner:meltora-runner /var/lib/meltora-runner/state/enrollment-code' "$TEST_ROOT/out"; then
-    fail "the next steps still tell root to write and chown the enrollment code"
+EXPECTED=$(printf '%s\n' 'meltora-runner installed.' \
+    'before you start: run rootless Docker for the meltora-runner user (UID 991); see the step-by-step guide' \
+    'next steps:' \
+    '  1. sudo meltora-runner enroll      (paste the one-time code from the dashboard)' \
+    '  2. sudo meltora-runner configure' \
+    '  3. sudo meltora-runner start' \
+    'step-by-step guide: https://github.com/meltora/runner/blob/main/docs/setup.md')
+[ "$(sed -n '/^meltora-runner installed\.$/,$p' "$TEST_ROOT/out")" = "$EXPECTED" ] || \
+    fail "the package next steps are not the sudo enroll, configure and start steps: $(cat "$TEST_ROOT/out")"
+if grep -Eq 'runuser|enrollment-code|XDG_RUNTIME_DIR=' "$TEST_ROOT/out"; then
+    fail "the package next steps still give a manual incantation"
 fi
 first=$(fake_snapshot "$TARGET")
 : > "$FAKE_LOG"

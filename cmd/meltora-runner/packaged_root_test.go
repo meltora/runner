@@ -134,6 +134,18 @@ func TestPackagedRootCommandSkipsOutsideThePackagedInstall(t *testing.T) {
 	}
 }
 
+func TestPackagedRootCommandRecognisesTheSystemPackageBinary(t *testing.T) {
+	f := newPackagedFixture()
+	f.exe = "/usr/bin/meltora-runner"
+	handled, err := runPackagedRootCommand([]string{"configure"}, f.deps())
+	if !handled || err != nil {
+		t.Fatalf("handled=%v err=%v", handled, err)
+	}
+	if len(f.execArgv) == 0 || f.execArgv[0] != "/usr/bin/meltora-runner" {
+		t.Fatalf("exec argv = %v", f.execArgv)
+	}
+}
+
 func TestPackagedRootCommandIgnoresOtherCommands(t *testing.T) {
 	f := newPackagedFixture()
 	for _, command := range []string{"version", "help", "auto-update", "mcp-serve"} {

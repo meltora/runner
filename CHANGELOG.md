@@ -26,6 +26,12 @@
 - `provider_proxy` is the default job network for Claude Code and Codex,
   including configurations that do not set `job_network`. OpenCode keeps
   `none`, and `restricted` works as before.
+- Upgrading with the installer no longer asks you to enroll again. An
+  enrolled runner is told to run `configure` and `start`, and an enrolled and
+  configured runner only to restart the service.
+- The `.deb`/`.rpm` post-install message shows the same `sudo meltora-runner
+  enroll`, `configure` and `start` steps, and `sudo meltora-runner` works for
+  a binary installed at `/usr/bin/meltora-runner`.
 
 ### Known limits
 

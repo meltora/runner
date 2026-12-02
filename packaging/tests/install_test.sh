@@ -517,6 +517,25 @@ for upgrade in placeholder placeholder-opt-out; do
     [ -z "$(cd "$TARGET/etc/meltora-runner" && find . -name '*.pre-install*')" ] || fail "upgrade-$upgrade left an install backup"
 done
 
+GUIDE_LINE='step-by-step guide: https://github.com/meltora/runner/blob/main/docs/setup.md'
+new_host upgrade-enrolled
+run_installer --version 1.2.3 >/dev/null
+: > "$TARGET/var/lib/meltora-runner/state/identity.json"
+OUTPUT=$(run_installer --version 2.0.0)
+EXPECTED=$(printf '%s\n' 'next steps:' \
+    '  1. sudo meltora-runner configure' \
+    '  2. sudo meltora-runner start' \
+    "$GUIDE_LINE")
+[ "$(printf '%s\n' "$OUTPUT" | sed -n '/^next steps:$/,$p')" = "$EXPECTED" ] || \
+    fail "an enrolled but unconfigured upgrade must not ask to enroll again: $OUTPUT"
+: > "$TARGET/var/lib/meltora-runner/state/runner.local.yaml"
+OUTPUT=$(run_installer --version 2.1.0)
+EXPECTED=$(printf '%s\n' 'next steps:' \
+    '  1. sudo systemctl restart meltora-runner   (loads the new version; this runner is already enrolled and configured)' \
+    "$GUIDE_LINE")
+[ "$(printf '%s\n' "$OUTPUT" | sed -n '/^next steps:$/,$p')" = "$EXPECTED" ] || \
+    fail "an enrolled and configured upgrade must only ask for a restart: $OUTPUT"
+
 new_host renamed-placeholder
 run_installer --version 1.2.3 >/dev/null
 legacy_placeholder | sed -e 's|/etc/our-runner/|/etc/meltora-runner/|' -e 's|^expected_runner_user: our-runner$|expected_runner_user: meltora-runner|' | \

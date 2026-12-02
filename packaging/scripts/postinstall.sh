@@ -121,11 +121,10 @@ if command -v systemctl >/dev/null 2>&1; then
     systemctl enable meltora-runner.service || true
 fi
 
-echo "meltora-runner installed. Enroll with:"
-echo "  1. install and verify rootless Docker for the meltora-runner user"
-echo "  2. write the one-time code as meltora-runner: sudo -u meltora-runner tee /var/lib/meltora-runner/state/enrollment-code > /dev/null"
-echo "  3. sudo -u meltora-runner chmod 600 /var/lib/meltora-runner/state/enrollment-code"
-echo "  4. sudo -u meltora-runner /usr/bin/meltora-runner enroll --state-dir /var/lib/meltora-runner/state --code-file /var/lib/meltora-runner/state/enrollment-code --url <https-url>"
-echo "  5. sudo -u meltora-runner rm -f /var/lib/meltora-runner/state/enrollment-code"
-echo "  6. check the host as meltora-runner: sudo runuser -u meltora-runner -- env XDG_RUNTIME_DIR=/run/user/$runner_uid DOCKER_HOST=unix:///run/user/$runner_uid/docker.sock meltora-runner doctor --config /etc/meltora-runner/config.yaml"
-echo "  7. sudo systemctl start meltora-runner"
+echo "meltora-runner installed."
+echo "before you start: run rootless Docker for the $RUNNER_USER user (UID $runner_uid); see the step-by-step guide"
+echo "next steps:"
+echo "  1. sudo meltora-runner enroll      (paste the one-time code from the dashboard)"
+echo "  2. sudo meltora-runner configure"
+echo "  3. sudo meltora-runner start"
+echo "step-by-step guide: https://github.com/meltora/runner/blob/main/docs/setup.md"

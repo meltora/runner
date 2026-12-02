@@ -1690,7 +1690,14 @@ if [ "$ADOPTING" -eq 1 ]; then
 fi
 if [ -n "$ROOTLESS_NOTE" ]; then echo "$ROOTLESS_NOTE"; fi
 echo "next steps:"
-echo "  1. sudo meltora-runner enroll      (paste the one-time code from the dashboard)"
-echo "  2. sudo meltora-runner configure"
-echo "  3. sudo meltora-runner start"
+if [ ! -f "$RUNNER_STATE/identity.json" ] && [ ! -f "$RUNNER_STATE/runner-cert.pem" ]; then
+    echo "  1. sudo meltora-runner enroll      (paste the one-time code from the dashboard)"
+    echo "  2. sudo meltora-runner configure"
+    echo "  3. sudo meltora-runner start"
+elif [ ! -f "$RUNNER_STATE/runner.local.yaml" ]; then
+    echo "  1. sudo meltora-runner configure"
+    echo "  2. sudo meltora-runner start"
+else
+    echo "  1. sudo systemctl restart meltora-runner   (loads the new version; this runner is already enrolled and configured)"
+fi
 echo "step-by-step guide: $SETUP_GUIDE_URL"

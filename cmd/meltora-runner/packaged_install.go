@@ -13,6 +13,7 @@ import (
 const (
 	packagedServiceUser   = "meltora-runner"
 	packagedInstallRoot   = "/opt/meltora-runner/"
+	packagedSystemBinary  = "/usr/bin/meltora-runner"
 	packagedHome          = "/var/lib/meltora-runner"
 	packagedStateDir      = "/var/lib/meltora-runner/state"
 	packagedConfigFile    = "/etc/meltora-runner/config.yaml"
@@ -97,7 +98,7 @@ func detectPackagedInstall(host packagedHost) (packagedInstall, bool) {
 		return packagedInstall{}, false
 	}
 	exe, err := host.executable()
-	if err != nil || !strings.HasPrefix(exe, packagedInstallRoot) {
+	if err != nil || (!strings.HasPrefix(exe, packagedInstallRoot) && exe != packagedSystemBinary) {
 		return packagedInstall{}, false
 	}
 	info, err := host.stat(packagedStateDir)
