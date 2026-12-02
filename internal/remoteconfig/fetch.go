@@ -13,11 +13,14 @@ import (
 	"net/http"
 	"time"
 
+	v1 "github.com/example/app-runner/api/runner/v1"
 	"github.com/example/app-runner/internal/identity"
 	"github.com/example/app-runner/internal/transport"
 )
 
 const FetchTimeout = 10 * time.Second
+
+const RunnerFeaturesHeader = "Meltora-Runner-Features"
 
 var ErrNotEnrolled = errors.New("this runner is not enrolled; run meltora-runner enroll first")
 
@@ -155,6 +158,7 @@ func (f *Fetcher) fetch(ctx context.Context, runningDigest string) ([]byte, erro
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/json")
+	request.Header.Set(RunnerFeaturesHeader, v1.ProtocolFeatureJobNetworkProviderProxy)
 	conditional := digestPattern.MatchString(runningDigest)
 	if conditional {
 		request.Header.Set("If-None-Match", `"`+runningDigest+`"`)

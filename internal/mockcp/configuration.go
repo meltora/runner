@@ -5,6 +5,8 @@ import (
 	"sync"
 )
 
+const RunnerFeaturesHeader = "Meltora-Runner-Features"
+
 type ConfigurationResponse struct {
 	Status int
 	Body   []byte
@@ -21,6 +23,7 @@ type ConfigurationRequest struct {
 	RawQuery    string
 	ClientName  string
 	IfNoneMatch string
+	Features    string
 }
 
 func (s *Server) SetConfigurationResponses(responses ...ConfigurationResponse) {
@@ -36,7 +39,7 @@ func (s *Server) ConfigurationRequests() []ConfigurationRequest {
 }
 
 func (s *Server) handleConfiguration(w http.ResponseWriter, r *http.Request) {
-	request := ConfigurationRequest{Method: r.Method, RawQuery: r.URL.RawQuery, IfNoneMatch: r.Header.Get("If-None-Match")}
+	request := ConfigurationRequest{Method: r.Method, RawQuery: r.URL.RawQuery, IfNoneMatch: r.Header.Get("If-None-Match"), Features: r.Header.Get(RunnerFeaturesHeader)}
 	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
 		request.ClientName = r.TLS.PeerCertificates[0].Subject.CommonName
 	}

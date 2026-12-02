@@ -23,6 +23,16 @@
 - When the runner stops, it removes its proxy container, the proxy probe and
   both proxy networks, so stopping or uninstalling the runner leaves no proxy
   containers or networks behind.
+- Every configuration fetch sends the `Meltora-Runner-Features` header with
+  `job_network_provider_proxy`, so the Meltora app can choose `provider_proxy`
+  on the first `configure`, before the runner has sent a capability report.
+
+### Fixed
+
+- With Docker CLI 29, removing a network or container that was already gone
+  failed, because Docker 29 adds an `exit status 1` line after "not found" or
+  "No such container". The runner now ignores that line. This affected the
+  provider proxy shutdown and preview teardown.
 
 ### Changed
 
