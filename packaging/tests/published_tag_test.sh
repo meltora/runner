@@ -131,4 +131,10 @@ goreleaser_line=$(grep -n 'goreleaser/goreleaser-action' "$WORKFLOW" | head -n 1
 [ "$refuse_line" -lt "$goreleaser_line" ] || fail "release.yml runs GoReleaser before refusing a published tag"
 grep -q 'JOB_IMAGE_REPOSITORY:\$TAG' "$WORKFLOW" || fail "release.yml does not push the job image to the repository it checked"
 
+attr_line=$(grep -n 'apt-get install .*\battr\b' "$WORKFLOW" | head -n 1 | cut -d: -f1)
+packaging_line=$(grep -n 'sh packaging/tests/install_test.sh' "$WORKFLOW" | head -n 1 | cut -d: -f1)
+[ -n "$attr_line" ] || fail "release.yml does not install attr, which the packaging test fakes need for setfattr and getfattr"
+[ -n "$packaging_line" ] || fail "release.yml does not run the packaging tests"
+[ "$attr_line" -lt "$packaging_line" ] || fail "release.yml installs attr after the packaging tests"
+
 printf 'published tag tests passed\n'

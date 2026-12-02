@@ -101,6 +101,10 @@ jobs:
           echo "JOB_IMAGE_REPOSITORY=$repository" >> "$GITHUB_ENV"
       - name: Run the format, vet, name and test gates on the tagged commit
         run: sh scripts/check.sh format vet names test
+      - name: Install the packaging test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends attr
       - name: Run packaging tests
         run: |
           sh packaging/tests/prepare_release_test.sh
