@@ -1,6 +1,43 @@
 # Changelog
 
-## Unreleased / v0.5.2
+## Unreleased / v0.5.3
+
+### Added
+
+- Claude signs in with a long-lived setup token. `configure` runs
+  `claude setup-token` in the sign-in container and saves a login that lasts a
+  year and never refreshes. The token never reaches the command line, the
+  environment, the terminal or the logs. `doctor` and `status` show when the
+  login ends and warn 30 days ahead with the command that renews it. Existing
+  refreshing logins keep working, and `configure` offers to switch them.
+- A runner can run several jobs at once. It decides how many from free memory,
+  CPUs and an optional `max_jobs` in its local configuration. Each job reserves
+  2 GiB and one CPU by default (`job_memory_reservation_mb`,
+  `job_cpu_reservation`, `host_memory_reserve_mb`), and the first job is always
+  admitted. A Claude long-lived login or an API key may run more than one job.
+  Codex, OpenCode and refreshing Claude logins stay at one. The heartbeat
+  reports the slots and the reason that limits them.
+- A runner no longer refuses a job while it holds fewer jobs than the slots it
+  last reported, even if free memory has dropped since then.
+- `doctor` has a `host-memory` check, and `status` shows where the runner read
+  its memory from.
+
+### Fixed
+
+- The runner service hid `/proc/meminfo`, so the runner read 0 B of memory.
+  The service no longer sets `ProcSubset=pid`, and when `/proc/meminfo` is
+  hidden the runner reads memory through the `sysinfo` system call. Installed
+  hosts get the new service file when `install.sh` is re-run. Until then they
+  use the fallback, and `doctor` and `status` say so.
+- The updater keeps `CAP_SETUID` and stages binaries as executable.
+
+### Upgrade notes
+
+- Going back below v0.5.3 drops the job leases the runner saved. Drain the
+  recovered leases before upgrading and before going back by hand; see
+  `docs/operations.md`.
+
+## v0.5.2
 
 ### Added
 
