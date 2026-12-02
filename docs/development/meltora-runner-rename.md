@@ -330,6 +330,43 @@ Every changed line in `docker_wait.go`, `job_image_pull.go` and `job_image_pull_
 - After a real adoption, `systemctl is-active meltora-runner-updater.socket` is `active` and the printed doctor step reports the updater as answering.
 - `meltora-runner doctor` exits 0 on a healthy packaged host under docker isolation (`runtime-codex` skipped).
 
+### Verification of the directed repair (2 December 2026, `9da6954`)
+
+A fresh reviewer re-checked the stop and restart repair as FIXED. `go test -race -count=1 -timeout 20m ./...` passed on `9da6954`.
+
+### VM proof of `9da6954` (2 December 2026): PASS
+
+The proof used a `git archive` build of `9da6954` with the goreleaser Linux archive layout, including `packaging/job-image.txt`. It ran on Ubuntu 24.04 cloud-image VMs with Docker 29.10.1 and containerd 2.4.2. The legacy base was provisioned from the cosign-verified 0.4.4 release, and its legacy identity key was written as SEC1, the format 0.4.4 writes. The VMs and both bases were deleted afterwards.
+
+- **Fresh install and reboot.**
+  - The installer exited 0 and set `job_image` from the packaged file.
+  - After the reboot, `meltora-runner.service` was `active (running)` with `NRestarts=0`.
+  - The `ExecStartPre` Docker wait started at 48.7 s after boot, the rootless API listened at 68.6 s, and the unit started at 68.9 s.
+  - "requires an available rootless Docker daemon" did not appear in the journal.
+- **First start without the job image.**
+  - The journal logged "pulling the job image … (at most 30m0s)", then "pulled the job image … in 2m24s", then "starting daemon".
+  - The unit stayed `active` with `NRestarts=0`, and only one `docker pull` ran.
+  - `meltora-runner doctor` failed only `control-plane-dns` and `control-plane-tcp`, because the VM has no gateway. `job-image-pull` was OK, and `runtime-codex` was SKIP under docker isolation.
+  - All four doctor `docker run` probes carried `--pull=never`.
+- **Restart during the first pull.**
+  - The stop took 0.09 s and the whole restart 1.25 s, with no timeout or SIGKILL.
+  - The journal logged "stopped before it finished (layers already downloaded are kept): context canceled".
+  - The next start pulled again and ended `active` with `NRestarts=0`.
+- **Adoption from 0.4.4, legacy placeholder `job_image`.**
+  - The installer exited 0 and replaced the placeholder with the release job image.
+  - Right after the installer, `meltora-runner-updater.socket` was enabled and active.
+  - Doctor reported `updater OK idle` and `runner-certificate OK`; all probe rows were OK and only the control-plane rows failed.
+  - `identity.json` and `runner-id` were byte-identical, and UID, GID and subordinate IDs were kept.
+- **Adoption from 0.4.4, operator `job_image`.**
+  - The installer printed "kept job_image …" and left the operator value unchanged.
+  - The updater socket was active, doctor reported `updater OK idle`, and the identity was byte-identical.
+
+Observations that do not block the tag:
+
+- Every normal stop of a running runner logs `error: context canceled` and exits with status 1, so systemd records `Result=exit-code`. It does not restart the unit or change `NRestarts`.
+- Probe containers are still named `our-runner-<hex>` and labelled `com.ourplatform.*`.
+- The proof did not directly confirm that the cancelled `docker pull` process exited. The next start's single pull completed normally.
+
 ## README: Job image on packaged hosts
 
 Replace the sentence "Put that reference in the dashboard's `RUNNER_DEFAULT_JOB_IMAGE`." in the release section with the paragraph below, and add the second block to the Linux install section after the install command.
@@ -371,7 +408,7 @@ the placeholder is still set. See [docs/configuration.md](docs/configuration.md#
 - `goreleaser check` and `release_artifacts_test.sh` against a real `dist/` were not run.
 - `plutil -lint` was not run (no macOS host); `xmllint` reports the plist well formed.
 - Rootless Docker setup ran only against fakes. On Ubuntu 24.04 the AppArmor restriction on unprivileged user namespaces can stop `rootlesskit`; the setup tool then fails, the installer rolls back and reports it, but it does not install the AppArmor profile itself.
-- The drop-in's bounded Docker API wait (`ExecStartPre`, up to 90 s) is checked by `systemd-analyze verify`, not yet by a real reboot of the packaged unit (see "Only provable on a real VM").
+- The drop-in's bounded Docker API wait (`ExecStartPre`, up to 90 s) is checked by `systemd-analyze verify` and by a real reboot in the VM proof of `9da6954`.
 - After the state split, `journal.db` and other state files may hold absolute paths under `/var/lib/our-runner`. The runner ID, certificate and key are read relative to `state_dir`; other stored paths were not audited.
 
 ## Follow-up
@@ -380,9 +417,11 @@ the placeholder is still set. See [docs/configuration.md](docs/configuration.md#
 - Rename the REQ-08 protocol and in-image identifiers with dual-read in a later release.
 - Optionally make the guard report allowlist entries that no longer match anything.
 - `scripts/check.sh test` runs `go test -race ./...` with the default 10 m per-package timeout. `internal/daemon` alone takes about 430 to 450 s under `-race` on an idle 16-core host. That time is spread over 2216 tests with no slow or hanging test. Concurrent test runs from other worktrees can push it past 10 m, so pass an explicit `-timeout 20m` (not changed here).
-- Run a real adoption once on a disposable Ubuntu VM before the production runner upgrade.
 - README.md (README worker): state the home and state split, the drop-in, and that `machinectl` is no longer needed. README.md:1411 described the R2 token in a way that does not match a bucket-scoped Object Read & Write token; align it with `5088ea0`.
 - Resolved: a packaged host gets a real `job_image` from the installer (Option A); see "Packaged job_image default". The README worker applies the "README: Job image on packaged hosts" block.
+- Treat a SIGTERM cancellation as a clean exit in `cmdStart`, so `systemctl stop` no longer records `Result=exit-code`.
+- Rename the probe container prefix `our-runner-` and the `com.ourplatform.*` labels, with the REQ-08 identifiers.
+- Pass `--pull=never` to the `login_refresh` and `login_exchange` containers, pass the start context to the probes that run after the pull, and pre-pull a `job_image` changed at runtime.
 - `install.sh` and `postinstall.sh` each write the same drop-in; the three tests keep them equal, but a change must be made in both.
 - Add `--pull=never` to the job-time `login_refresh` and `login_exchange` containers, for consistency with the probes. First decide how a job image pruned while the runner runs should be handled.
 - Pass the start context to the post-pull start probes (`resolveDockerJobUser`, `verifyDockerProviderCLIs`, `verifyDockerCheckImages`), so a stop during those bounded probes also returns at once.
