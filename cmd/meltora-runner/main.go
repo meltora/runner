@@ -304,6 +304,8 @@ func cmdDoctor(args []string) error {
 	})
 }
 
+var newStartDaemon = daemon.NewContext
+
 func cmdStart(args []string) error {
 	f, err := parseFlags(args)
 	if err != nil {
@@ -329,7 +331,7 @@ func cmdStart(args []string) error {
 			return err
 		}
 	}
-	d, err := daemon.New(cfg, slog.Default())
+	d, err := newStartDaemon(ctx, cfg, slog.Default())
 	if err != nil {
 		return err
 	}

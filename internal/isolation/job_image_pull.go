@@ -55,6 +55,9 @@ func (p JobImagePuller) Ensure(ctx context.Context, image string) (bool, error) 
 	pullCtx, cancelPull := context.WithTimeout(ctx, timeout)
 	defer cancelPull()
 	if err := run(pullCtx, []string{"pull", "--quiet", "--", image}); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return false, fmt.Errorf("pull the job image %s: stopped before it finished (layers already downloaded are kept): %w", image, ctxErr)
+		}
 		if errors.Is(pullCtx.Err(), context.DeadlineExceeded) {
 			return false, fmt.Errorf("pull the job image %s: the pull did not finish within %s; check the registry connection, then try again (layers already downloaded are kept): %w", image, timeout, err)
 		}

@@ -93,6 +93,22 @@ func TestEnsureJobImageExplainsAPullThatRanOutOfTime(t *testing.T) {
 	}
 }
 
+func TestEnsureJobImageReportsACancelledPullAsTheCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	run := func(runCtx context.Context, args []string) error {
+		if args[0] == "image" {
+			return errors.New("No such image")
+		}
+		cancel()
+		<-runCtx.Done()
+		return errors.New("signal: killed")
+	}
+	_, err := JobImagePuller{Run: run}.Ensure(ctx, pullTestImage)
+	if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "did not finish within") {
+		t.Fatalf("err = %v, want the cancellation", err)
+	}
+}
+
 func TestEnsureJobImageRefusesAnInvalidReferenceBeforeDocker(t *testing.T) {
 	var calls []recordedDockerCall
 	for _, image := range []string{"", "-image", "bad image"} {

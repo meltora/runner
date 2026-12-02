@@ -17,8 +17,8 @@ var ensureJobImage = isolation.EnsureJobImage
 
 var runnerHelperExecutable func() (string, error)
 
-func ensureDockerJobImage(cfg config.Config, logger *slog.Logger) error {
-	_, err := ensureJobImage(context.Background(), cfg.JobImage, func(message string) {
+func ensureDockerJobImage(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	_, err := ensureJobImage(ctx, cfg.JobImage, func(message string) {
 		logger.Info(message, "job_image", cfg.JobImage)
 	})
 	if err != nil {

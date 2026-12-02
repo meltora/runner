@@ -3,15 +3,19 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/example/app-runner/internal/config"
 	"github.com/example/app-runner/internal/daemon"
 	"github.com/example/app-runner/internal/identity"
 	"github.com/example/app-runner/internal/mcpbridge"
@@ -457,6 +461,37 @@ provider: codex
 	}
 	if err := cmdStart([]string{"--config", configPath}); err == nil || !strings.Contains(err.Error(), "state_dir is too long for docker isolation") {
 		t.Fatalf("cmdStart=%v", err)
+	}
+}
+
+func TestStartCommandCancelsTheDaemonStartOnSIGTERM(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), "state")
+	configPath := filepath.Join(t.TempDir(), "runner.yaml")
+	raw := fmt.Sprintf(`control_plane_url: wss://control.example.test/stream
+state_dir: %q
+transport: websocket
+isolation: direct
+allow_unsafe_direct: true
+supervisor: direct
+provider: codex
+`, stateDir)
+	if err := os.WriteFile(configPath, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	newStartDaemon = func(ctx context.Context, _ config.Config, _ *slog.Logger) (*daemon.Daemon, error) {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(10 * time.Second):
+			return nil, errors.New("SIGTERM did not cancel the daemon start")
+		}
+	}
+	t.Cleanup(func() { newStartDaemon = daemon.NewContext })
+	if err := cmdStart([]string{"--config", configPath}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cmdStart = %v, want the start cancelled by SIGTERM", err)
 	}
 }
 

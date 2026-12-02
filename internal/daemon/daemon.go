@@ -188,7 +188,20 @@ func New(cfg config.Config, logger *slog.Logger) (*Daemon, error) {
 	return NewWithExternalOperationDependencies(cfg, logger, ExternalOperationDependencies{})
 }
 
+func NewContext(ctx context.Context, cfg config.Config, logger *slog.Logger) (*Daemon, error) {
+	return newDaemon(ctx, cfg, logger, ExternalOperationDependencies{})
+}
+
 func NewWithExternalOperationDependencies(
+	cfg config.Config,
+	logger *slog.Logger,
+	dependencies ExternalOperationDependencies,
+) (*Daemon, error) {
+	return newDaemon(context.Background(), cfg, logger, dependencies)
+}
+
+func newDaemon(
+	ctx context.Context,
 	cfg config.Config,
 	logger *slog.Logger,
 	dependencies ExternalOperationDependencies,
@@ -289,10 +302,15 @@ func NewWithExternalOperationDependencies(
 	var ownership isolation.Ownership
 	var verifiedProviderCLIs map[providerCLIKey]string
 	if cfg.Isolation == "docker" {
-		info := isolation.WaitForDocker(context.Background(), func(delay time.Duration) {
+		info := isolation.WaitForDocker(ctx, func(delay time.Duration) {
 			logger.Info("waiting for the Docker daemon to answer", "retry_in", delay.String())
 		})
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		if err := ctx.Err(); err != nil {
+			_ = j.Close()
+			_ = lock.Close()
+			return nil, fmt.Errorf("start stopped while waiting for the Docker daemon: %w", err)
+		}
+		cleanupCtx, cleanupCancel := context.WithTimeout(ctx, 30*time.Second)
 		if refusal := dockerDaemonRefusal(info, runtime.GOOS); refusal != nil {
 			cleanupCancel()
 			_ = j.Close()
@@ -329,7 +347,7 @@ func NewWithExternalOperationDependencies(
 			_ = lock.Close()
 			return nil, fmt.Errorf("cleanup runner containers: %w", cleanupErr)
 		}
-		if err := ensureDockerJobImage(cfg, logger); err != nil {
+		if err := ensureDockerJobImage(ctx, cfg, logger); err != nil {
 			_ = j.Close()
 			_ = lock.Close()
 			return nil, err

@@ -48,6 +48,8 @@ Coordinator decisions applied: the app wizard shows the one-liner (Q1 b, app sid
 | `532fa29` | VM defect 3: adoption starts the updater socket it enables; rollback stops it                        |
 | `78e5ba3` | VM defect 4: doctor skips the host `runtime-<provider>` lookup under docker isolation                |
 | `4b4c115` | VM defect 5: the installer names the `job_image` it kept                                              |
+| `5f3325a` | This record: the VM startup defects                                                                    |
+| repair    | Directed repair: SIGTERM during the Docker wait or the first pull cancels the start (commit after `5f3325a`) |
 
 The bug fixes `ae69e93`, `ec66500` and `5951b3c` are below these commits and unchanged.
 
@@ -284,7 +286,28 @@ The VM proof of `9974e68` (fresh Ubuntu host, packaged install, reboot) found fi
 - Daemon start waits for Docker for 60 s on top of the drop-in's 90 s wait: the drop-in covers boot, the in-process retry covers a restart of `docker.service` while the runner restarts. A rootful daemon that answers is returned at once and still refused by `dockerDaemonRefusal`.
 - The `ExecStartPre` calls a bare `docker`, so it resolves through the service's default `PATH` the same way the runner's own `exec "docker"` does. It contains no `$` or `%`, so systemd does no substitution.
 - The new rollback stop of the updater socket is limited to adoption, where the meltora socket did not exist before the run. A fresh install or upgrade already stops it on rollback when it was not active before (`SOCKET_WAS_ACTIVE`).
-- `login_refresh` and `login_exchange` still run job-time containers without `--pull=never`; they run after start has ensured the image, so they are not probes (follow-up below).
+- `login_refresh` and `login_exchange` still run job-time containers without `--pull=never`; they run after start has ensured the image, so they are not probes (follow-up below). The repair below left them unchanged. A `job_image` change requires a restart (`RestartRequiredChanges`), so the running image is always the one start ensured. But an image pruned while the runner runs would make those logins fail fast instead of pulling under the login timeout, which is a behaviour change outside the reviewed finding.
+
+### Directed repair: stop and restart during the Docker wait or the first pull (2 December 2026)
+
+A fresh review of `afebbe9..5f3325a` verified requirements 1 to 5 and found one defect. `cmdStart` registers `signal.NotifyContext(..., SIGTERM)` before it builds the daemon, but `daemon.New` passed `context.Background()` to `isolation.WaitForDocker` and to `ensureDockerJobImage`. A `systemctl stop` or `restart` during the 60 s Docker wait or the 30 minute first pull therefore waited until SIGKILL after `TimeoutStopSec` (about 90 s).
+
+- **Fix.** `daemon.NewContext(ctx, cfg, logger)` threads the start context. `New` and `NewWithExternalOperationDependencies` keep their signatures and pass `context.Background()`, so every existing caller compiles unchanged. `cmdStart` builds the daemon through `newStartDaemon = daemon.NewContext` with its signal context. Under docker isolation the start context now reaches:
+  - the Docker wait; when the wait ends because of the cancellation, start returns "start stopped while waiting for the Docker daemon: context canceled";
+  - the container cleanup context;
+  - the job image inspect and pull. These already ran through `exec.CommandContext`, so a cancellation kills `docker pull`. `JobImagePuller.Ensure` now reports a pull ended by the parent context as "stopped before it finished (layers already downloaded are kept)", wrapping the context error, rather than as a failed or timed-out pull.
+- **Tests.**
+  - `TestNewContextStopsWaitingForDockerWhenTheStartIsCancelled`: `docker info` always fails, and the context is cancelled after the first `info`.
+  - `TestNewContextKillsTheJobImagePullWhenTheStartIsCancelled`: the fake `pull` runs `exec sleep 60`, and the context is cancelled once `pull` is logged.
+  - Both require `errors.Is(err, context.Canceled)`, a return within 15 s, and no `docker run` in the call log.
+  - `TestEnsureJobImageReportsACancelledPullAsTheCancellation`.
+  - `TestStartCommandCancelsTheDaemonStartOnSIGTERM`: the replaced `newStartDaemon` sends SIGTERM to the test process, and `cmdStart` must return `context.Canceled`.
+- **Failure before the fix.**
+  - The daemon and cmd tests did not build (`undefined: NewContext`, `undefined: newStartDaemon`).
+  - With `NewContext` added but ignoring its context, the wait test ran the full 60 s window and failed with "err = production Docker isolation requires an available rootless Docker daemon". The pull test waited for the 60 s fake pull and then ran the probes ("err = <nil>, want the start cancellation").
+  - `TestEnsureJobImageReportsACancelled...` failed with the plain "pull the job image ...: signal: killed" error.
+- **After the fix.** Each of the two daemon tests returns in about 0.04 s, and the cmd test in under 0.01 s.
+- **Scope.** The user-mapping, provider CLI and check image probes after the pull keep their own bounded timeouts (60 s and less). They do not take the start context yet (follow-up).
 
 ### Verification (2 December 2026, `4b4c115`)
 
@@ -361,4 +384,5 @@ the placeholder is still set. See [docs/configuration.md](docs/configuration.md#
 - README.md (README worker): state the home and state split, the drop-in, and that `machinectl` is no longer needed. README.md:1411 described the R2 token in a way that does not match a bucket-scoped Object Read & Write token; align it with `5088ea0`.
 - Resolved: a packaged host gets a real `job_image` from the installer (Option A); see "Packaged job_image default". The README worker applies the "README: Job image on packaged hosts" block.
 - `install.sh` and `postinstall.sh` each write the same drop-in; the three tests keep them equal, but a change must be made in both.
-- Add `--pull=never` to the job-time `login_refresh` and `login_exchange` containers, for consistency with the probes.
+- Add `--pull=never` to the job-time `login_refresh` and `login_exchange` containers, for consistency with the probes. First decide how a job image pruned while the runner runs should be handled.
+- Pass the start context to the post-pull start probes (`resolveDockerJobUser`, `verifyDockerProviderCLIs`, `verifyDockerCheckImages`), so a stop during those bounded probes also returns at once.

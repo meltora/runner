@@ -5,9 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/example/app-runner/internal/isolation"
 )
@@ -154,7 +156,10 @@ case "$1" in
       echo 'No such image' >&2
       exit 1
     fi ;;
-  pull) exit 0 ;;
+  pull)
+    if [ -e '` + logPath + `.pull-hangs' ]; then
+      exec sleep 60
+    fi ;;
   run)
     case " $* " in
       *" --pull=never "*) ;;
@@ -256,4 +261,61 @@ func TestNewRefusesAnUnsupportedJobUserMapping(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "userns-remap daemons are not supported yet") {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+func TestNewContextStopsWaitingForDockerWhenTheStartIsCancelled(t *testing.T) {
+	logPath := installMappingDocker(t, rootlessMapOutput())
+	t.Setenv("FAKE_DOCKER_INFO_FAILURES", "1000")
+	assertCancelledStartReturnsPromptly(t, logPath, "info")
+}
+
+func TestNewContextKillsTheJobImagePullWhenTheStartIsCancelled(t *testing.T) {
+	logPath := installMappingDocker(t, rootlessMapOutput())
+	for _, marker := range []string{".image-missing", ".pull-hangs"} {
+		if err := os.WriteFile(logPath+marker, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertCancelledStartReturnsPromptly(t, logPath, "pull")
+}
+
+func assertCancelledStartReturnsPromptly(t *testing.T, logPath, cancelAfter string) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reached := make(chan bool, 1)
+	go func() {
+		reached <- waitForDockerCall(logPath, cancelAfter)
+		cancel()
+	}()
+	started := time.Now()
+	_, err := NewContext(ctx, enrolledRestrictedDockerConfig(t), nil)
+	elapsed := time.Since(started)
+	if !<-reached {
+		t.Fatalf("docker %s never ran; err = %v", cancelAfter, err)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want the start cancellation", err)
+	}
+	if elapsed > 15*time.Second {
+		t.Fatalf("start returned %s after it began, not promptly after the cancellation", elapsed)
+	}
+	calls, readErr := os.ReadFile(logPath)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if slices.Contains(strings.Fields(string(calls)), "run") {
+		t.Fatalf("a probe container ran after the start was cancelled: %q", calls)
+	}
+}
+
+func waitForDockerCall(logPath, call string) bool {
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if calls, err := os.ReadFile(logPath); err == nil && slices.Contains(strings.Fields(string(calls)), call) {
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return false
 }
