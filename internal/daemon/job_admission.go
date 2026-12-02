@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"runtime"
+
 	v1 "github.com/example/app-runner/api/runner/v1"
 	"github.com/example/app-runner/internal/hostcapacity"
 	"github.com/example/app-runner/internal/isolation"
@@ -77,13 +79,40 @@ func (d *Daemon) jobCapacityLocked() (hostcapacity.Capacity, int) {
 }
 
 func (d *Daemon) jobCapacityForPolicyLocked(policy hostcapacity.Policy) (hostcapacity.Capacity, int) {
+	host := d.readJobHostLocked()
+	usage := d.jobOccupancyLocked()
+	return hostcapacity.Compute(host, policy, usage), len(usage)
+}
+
+func (d *Daemon) readJobHostLocked() hostcapacity.Host {
 	host, err := d.readJobHost()
 	if err != nil {
 		d.logger.Debug("read host capacity; advertising one job", "err", err)
-		host = hostcapacity.Host{CPUs: 1}
+		host = hostcapacity.Host{CPUs: 1, MemorySource: hostcapacity.MemoryUnreadable}
 	}
-	usage := d.jobOccupancyLocked()
-	return hostcapacity.Compute(host, policy, usage), len(usage)
+	d.noteHostMemorySourceLocked(host.MemorySource)
+	return host
+}
+
+func (d *Daemon) recordHostMemorySourceAtStart() {
+	d.jobMu.Lock()
+	defer d.jobMu.Unlock()
+	d.readJobHostLocked()
+}
+
+func (d *Daemon) noteHostMemorySourceLocked(source hostcapacity.MemorySource) {
+	if source == "" || source == d.hostMemorySource {
+		return
+	}
+	d.hostMemorySource = source
+	if problem := hostcapacity.MemorySourceProblem(source, runtime.GOOS); problem != "" {
+		d.logger.Warn("host memory", "source", string(source), "detail", problem)
+	} else {
+		d.logger.Info("host memory", "source", string(source))
+	}
+	if err := hostcapacity.RecordMemorySource(d.cfg.StateDir, source); err != nil {
+		d.logger.Warn("record host memory source", "err", err)
+	}
 }
 
 func (d *Daemon) admitsJobLocked() bool {

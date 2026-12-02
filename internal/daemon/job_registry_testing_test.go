@@ -14,7 +14,7 @@ const testGiB = int64(1) << 30
 
 func TestMain(m *testing.M) {
 	readSystemJobHost = func() (hostcapacity.Host, error) {
-		return hostcapacity.Host{MemTotalBytes: 4 * testGiB, MemAvailableBytes: 2 * testGiB, CPUs: 1}, nil
+		return hostcapacity.Host{MemTotalBytes: 4 * testGiB, MemAvailableBytes: 2 * testGiB, CPUs: 1, MemorySource: hostcapacity.MemoryFromMeminfo}, nil
 	}
 	os.Exit(m.Run())
 }

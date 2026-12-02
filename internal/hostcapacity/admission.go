@@ -74,8 +74,8 @@ func Compute(host Host, policy Policy, runningUsage []int64) Capacity {
 	if cpuSlots < smallest {
 		limitedBy, smallest = v1.JobCapacityLimitedByCPU, cpuSlots
 	}
-	if smallest < 1 {
-		limitedBy = v1.JobCapacityLimitedByMinimum
+	if smallest < 1 || host.MemorySource == MemoryUnreadable {
+		limitedBy, smallest = v1.JobCapacityLimitedByMinimum, 1
 	}
 	slots := int(min(max(smallest, 1), MaxSlots))
 	if policy.LoginCapped {

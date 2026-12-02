@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -433,25 +432,6 @@ func authReady(provider string) bool {
 		return err == nil
 	}
 	return false
-}
-
-func totalMemory() uint64 {
-	out, err := exec.Command("sysctl", "-n", "hw.memsize").Output()
-	if err == nil {
-		var mem uint64
-		if _, err := fmt.Sscanf(strings.TrimSpace(string(out)), "%d", &mem); err == nil {
-			return mem
-		}
-	}
-	data, err := os.ReadFile("/proc/meminfo")
-	if err != nil {
-		return 0
-	}
-	var mem uint64
-	if _, err := fmt.Sscanf(string(data), "MemTotal: %d kB", &mem); err != nil {
-		return 0
-	}
-	return mem * 1024
 }
 
 func (d *Detector) Sign(m *v1.CapabilityManifest, key *ecdsa.PrivateKey) error {

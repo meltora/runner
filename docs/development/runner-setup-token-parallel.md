@@ -6,15 +6,15 @@
 |---|---|
 | ID | `runner-setup-token-parallel` |
 | Kind | slice in three parts, one reviewed commit per part |
-| Status | D18 change (P2-REQ-19, runner): `verified (D18 runner)` after "D18 repair 1"; see "Re-review (D18, P2-REQ-19)", which confirms that D18-F1, D18-F2 and D18-N1 are resolved, plus "Review (D18, P2-REQ-19)" and "D18 implementation record (runner side, P2-REQ-19)". Part 2 runner before D18: `verified (Part 2 runner); live check L6 pending`: see "Re-review after repair 1 (Part 2 runner)", which confirms that R2-F1 to R2-F5 from "Review (Part 2 runner)" are resolved. Implementation record: "Part 2 implementation record (runner side)". Part 2 app side (step 11) is with another implementer. Part 1: `verified (Part 1 runner); live checks L1 to L7 pending`: see "Re-review after repair 1 (Part 1 runner)". The app side (P1-REQ-11 app schema, P1-REQ-12) and live checks L1 to L7 are not done. Q1 to Q7 were answered on 2026-12-02 (see Decisions D11 to D17). |
+| Status | D19 change (P2-REQ-20, runner): `verified (D19 runner); live checks on a production host pending` after "D19 repair 1"; see "Re-review (D19, repair 1)", which confirms that D19-F1, D19-N1 and D19-N2 are resolved (D19-N3 accepted as a known CI caveat; D19-RR-N1 is a non-blocking follow-up in `safeio`), plus "Review (D19, P2-REQ-20)" and "D19 implementation record (runner side, P2-REQ-20)". D18 change (P2-REQ-19, runner): `verified (D18 runner)` after "D18 repair 1"; see "Re-review (D18, P2-REQ-19)", which confirms that D18-F1, D18-F2 and D18-N1 are resolved, plus "Review (D18, P2-REQ-19)" and "D18 implementation record (runner side, P2-REQ-19)". Part 2 runner before D18: `verified (Part 2 runner); live check L6 pending`: see "Re-review after repair 1 (Part 2 runner)", which confirms that R2-F1 to R2-F5 from "Review (Part 2 runner)" are resolved. Implementation record: "Part 2 implementation record (runner side)". Part 2 app side (step 11) is with another implementer. Part 1: `verified (Part 1 runner); live checks L1 to L7 pending`: see "Re-review after repair 1 (Part 1 runner)". The app side (P1-REQ-11 app schema, P1-REQ-12) and live checks L1 to L7 are not done. Q1 to Q7 were answered on 2026-12-02 (see Decisions D11 to D17). |
 | Order | Part 1, then Part 2, then Part 3. Release v0.5.3 after Parts 1 and 2. |
 | Risk | critical. Part 1 handles the owner's model login (a secret) and changes how it is captured and stored. Part 2 changes execution authority: leases, the journal, container cleanup and the app's dispatch gate. A defect could leak the token, kill one job when another ends, or run two jobs on one lease. Part 3 gives a Unix group control of the herdr socket, and that socket can type into job panes. |
 | Complexity | complex. Part 1 adds a pty capture inside a container. Part 2 removes four single-job structures in the runner and changes the strict wire contract, a Prisma column and the runner page in the app. Part 3 adds a systemd unit and installer changes. |
 | Product sources | App `PRODUCT.md`: `## Capability manifest` (line 3212, "CPU, memory, disk, and configured concurrency", "Boolean authentication readiness per agent runtime"); readiness "spare configured concurrency" (3301); RUN-01 (1765, runner capacity); lines 85-93 (Claude subscriptions on self-hosted runners, expired sign-in); line 22 and 159 (Herdr preferred supervisor, "persistence, local observation, and human attachment, not workflow authority"). No PRODUCT.md requirement ID covers `job_slots`, setup-token or live terminal watching. |
 | Parent records | [runner-oauth-writeback.md](runner-oauth-writeback.md) (approach A, Q1 spike, approach B), [runner-api-key-credentials.md](runner-api-key-credentials.md) |
 | Planner | Opus 5.5 (`claude-opus-5-5`), develop-planner, 2026-12-02 |
-| Implementer | Part 1 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Part 2 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Both uncommitted in this worktree. D18 (P2-REQ-19): Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02, uncommitted on top of `58e3b41`. |
-| Reviewer | Part 1 runner: fresh `develop-reviewer` (changes_requested, P1-REQ-05), then a second fresh `develop-reviewer` after repair 1 (verified), both Opus 5.5, 2026-12-02. Parts 2 and 3: pending. D18 (P2-REQ-19): fresh `develop-reviewer`, Opus 5.5, 2026-12-02, changes_requested, then a second fresh `develop-reviewer` after repair 1 (verified), Opus 5.5, 2026-12-02. |
+| Implementer | Part 1 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Part 2 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Both uncommitted in this worktree. D18 (P2-REQ-19): Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02, uncommitted on top of `58e3b41`. D19 (P2-REQ-20): Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02, uncommitted on top of `90e6e6f`. |
+| Reviewer | Part 1 runner: fresh `develop-reviewer` (changes_requested, P1-REQ-05), then a second fresh `develop-reviewer` after repair 1 (verified), both Opus 5.5, 2026-12-02. Parts 2 and 3: pending. D18 (P2-REQ-19): fresh `develop-reviewer`, Opus 5.5, 2026-12-02, changes_requested, then a second fresh `develop-reviewer` after repair 1 (verified), Opus 5.5, 2026-12-02. D19 (P2-REQ-20): fresh `develop-reviewer`, Opus 5.5, 2026-12-02, changes_requested (D19-F1), then a second fresh `develop-reviewer` after repair 1 (verified), Opus 5.5, 2026-12-02. |
 | Repair attempt | 1 (Part 1 runner, 2026-12-02); 1 (Part 2 runner, 2026-12-02) |
 | Baseline | app-runner `origin/main` at `9b00457` (v0.5.2), branch `feat/setup-token-parallel`, clean. App: main checkout at `c2535cf61` (read only while planning). |
 | Updated | 2026-12-02 |
@@ -362,6 +362,7 @@ Evidence. Claude Code 2.1.330 is the installed version closest to the pinned 2.1
 | P2-REQ-17 | Runner page: the capacity fact and its reason show for each `limited_by` value and for an old runner, in all 15 locales, with no pending keys. The reason is text, not colour. Checked against the prototype Runners detail screen at 1440×900, and at 390 px wide with no horizontal scroll. |
 | P2-REQ-18 | Authorization: only members who can see the runner see its capacity. No new write API. The cap is edited on the runner host (Q2). |
 | P2-REQ-19 | D18: a `start_job` is never refused with `runner_busy` while the runner's active jobs are fewer than the `job_slots` of the last heartbeat it sent successfully, even when free memory fell since then. At or above that count, and before the first heartbeat, live admission decides as in P2-REQ-05, and the first job is still always admitted. A draining runner refuses every new job. `max_jobs` and the login cap still win: when either is lower now than what was advertised, a job above it is refused with `runner_busy`. |
+| P2-REQ-20 | D19: the runner reads host memory even when `/proc/meminfo` is hidden. The shipped `meltora-runner.service` has `ProtectProc=invisible` and no `ProcSubset=`. With `/proc/meminfo` readable, memory comes from it (source meminfo). With it hidden or malformed, memory comes from `sysinfo(2)` (source sysinfo), scaled by `mem_unit` and clamped by the runner cgroup's `memory.max` minus `memory.current`; the capability manifest's `memory_bytes` is that total, never 0 while sysinfo works. When sysinfo fails too, the source is unreadable: the runner admits one job at a time with `limited_by` `minimum`, and the heartbeat wire format is unchanged. The daemon records the source in the state directory; `status` prints a `host memory:` line for sysinfo and unreadable, and `doctor` has a `host-memory` check (Warn for both), each with the fix (reinstall the unit with install.sh, or remove `ProcSubset=pid`). darwin builds keep working. |
 
 ## Part 3: supervisor docs and the herdr offer (P3)
 
@@ -486,6 +487,7 @@ Owner decisions of 2026-12-02 (given through the master session; the owner's rul
 - D16 (Q6, a). The herdr service with its socket in `/run/meltora-runner-herdr` and group `meltora-runner-viewers`. The docs and the installer prompt carry the trusted-admins warning. A read-only `meltora-runner watch` is the next follow-up.
 - D17 (Q7, a). Dropping `--bare` for subscription file logins is a separate small commit after Part 1. Until then, doctor says clearly that work intake needs an API key.
 - D18 (master, 2026-12-02, defence in depth). The runner honours what it last advertised. While its active jobs are fewer than the `job_slots` of the last heartbeat it sent successfully, it never refuses a `start_job` with `runner_busy`. Live admission still applies at or above that count and before the first heartbeat, and the first job is always admitted. Only the memory and CPU check is relaxed: draining, `max_jobs` and the login cap still refuse. The app's re-dispatch of refused jobs is a separate app slice (Part 2b).
+- D19 (master, 2026-12-02, found on a production host). `ProcSubset=pid` in `meltora-runner.service` hides `/proc/meminfo` from the daemon, so the manifest reported "Memory 0 B" and live admission silently stayed at one job. Do all three: (a) drop `ProcSubset=pid` from the runner unit and keep `ProtectProc=invisible` and the other hardening; the packaging test asserts both. (b) When `/proc/meminfo` is unreadable or malformed, read memory with `sysinfo(2)` (total, and available ≈ freeram + bufferram, scaled by `mem_unit`; under-admitting is acceptable), clamped by the runner cgroup's `memory.max` minus `memory.current` as before, behind an injectable function; Linux only, darwin keeps `sysctl hw.memsize`. The capability manifest's total uses the same reader. `Host` carries the source: meminfo, sysinfo or unreadable. (c) Admission never drops to one job silently: doctor and status name the fallback or the unreadable state with the fix (reinstall the unit, or drop `ProcSubset=pid`). The heartbeat wire format does not change; unreadable memory reports `limited_by` `minimum`. The updater never rewrites unit files, so (b) and (c) are what reach hosts that are already installed.
 
 ## Open questions
 
@@ -1251,3 +1253,233 @@ Fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-02. I reviewed `
 - `go test -race -count=5 -run TestHeartbeatSentIsNotCalledWhenTheHeartbeatWriteFails ./internal/transport`: 5 out of 5 pass. `go test -race -count=5 -run TestControlClientRecordsTheSlotsOfEachSentHeartbeat ./internal/daemon`: 5 out of 5 pass.
 - Mutations with `go test -overlay` (hook no-op, hook removed, transport hook before `send`): each one fails its target test, as listed above.
 - I did not run the whole daemon package, because memory is tight and the repair's only production change in it is the `newControlClient` extraction.
+
+## D19 implementation record (runner side, P2-REQ-20)
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Test-first, uncommitted on top of `90e6e6f` (`origin/main` `506e796`). Status: `review_ready`.
+
+### Execution notes and decisions
+
+- One shared reader. `hostcapacity.Reader.ReadMemory()` returns `Memory{TotalBytes, AvailableBytes, Source}`: `/proc/meminfo` first, then `Reader.Sysinfo`, then `unreadable` with an error naming both causes. `ReadHost` uses it and applies the existing cgroup clamp (`memory.max` minus `memory.current`, available only) to either source. `capability` now imports `hostcapacity` (it imports only `api/runner/v1` and `safeio`, so there is no cycle), and `totalMemory()` uses `ReadMemory()` on every OS except darwin, which keeps `sysctl -n hw.memsize`. The old Linux path that first spawned `sysctl` and then parsed `/proc/meminfo` with `Sscanf` is gone.
+- `Reader.Sysinfo` is the injectable function, returning raw `SysinfoMemory{TotalRAM, FreeRAM, BufferRAM, Unit}`. Scaling and checks stay in portable code: a `Unit` of 0 counts as 1, a product above 2^53 or a zero total is refused, and available is `min(free + buffers, total)`. A nil `Sysinfo` means "not available", so test readers never reach the real syscall by accident. `SystemReader()` sets it to `readSystemSysinfo`: `unix.Sysinfo` (`golang.org/x/sys` was already a direct dependency) in `sysinfo_linux.go`, and an error in `sysinfo_other.go` (`//go:build !linux`).
+- Total is not clamped by the cgroup for either source, so the manifest total means the same thing whatever the source.
+- `Host.MemorySource` is `meminfo`, `sysinfo` or `unreadable`. The zero value (tests and fakes) counts as readable. `ReadHost` no longer returns an error for unreadable memory; it returns the CPU count with source `unreadable` and zero memory.
+- Admission: `Compute` treats source `unreadable` as `limited_by` `minimum` with one slot, also when jobs are running or an owner cap is set. The login cap still reports `login`. The daemon's read-error path now builds `Host{CPUs: 1, MemorySource: unreadable}`, so it also reports `minimum`. The wire format is unchanged.
+- Visibility. Doctor and status run as separate processes, usually through `sudo` outside the service sandbox, so their own read of `/proc/meminfo` would succeed and say nothing about the daemon. The daemon therefore records the source it saw in `<state dir>/host-memory-source` (one word, 0600, `safeio.AtomicWriteFile`). It writes only when the source changes, under `jobMu` (every caller of `jobCapacityForPolicyLocked` holds it), and it logs a Warn with the problem line for sysinfo or unreadable. A failed write is logged once per change and not retried each heartbeat. `status` adds `host memory: <problem>` only for sysinfo and unreadable, after the Claude login line. `doctor` adds a `host-memory` check right after the system checks, whether or not a configuration is loaded: OK for meminfo, Warn for sysinfo and unreadable, never Fail. The check reads the record ("the running runner"), and before the runner has written one it probes in its own process ("this command"). The wording lives in one place, `hostcapacity.MemorySourceProblem(source, goos)`, and the fix hint names install.sh and `/etc/systemd/system/meltora-runner.service`. On non-Linux the unreadable line says live memory admission needs Linux and has no `ProcSubset` hint.
+- Heartbeat `job_capacity.limited_by`: no new value. Unreadable maps to the existing `minimum`, as D19 says, and `memory_available_bytes` is 0.
+- Updater unit: `meltora-runner-updater.service` also has `ProcSubset=pid`, but the updater does not read memory. `grep` finds no `meminfo`, `Sysinfo`, `hostcapacity` or `capability` use in `internal/updater` or `cmd/meltora-runner-updater`; it authorises peers by `SO_PEERCRED` plus systemd's `MainPID` (`internal/updater/server.go`). The updater unit is left unchanged.
+- Fix hint: re-running install.sh reinstalls both units (`install -m 0644 "$SCRIPT_DIR/systemd/$unit" "$SYSTEMD_DIR/$unit"`, `packaging/install.sh:1565`), which is why the hint names it.
+- One existing test changed meaning: `TestReadHostRefusesAnUnreadableMeminfo` became `TestReadHostMarksAMalformedMeminfoWithoutSysinfoAsUnreadable`, because a malformed meminfo is no longer an error. `TestRunExecutesCompleteConfiguredPreflight` now expects 17 checks and `clock host-memory` at the end of the order.
+
+### Changed paths
+
+- `packaging/systemd/meltora-runner.service` (dropped `ProcSubset=pid`), `packaging/tests/systemd_test.sh` (`ProtectProc=invisible` required, any `ProcSubset=` refused).
+- `internal/hostcapacity/memory.go`, `sysinfo_linux.go`, `sysinfo_other.go`, `memory_source_record.go` (new); `host.go` (`MemorySource`, `Reader.Sysinfo`, `ReadHost` through `ReadMemory`); `admission.go` (unreadable → `minimum`, one slot).
+- Tests: `internal/hostcapacity/memory_test.go`, `memory_source_record_test.go`, `sysinfo_linux_test.go` (new), `host_test.go` (one test replaced).
+- `internal/capability/host_memory.go` (`totalMemory` through the shared reader, darwin `sysctl`), `capability.go` (old `totalMemory` removed), `host_memory_fallback_test.go` (new).
+- `internal/daemon/daemon.go` (`hostMemorySource` field), `job_admission.go` (`noteHostMemorySourceLocked`, unreadable on read error), `host_memory_source_test.go` (new).
+- `internal/doctor/host_memory_check.go` (new), `setup.go` (`Dependencies.HostMemory`, check wired in `RunWithDependencies`), `host_memory_check_test.go` (new), `doctor_test.go` (check count and order).
+- `cmd/meltora-runner/status_host_memory.go` (new), `status_report.go` (one line), `status_host_memory_test.go` (new).
+- This record (Control, D19, P2-REQ-20, this section).
+
+### Test evidence (2026-12-02, linux/amd64)
+
+Each new test was run red before its production change: hostcapacity, capability, doctor and status failed to build (missing symbols); the daemon tests failed on the missing `host-memory-source` record; `TestUnreadableMemoryAdmitsOneJobLimitedByMinimum` failed with `limited_by` `memory` for a running job before the `Compute` change; `systemd_test.sh` failed with "the runner unit sets ProcSubset=" before the unit change.
+
+| Path | Tests |
+|---|---|
+| meminfo OK | `TestReadHostPrefersMeminfoOverSysinfo`, the existing `TestReadHostUses*` tests, `TestTotalMemoryMatchesTheAdvertisedHostMemory` |
+| meminfo hidden → sysinfo, no cgroup limit | `TestReadHostFallsBackToSysinfoWhenMeminfoIsHidden` (8 GiB total, 6 GiB available from pages × 4096) |
+| meminfo hidden → sysinfo, cgroup clamp | `TestReadHostClampsTheSysinfoFallbackByTheRunnerCgroup` (`memory.max` 4 GiB, `memory.current` 1 GiB → 3 GiB) |
+| meminfo malformed → sysinfo | `TestReadHostFallsBackToSysinfoWhenMeminfoIsMalformed` (no MemAvailable; non-numeric) |
+| `mem_unit` scaling and bounds | `TestSysinfoFallbackScalesByTheMemoryUnit` (unit 0 counts as 1; available capped at total) |
+| sysinfo fails too → unreadable | `TestReadHostReportsUnreadableMemoryWhenSysinfoFailsToo` (error, nil function, zero total, overflow), `TestReadHostMarksAMalformedMeminfoWithoutSysinfoAsUnreadable` |
+| unreadable → one job, `minimum` | `TestUnreadableMemoryAdmitsOneJobLimitedByMinimum` (idle, owner cap 4, one running job, login cap → `login`), daemon `TestUnreadableHostMemoryAdmitsOneJobAndIsRecorded` (unreadable source and reader error: heartbeat 1 slot `minimum`, second job refused, record `unreadable`) |
+| daemon records the source | `TestHeartbeatRecordsTheHostMemorySourceForDoctorAndStatus` (sysinfo, then meminfo; sysinfo heartbeat still 3 slots `memory`) |
+| record file | `TestRecordedMemorySourceRoundTrips` (mode 0600), `TestRecordedMemorySourceRefusesUnknownValues` |
+| doctor | `TestHostMemoryCheckReportsWhatTheRunningRunnerRecorded`, `TestHostMemoryCheckProbesLocallyBeforeTheRunnerHasRecorded`, `TestRunWithDependenciesAddsTheHostMemoryCheck`, `TestRunExecutesCompleteConfiguredPreflight` |
+| status | `TestStatusShowsAHostMemoryLineOnlyWhenTheRunnerCannotReadMeminfo` (line for sysinfo and unreadable; none for meminfo or no record) |
+| wording | `TestMemorySourceProblemNamesTheCauseAndTheFix` (darwin has no `ProcSubset` hint) |
+| manifest total uses the fallback | `TestManifestMemoryUsesTheSysinfoFallbackWhenMeminfoIsHidden` (`Collect().MemoryBytes` = 8 GiB through sysinfo; 0 when sysinfo fails too) |
+| real syscall | `TestSystemSysinfoMatchesThisHostsMeminfo` (linux: the real `unix.Sysinfo` total equals this host's `MemTotal`, and available is within (0, total]) |
+
+Commands and results:
+
+- `gofmt -l internal api cmd`: no output.
+- `go vet ./...` and `GOOS=darwin GOARCH=arm64 go vet ./...`: clean. `GOOS=darwin GOARCH=arm64 go build ./...`: ok.
+- `go test -race -count=1 ./internal/hostcapacity ./internal/capability ./internal/doctor ./internal/updater`: all ok.
+- `go test -race -count=1 ./cmd/...`: all ok (686 tests across hostcapacity, capability, doctor and the cmd packages in the first combined run).
+- `go test -race -count=1 -run 'HostMemory|Heartbeat|JobSlots|Capacity|Admission|Advertised|FirstJob|NoLongerFits|Reservation|ControlClient' ./internal/daemon`: 51 passed. I did not run the whole daemon package, because memory is tight.
+- `sh packaging/tests/systemd_test.sh`: "systemd boundary tests passed".
+
+### Candidate status (the reviewer decides)
+
+| ID | Candidate | Evidence |
+|---|---|---|
+| P2-REQ-20 | implemented | As above. Not checked live: a production host with the old unit (fallback line expected in `status` and `doctor`), and a reinstalled unit (no line, `memory_bytes` non-zero). |
+
+### Open risks and follow-ups
+
+- The record is written by the daemon and can be stale if the runner has stopped; the lines then describe the last run. Doctor says "the running runner" in that case too.
+- `sysinfo` available (free + buffers) leaves out page cache, so a host that reads through the fallback admits fewer jobs than `MemAvailable` would allow. D19 accepts this.
+- `CHANGELOG.md` has no entry for Parts 1 and 2 yet; a v0.5.3 entry should mention the unit change and that existing hosts need install.sh re-run (or the line removed) to get full memory-based admission.
+- `meltora-runner-updater.service` keeps `ProcSubset=pid` (it does not read memory).
+
+## Review (D19, P2-REQ-20)
+
+Fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-02. I reviewed `git diff HEAD` plus the 13 untracked files against `90e6e6f`, judging from D19, P2-REQ-20, P2-REQ-05/19, the source and the tests, not from the implementer's summary. I did not edit any source file. Mutation checks and the FIFO/symlink probe used `go test -overlay` with copies in the session scratchpad; the worktree has no stray files afterwards (`git status` shows only the 13 modified and 13 untracked paths).
+
+### Verdict
+
+`changes_requested`. The behaviour D19 asks for is in place and well tested: the unit change, the sysinfo fallback with the clamp, the manifest total, one job with `minimum` when memory is unreadable, the unchanged wire, and the doctor and status lines. One required finding remains: the new state-dir record is read by `status` and `doctor` (which run as root through `sudo`) with a reader that follows symlinks and blocks on a FIFO. The state directory is writable by the less-privileged `meltora-runner` service user. See D19-F1.
+
+### Requirement status
+
+| ID | Status | Evidence |
+|---|---|---|
+| P2-REQ-20 | partial (behaviour implemented; D19-F1 open) | (a) `packaging/systemd/meltora-runner.service`: only `ProcSubset=pid` is removed; `ProtectProc=invisible` and every other hardening line are byte-identical to HEAD. `packaging/tests/systemd_test.sh:63-66` requires `ProtectProc=invisible` exactly and refuses any `^ProcSubset=`. (b) `hostcapacity.Reader.ReadMemory` (`internal/hostcapacity/memory.go:31-41`) reads meminfo, then `Reader.Sysinfo`, then `unreadable`. `ReadHost` (`host.go:36-52`) applies the existing `memory.max - memory.current` clamp to available for either source. `/proc/self/cgroup` stays visible under `ProcSubset=pid`, so the clamp works on hidden-meminfo hosts. `capability.totalMemory` (`internal/capability/host_memory.go`) uses the same reader except on darwin (`sysctl hw.memsize`). (c) `Compute` (`admission.go:77-79`) forces one slot and `minimum` when the source is `unreadable`; the login cap still reports `login`. The daemon's read-error path sets `unreadable` (`job_admission.go:83-86`). `status` (`cmd/meltora-runner/status_host_memory.go`) and the `host-memory` doctor check (`internal/doctor/host_memory_check.go`, wired in `setup.go:42-44`) show the problem and the fix from one wording source (`MemorySourceProblem`). (d) No wire type or vector changed. Open: D19-F1. |
+
+### Checks requested by the master
+
+- sysinfo scaling: correct. `Unit` 0 counts as 1 (the pre-2.3.23 kernel meaning). `scaleSysinfo` refuses `value > 2^53 / unit` before it multiplies, so no product overflows; `free + buffers` is at most 2^54 and cannot overflow `uint64`; the `int64` conversions are safe below 2^53. A zero total is refused, so the manifest never reports 0 B from a working sysinfo. Available is capped at total. `sysinfo_linux.go` converts `Totalram`/`Freeram`/`Bufferram` with `uint64(...)`, which builds on 32- and 64-bit Linux (`GOOS=linux GOARCH=386 go build ./internal/hostcapacity` and `GOARCH=arm64 go build ./...` pass). Mutation: forcing `unit := 1` fails `TestSysinfoFallbackScalesByTheMemoryUnit` and `TestReadHostFallsBackToSysinfoWhenMeminfoIsMalformed`.
+- Clamp: available only, `min(available, max(0, max - current))`, the same code path for both sources; total is not clamped, so the manifest total means the same for both sources. Covered by `TestReadHostClampsTheSysinfoFallbackByTheRunnerCgroup` (8 GiB, 4 GiB max, 1 GiB current gives 3 GiB).
+- darwin: `GOOS=darwin GOARCH=arm64 go vet ./...` and `go build ./...` are clean. `sysinfo_other.go` (`!linux`) returns an error, darwin keeps `sysctl`. On darwin the daemon now records `unreadable` and doctor warns "live memory admission needs Linux". Before D19, darwin also ran one job with `minimum` (the `ReadHost` error gave `Host{CPUs: 1}`, so `smallest < 1`), so admission did not change; only the Warn is new, and it is accurate.
+- Manifest total on hosts where meminfo works: no regression. The old Linux path was `sysctl -n hw.memsize` (fails on Linux), then `MemTotal` from `/proc/meminfo`. The new path returns the same `MemTotal * 1024`. A kernel without `MemAvailable` now goes to sysinfo, whose `totalram * mem_unit` equals `MemTotal` (`TestSystemSysinfoMatchesThisHostsMeminfo` proves equality on this host through the real `unix.Sysinfo`). `TestTotalMemoryMatchesTheAdvertisedHostMemory` passes.
+- Record file: written with `safeio.AtomicWriteFile` (temp file plus rename inside an `os.Root`), mode 0600, fixed name `host-memory-source` directly in the state dir (`/var/lib/meltora-runner/state` under the unit). It is written only when the source changes, under `jobMu` (every caller holds it: `heartbeatPayload`, `startJob`, the agent config scan and work-intake proposal), so at most once per daemon start on a healthy host. A failed write is logged and not retried; accepted. An empty `StateDir` (some tests) makes `os.OpenRoot("")` fail, so nothing is written to the working directory. Stale record: a new daemon writes its source on its first capacity computation, which is the first heartbeat; until the runner reconnects after a fix, `status` and `doctor` still show the old line (see D19-N2). Reading: see D19-F1.
+- doctor and status under `sudo` outside the sandbox: they read the daemon's record and do not trust their own unsandboxed read, which is the right design. Without a record, doctor probes in its own process and says "this command", so it does not claim to describe the daemon.
+- Unreadable memory: one job, `limited_by` `minimum`, `memory_available_bytes` 0, `job_slots` 1. This is a legal value under the existing vector semantics: the vectors already contain `minimum` with `memory_available_bytes` 0 and `job_slots` 1 (`"minimum of one on a full host"` and `"smallest values"`, lines 156-174, with zero memory), and `JobCapacity.Validate` has no cross-field rule that this breaks. `git diff --quiet HEAD -- api/runner/v1/testdata/heartbeat-job-capacity-vectors.json` succeeds: byte-identical. `go test ./api/runner/v1` passes. Mutation: dropping `|| host.MemorySource == MemoryUnreadable` fails `TestUnreadableMemoryAdmitsOneJobLimitedByMinimum` (with a running job the slot count came from memory).
+- Changed existing tests: legitimate. `TestReadHostRefusesAnUnreadableMeminfo` became `TestReadHostMarksAMalformedMeminfoWithoutSysinfoAsUnreadable` because D19 makes malformed meminfo a fallback, not an error; it now asserts the source and zero memory, which is stricter. `TestRunExecutesCompleteConfiguredPreflight` goes from 16 to 17 checks and its order string grows from `... disk-space` to `... disk-space clock host-memory`, which also pins the new check's position. Neither was weakened.
+- Updater unit: unchanged (no diff). `grep` finds no `meminfo`, `Sysinfo`, `hostcapacity` or `internal/capability` use in `internal/updater` or `cmd/meltora-runner-updater`. Keeping `ProcSubset=pid` there keeps it tighter, and the justification holds.
+- Secrets and paths: the new lines name only `install.sh`, `/etc/systemd/system/meltora-runner.service` (matches `SYSTEMD_DIR` in `packaging/install.sh:156` and `:1565`) and the systemctl commands. No secret, token or state content is printed; an invalid record yields "holds an unknown memory source" without echoing the content.
+- Tests are non-vacuous. Overlay mutations: no `Sysinfo` in `SystemReader` fails `TestSystemSysinfoMatchesThisHostsMeminfo`; removing `d.noteHostMemorySourceLocked(...)` fails `TestUnreadableHostMemoryAdmitsOneJobAndIsRecorded` (no record); the two mutations above fail their tests.
+
+### Findings
+
+- D19-F1 (P2-REQ-20, required, security). Evidence: `ReadRecordedMemorySource` (`internal/hostcapacity/memory_source_record.go:26-36`) uses `readControlFile`, which is plain `os.Open` (`host.go:113-127`). That helper was written for `/proc` and cgroup files, not for a state-dir file. The state dir is owned and writable by `User=meltora-runner`, while `meltora-runner status` and `doctor` run as root through `sudo`. A probe overlay test (`go test -overlay`, scratchpad) showed: (1) a symlink at `host-memory-source` is followed (`source="sysinfo" err=<nil>` from a file outside the state dir), and (2) a FIFO at that path blocks `ReadRecordedMemorySource` (still blocked after 2 s), so a compromised service account can hang root's `status` and `doctor`. The rest of the state-dir reads in these commands use the no-follow, regular-file readers (`remoteconfig.LoadLocal` through `safeio.ReadRegularFile(..., 0o077)`, `loadRunnerID` through `safeio.OpenRegular`). Required fix: read the record with `safeio.ReadRegularFile(filepath.Join(stateDir, MemorySourceFileName), <small limit such as 64>, 0o077)` (or `safeio.OpenRegular`), and add tests in `memory_source_record_test.go` that a symlinked record and a FIFO (`syscall.Mkfifo`, linux build tag or skip elsewhere) are refused without blocking (bounded by a timeout).
+- D19-N1 (not blocking, recommended with F1). `hostMemoryCheck` treats every record read error as "no record yet" and probes locally. After F1, a refused record (symlink, wrong mode) or a permission error for a non-root doctor would show "this command reads memory from /proc/meminfo" (OK), which hides that the runner's record could not be read. Suggest: probe locally only for `errors.Is(err, fs.ErrNotExist)`; otherwise Warn "cannot read the runner's host-memory record: ...". `status` can stay silent.
+- D19-N2 (not blocking). The record is refreshed only on the first capacity computation, which is the first heartbeat. After the owner fixes the unit and restarts, `status` and `doctor` keep the old fallback line until the runner reaches the control plane. Calling `noteHostMemorySourceLocked` once at daemon start (or deleting the record at start) would remove that window. The open-risks note already covers a stopped runner.
+- D19-N3 (not blocking). `TestSystemSysinfoMatchesThisHostsMeminfo` assumes `/proc/meminfo` and `sysinfo(2)` describe the same memory. On a CI runner with a virtualised `/proc/meminfo` (LXCFS), `MemTotal` differs from `totalram` and the test fails although the code is right. Consider skipping when they differ by more than a page or asserting only `0 < total` and `available <= total`.
+
+### Commands and results (2026-12-02, linux/amd64)
+
+- `gofmt -l internal api cmd`: no output.
+- `go vet ./...` and `GOOS=darwin GOARCH=arm64 go vet ./...`: clean.
+- `GOOS=darwin GOARCH=arm64 go build ./...`: ok. Extra: `GOOS=linux GOARCH=arm64 go build ./...` and `GOOS=linux GOARCH=386 go build ./internal/hostcapacity`: ok.
+- `go test -race -count=1 ./internal/hostcapacity ./internal/capability ./internal/doctor ./internal/updater ./api/runner/v1`: 678 passed in 5 packages.
+- `go test -race -count=1 ./cmd/...`: 410 passed in 5 packages.
+- `go test -race -count=1 -v -run 'HostMemory|Heartbeat|JobSlots|Capacity|Admission|Advertised|FirstJob|NoLongerFits|Reservation|ControlClient' ./internal/daemon`: ok, 33 top-level tests pass. I did not run the whole daemon package (memory).
+- `sh packaging/tests/systemd_test.sh`: "systemd boundary tests passed".
+- `git diff --quiet HEAD -- api/runner/v1/testdata/heartbeat-job-capacity-vectors.json`: exit 0 (byte-identical).
+- Overlay mutations (`go test -overlay`): `Compute` without the unreadable term, `unit := 1`, `SystemReader` without `Sysinfo`, and the daemon without `noteHostMemorySourceLocked` each fail their target tests. The overlay probe confirmed D19-F1 (symlink followed, FIFO blocks).
+- Not checked live: a production host with the old unit and one with the reinstalled unit (as the implementation record says).
+
+## D19 repair 1
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. One directed repair pass for D19-F1, D19-N1 and D19-N2, test-first. Uncommitted on top of `90e6e6f`, together with the rest of the D19 change.
+
+### Changes
+
+- D19-F1: `ReadRecordedMemorySource` (`internal/hostcapacity/memory_source_record.go`) now reads the record with `safeio.ReadRegularFile(filepath.Join(stateDir, MemorySourceFileName), maxMemorySourceRecordBytes, 0o077)`, with `maxMemorySourceRecordBytes = 64`. This is the same reader that `remoteconfig.LoadLocal` uses. It does not follow a symlink, it refuses a non-regular file (a FIFO) after `Lstat`, before it opens anything, and it refuses any group or world permission bit and anything over 64 bytes. A missing record still returns an error that matches `fs.ErrNotExist`. `readControlFile` is still used for `/proc` and cgroup files only.
+- D19-N1: `hostMemoryCheck` (`internal/doctor/host_memory_check.go`) probes memory in its own process only when `errors.Is(err, fs.ErrNotExist)`. Any other record error (refused symlink, wrong mode, FIFO, unknown value, permission denied) returns Warn with "the recorded host memory source could not be read safely: <error>". The error text names only the file or directory and the reason, never the record's content. `status` stays silent on a record error, as the review allows.
+- D19-N2: new `(*Daemon).recordHostMemorySourceAtStart` (`internal/daemon/job_admission.go`). It takes `jobMu`, reads the host through the same path as capacity, and calls `noteHostMemorySourceLocked`. The read and its error fallback (`unreadable`) moved into `readJobHostLocked`, which `jobCapacityForPolicyLocked` also uses, so the start record and the heartbeat record use the same logic. `Run` (`internal/daemon/daemon.go`) calls it right after `applyAgentPackRevocations`, before startup rotation and before the control plane connection. After a restart, `status` and `doctor` show the new source without waiting for the first heartbeat. Because `d.hostMemorySource` starts empty, the start write always replaces a stale record from the previous run.
+- Test fixture: the package `TestMain` in `internal/daemon/job_registry_testing_test.go` replaced the system host reader with a `Host` that had no `MemorySource`, which `hostcapacity.ReadHost` never returns. It now sets `MemorySource: MemoryFromMeminfo`, so the start path can be tested through `daemon.Run`.
+- D19-N3: left unchanged on purpose. Accepted as a known CI caveat: on a runner whose `/proc/meminfo` is virtualised (LXCFS), `TestSystemSysinfoMatchesThisHostsMeminfo` can fail although the code is right. The fix is to skip that test there.
+
+### Tests added
+
+- `internal/hostcapacity/memory_source_record_test.go`: `TestRecordedMemorySourceRefusesASymlinkedRecord` (a symlink to a valid record outside the state dir is refused, and the error is not `ErrNotExist`), `TestRecordedMemorySourceRefusesAGroupOrWorldWritableRecord` (modes 0620, 0602, 0640, 0604), and `TestRecordedMemorySourceReadsAValidOwnerOnlyRecord` (0600 `sysinfo`). The oversize case now uses a valid value padded past `maxMemorySourceRecordBytes`, which pins the 64-byte limit.
+- `internal/hostcapacity/memory_source_record_linux_test.go` (`//go:build linux`): `TestRecordedMemorySourceRefusesAFIFOWithoutBlocking` runs `syscall.Mkfifo` and reads in a goroutine with a 2 s timeout.
+- `internal/doctor/host_memory_check_test.go`: `TestHostMemoryCheckWarnsWhenTheRecordIsRefused` (symlink, group writable, unknown value) and `TestHostMemoryCheckWarnsWhenTheRecordIsNotPermitted` (state dir chmod 0, skipped as root). Each one asserts Warn with the plain message, that the detail does not claim a meminfo read, and that the local probe is never called. The existing `TestHostMemoryCheckProbesLocallyBeforeTheRunnerHasRecorded` covers the missing-record path.
+- `internal/daemon/host_memory_source_test.go`: `TestDaemonStartRecordsTheHostMemorySourceBeforeAnyHeartbeat` (sysinfo, meminfo, reader error gives unreadable; each starts from a stale `unreadable` record).
+- `internal/daemon/host_memory_source_startup_test.go`: `TestDaemonRunRecordsTheHostMemorySourceWithoutReachingTheControlPlane`. It enrolls against a mock control plane, closes that control plane, runs `daemon.Run`, waits for a readable record, and asserts that there was no hello. So the record comes from start, not from a heartbeat.
+
+### Red first and mutation checks
+
+- Before the fix: the symlink test read `"sysinfo"` with a nil error, the FIFO test timed out ("reading a FIFO record blocked"), and the mode test read `"meminfo"` from a 0620 record. All four doctor refusal cases probed locally and returned OK "this command reads memory from /proc/meminfo". `go vet ./internal/daemon` failed with `d.recordHostMemorySourceAtStart undefined`. The `Run` test timed out without a record.
+- Overlay mutation (`go test -overlay`, scratchpad copy): with the `d.recordHostMemorySourceAtStart()` line removed from `Run`, `TestDaemonRunRecordsTheHostMemorySourceWithoutReachingTheControlPlane` fails (timed out waiting for the record).
+
+### Commands and results (2026-12-02, linux/amd64)
+
+- `gofmt -l internal api cmd`: no output.
+- `go vet ./...` and `GOOS=darwin GOARCH=arm64 go vet ./...`: clean.
+- `GOOS=darwin GOARCH=arm64 go build ./...`: ok.
+- `go test -race -count=1 ./internal/hostcapacity ./internal/capability ./internal/doctor`: 286 passed in 3 packages.
+- `go test -race -count=1 ./cmd/...`: 410 passed in 5 packages.
+- `go test -race -count=10 -run RecordedMemorySource ./internal/hostcapacity`: 60 passed. `go test -race -count=5 -run HostMemoryCheck ./internal/doctor`: 55 passed. No flakes.
+- `go test -race -count=1 -timeout 25m ./internal/daemon`: ok in 361 s. 1198 top-level tests passed, 7 were skipped and none failed (counted from the `-json` report in the session scratchpad).
+- `sh packaging/tests/systemd_test.sh`: "systemd boundary tests passed".
+
+### Changed paths in this repair
+
+- `internal/hostcapacity/memory_source_record.go`, `internal/hostcapacity/memory_source_record_test.go`, `internal/hostcapacity/memory_source_record_linux_test.go` (new).
+- `internal/doctor/host_memory_check.go`, `internal/doctor/host_memory_check_test.go`.
+- `internal/daemon/job_admission.go`, `internal/daemon/daemon.go`, `internal/daemon/host_memory_source_test.go`, `internal/daemon/host_memory_source_startup_test.go` (new), `internal/daemon/job_registry_testing_test.go`.
+- This record (Control status, this section).
+
+### Requirement status after repair
+
+| ID | Status | Evidence |
+|---|---|---|
+| P2-REQ-20 | review_ready | D19-F1 fixed and tested (symlink, FIFO, mode, valid record). D19-N1 and D19-N2 done. D19-N3 accepted as a known CI caveat. The live checks on a production host are still not done (see the implementation record). |
+
+## Re-review (D19, repair 1)
+
+Second fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-02. I reviewed the whole uncommitted D19 change (`git diff HEAD` plus the 15 untracked files on top of `90e6e6f`) against D19, P2-REQ-20, the first review and this repair, from the source, the tests and my own probes, not from the implementer's summary. I edited no source file; probes and mutations ran through `go test -overlay` from the session scratchpad, and `git status` afterwards lists the same 14 modified and 15 untracked paths as before.
+
+### Verdict
+
+`verified (D19 runner)`. D19-F1 is resolved, D19-N1 and D19-N2 are done, and the rest of D19 has not regressed. One new non-blocking finding (D19-RR-N1, a TOCTOU in the shared `safeio.ReadRegularFile` that already affects other state-dir reads). Live checks on a production host stay out of scope and are pending.
+
+### Requirement status
+
+| ID | Status | Evidence |
+|---|---|---|
+| P2-REQ-20 | implemented (live host checks pending, scheduled separately) | (a) Unit: `git diff HEAD -- packaging/` removes only `ProcSubset=pid` from `meltora-runner.service`; `ProtectProc=invisible` stays; `systemd_test.sh` asserts `ProtectProc invisible` and refuses `^ProcSubset=`. `meltora-runner-updater.service` and `api/` have no diff (`git diff --quiet HEAD -- api packaging/systemd/meltora-runner-updater.service` exit 0), so the wire vectors are byte-identical. (b) `Reader.ReadMemory` (`internal/hostcapacity/memory.go`) meminfo, then `Sysinfo` scaled by `mem_unit`, then `unreadable`; `ReadHost` (`host.go:36-52`) always sets the source and clamps available by `memory.max - memory.current` for both sources. (c) Unreadable gives one slot `minimum` (`admission.go`; daemon `TestUnreadableHostMemoryAdmitsOneJobAndIsRecorded` passes). Doctor and status lines as before. (d) Record safety (D19-F1), doctor error handling (D19-N1) and start-time record (D19-N2): see below. darwin vet and build are clean. |
+
+### D19-F1 (resolved)
+
+`ReadRecordedMemorySource` (`internal/hostcapacity/memory_source_record.go:28-38`) now uses `safeio.ReadRegularFile(filepath.Join(stateDir, MemorySourceFileName), 64, 0o077)`: `os.OpenRoot` on the state dir, `Lstat` of the name (no follow), refuses non-regular, symlink, any group or world bit and size above 64 before opening, then re-checks `SameFile` and regular mode after open and reads at most 65 bytes. My own overlay probe (`zz_probe_test.go`, scratchpad) gave:
+
+- directory at the record path: refused; symlink to a directory: refused; FIFO: refused without blocking (also the repair's test).
+- hardlink to a 0600 `sysinfo` file elsewhere: read as `sysinfo`. Acceptable: the service account can only hardlink files it may already link (with `fs.protected_hardlinks=1`, files it owns or can read and write), and the content never leaves the process except as one of three known words; an unknown value gives "holds an unknown memory source" without echoing the content (probe with a marker string: no leak).
+- 65 bytes: "file exceeds size limit"; 64-byte valid record: accepted; sparse 1 TiB file: refused by `Lstat` size, nothing read.
+- missing parent directory: error wraps `ENOENT` with `%w`, so `errors.Is(err, fs.ErrNotExist)` holds and doctor probes locally ("this command"), which is correct when there is no state dir.
+- state dir itself a symlink: followed (`os.OpenRoot`). Same as every other state-dir reader (`remoteconfig.LoadLocal`, `gateway_discovery.go`); the state dir path is root-owned configuration and the worst case reveals only whether a ≤64-byte owner-only file holds one of three words. Not a finding.
+- mode 0700 accepted (only group and world bits are forbidden), consistent with the other state-dir readers.
+
+### D19-N1 (done)
+
+`hostMemoryCheck` (`internal/doctor/host_memory_check.go:10-25`) probes locally only for `errors.Is(err, fs.ErrNotExist)`. Any other error returns Warn "the recorded host memory source could not be read safely: <err>". The error text comes from `safeio` (fixed phrases plus the path) or the "unknown memory source" phrase, never the record content. Tests: `TestHostMemoryCheckWarnsWhenTheRecordIsRefused` (symlink, group writable, unknown value, with a probe that fails the test if called), `TestHostMemoryCheckWarnsWhenTheRecordIsNotPermitted`, `TestHostMemoryCheckProbesLocallyBeforeTheRunnerHasRecorded`. `status` stays silent on a record error (`status_host_memory.go`), as allowed.
+
+### D19-N2 (done) and lock discipline
+
+`Run` (`internal/daemon/daemon.go:527`) calls `recordHostMemorySourceAtStart` after `applyAgentPackRevocations` and before `startupRotation` and the control-plane client, so no heartbeat or command goroutine exists yet. It takes `jobMu` and goes through `readJobHostLocked`, the same path `jobCapacityForPolicyLocked` uses. Every caller of that path holds `jobMu`: `heartbeatPayload` (`daemon.go:935-944`), `startJob` through `admitsStartJobLocked` (`job.go:191-196`), the work-intake proposal (`work_intake_proposal_command.go:102-103`) and the agent config scan (`agent_config_scan_command.go:102-110`). `d.hostMemorySource` is read and written only inside `noteHostMemorySourceLocked`, so the field and the file write are serialised; the atomic rename also means a concurrent `status` reader sees the old or the new file, never a partial one. Because the field starts empty, the first note always rewrites a stale record (`TestDaemonStartRecordsTheHostMemorySourceBeforeAnyHeartbeat` starts each case from a stale `unreadable` record). A failed write at start leaves the stale record and is not retried; already accepted in the first review.
+
+### Daemon TestMain fixture
+
+`job_registry_testing_test.go` now returns `MemorySource: MemoryFromMeminfo` with the same memory and CPU numbers. `ReadHost` can no longer return an empty source (every path sets it, and it never returns an error), so the old fixture modelled an impossible host and silently skipped `noteHostMemorySourceLocked`. The change adds a record write to every daemon test and relaxes no assertion; the full package passes with it. It hides no regression.
+
+### Tests are not vacuous (overlay mutations, scratchpad `d19r`)
+
+- record read back to `readControlFile`: FIFO, symlink, mode and unknown-value tests fail.
+- forbidden permissions `0o077` → `0`: `TestRecordedMemorySourceRefusesAGroupOrWorldWritableRecord` fails.
+- doctor probes on every error: `TestHostMemoryCheckWarnsWhenTheRecordIsRefused` and `...IsNotPermitted` fail. Doctor warns on `ErrNotExist` too: `TestHostMemoryCheckProbesLocallyBeforeTheRunnerHasRecorded` fails.
+- `Run` without `recordHostMemorySourceAtStart`: `TestDaemonRunRecordsTheHostMemorySourceWithoutReachingTheControlPlane` fails.
+- `noteHostMemorySourceLocked` skipping a meminfo write (stale record kept): `TestDaemonStartRecords.../meminfo`, `TestHeartbeatRecordsTheHostMemorySourceForDoctorAndStatus` and the `Run` test fail.
+
+### Findings
+
+- D19-RR-N1 (not blocking, follow-up in `internal/safeio`). `safeio.ReadRegularFile` checks the type with `Lstat` and then calls `root.Open(base)` without `O_NONBLOCK`. A writer of the directory can swap a regular file for a FIFO between the two calls, and the open then blocks until a writer appears. My race probe (one goroutine renaming a regular file and a FIFO over the record in a loop) blocked the reader within about 700 attempts (about one second). The state-dir owner (`meltora-runner`) can therefore still hang root's `status` or `doctor`, which Ctrl-C ends. This is not new with D19: `status` already reads `remoteconfig.LoadLocal` (`status_claude_login.go:42`) and `gateway_discovery.go:47` from the same directory through the same function, so the record adds no new exposure, and the first review prescribed this reader. Fix once for all callers: open with `O_RDONLY|O_NONBLOCK|O_NOFOLLOW` (`root.OpenFile`) and keep the existing post-open `SameFile` and regular-mode check, plus a race test.
+- D19-N3: still open by design (accepted CI caveat). Not blocking.
+- Minor: the doctor refusal tests do not assert that the record's content is absent from the detail; the code does not echo it (my probe confirms), so this is only a missing assertion.
+
+### Commands and results (2026-12-02, linux/amd64)
+
+- `gofmt -l internal api cmd`: no output.
+- `go vet ./...` and `GOOS=darwin GOARCH=arm64 go vet ./...`: clean. `GOOS=darwin GOARCH=arm64 go build ./...`: ok.
+- `go test -race -count=1 ./internal/hostcapacity ./internal/capability ./internal/doctor ./api/runner/v1 ./cmd/...`: 954 passed in 9 packages.
+- `go test -race -count=1 -timeout 25m -json ./internal/daemon`: ok in 447 s; 1198 top-level tests passed, 7 skipped, 0 failed.
+- `sh packaging/tests/systemd_test.sh`: "systemd boundary tests passed".
+- `git diff --quiet HEAD -- api packaging/systemd/meltora-runner-updater.service`: exit 0.
+- Overlay probes and mutations as listed above; all mutants killed.
+- Not checked: live behaviour on a production host with the old unit and with the reinstalled unit (scheduled separately).

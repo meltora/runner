@@ -77,15 +77,17 @@ func TestReadHostKeepsAtLeastOneCPU(t *testing.T) {
 	}
 }
 
-func TestReadHostRefusesAnUnreadableMeminfo(t *testing.T) {
+func TestReadHostMarksAMalformedMeminfoWithoutSysinfoAsUnreadable(t *testing.T) {
 	reader := fakeRoots(t)
 	writeFile(t, filepath.Join(reader.ProcRoot, "meminfo"), "MemTotal: 10 kB\n")
-	if _, err := reader.ReadHost(); err == nil {
-		t.Fatal("a meminfo without MemAvailable must be refused")
+	host, err := reader.ReadHost()
+	if err != nil || host.MemorySource != MemoryUnreadable || host.MemAvailableBytes != 0 {
+		t.Fatalf("host = %+v, err = %v", host, err)
 	}
 	writeFile(t, filepath.Join(reader.ProcRoot, "meminfo"), "MemTotal: lots kB\nMemAvailable: 1 kB\n")
-	if _, err := reader.ReadHost(); err == nil {
-		t.Fatal("a malformed meminfo must be refused")
+	host, err = reader.ReadHost()
+	if err != nil || host.MemorySource != MemoryUnreadable || host.MemTotalBytes != 0 {
+		t.Fatalf("host = %+v, err = %v", host, err)
 	}
 }
 

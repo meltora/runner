@@ -26,6 +26,7 @@ func statusReport(stateDir string, now time.Time) ([]string, error) {
 		lines = append(lines, "runner id: "+runnerID, previewHostingStatus(stateDir))
 	}
 	lines = append(lines, claudeLoginStatus(stateDir, now)...)
+	lines = append(lines, hostMemoryStatus(stateDir)...)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	summary, err := journal.ReadRejectionSummary(ctx, filepath.Join(stateDir, "journal.db"), now)

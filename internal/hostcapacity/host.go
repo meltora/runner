@@ -19,24 +19,23 @@ type Host struct {
 	MemTotalBytes     int64
 	MemAvailableBytes int64
 	CPUs              int
+	MemorySource      MemorySource
 }
 
 type Reader struct {
 	ProcRoot   string
 	CgroupRoot string
 	NumCPU     func() int
+	Sysinfo    func() (SysinfoMemory, error)
 }
 
 func SystemReader() Reader {
-	return Reader{ProcRoot: "/proc", CgroupRoot: "/sys/fs/cgroup", NumCPU: runtime.NumCPU}
+	return Reader{ProcRoot: "/proc", CgroupRoot: "/sys/fs/cgroup", NumCPU: runtime.NumCPU, Sysinfo: readSystemSysinfo}
 }
 
 func (r Reader) ReadHost() (Host, error) {
-	total, available, err := r.readMeminfo()
-	if err != nil {
-		return Host{}, err
-	}
-	host := Host{MemTotalBytes: total, MemAvailableBytes: available, CPUs: r.numCPU()}
+	memory, _ := r.ReadMemory()
+	host := Host{MemTotalBytes: memory.TotalBytes, MemAvailableBytes: memory.AvailableBytes, CPUs: r.numCPU(), MemorySource: memory.Source}
 	dir, err := r.processCgroupDir("self")
 	if err != nil {
 		return host, nil

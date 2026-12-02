@@ -6,11 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/example/app-runner/internal/agentpack/trustroot"
+	"github.com/example/app-runner/internal/hostcapacity"
 	"github.com/example/app-runner/internal/isolation"
 )
 
@@ -22,6 +24,7 @@ type Dependencies struct {
 	PlatformTrustRoots func() (trustroot.Roots, error)
 	ClaudeLogin        func([]string) (isolation.ClaudeLoginStatus, error)
 	Now                func() time.Time
+	HostMemory         func() (hostcapacity.Memory, error)
 }
 
 func Run(ctx context.Context, opts Options) Report {
@@ -30,11 +33,15 @@ func Run(ctx context.Context, opts Options) Report {
 		LookPath:     exec.LookPath, Stat: os.Stat,
 		PlatformTrustRoots: defaultPlatformTrustRoots(opts),
 		ClaudeLogin:        isolation.HostClaudeLogin, Now: time.Now,
+		HostMemory: hostcapacity.SystemReader().ReadMemory,
 	})
 }
 
 func RunWithDependencies(ctx context.Context, opts Options, deps Dependencies) Report {
 	checks := append([]Check{}, deps.SystemChecks(ctx, opts)...)
+	if deps.HostMemory != nil {
+		checks = append(checks, hostMemoryCheck(opts.StateDir, deps.HostMemory, runtime.GOOS))
+	}
 	if opts.AutoUpdate != nil {
 		checks = append(checks, autoUpdateChecks(ctx, opts.AutoUpdate)...)
 	}

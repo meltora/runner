@@ -69,6 +69,7 @@ type Daemon struct {
 	supervisor        supervisor.Supervisor
 
 	jobHostReader             func() (hostcapacity.Host, error)
+	hostMemorySource          hostcapacity.MemorySource
 	jobLoginCapProbe          func() bool
 	advertisedJobSlots        int
 	jobResourceReader         func(context.Context, string) (hostcapacity.ProcessResources, error)
@@ -523,6 +524,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	defer d.shutdownAfterRun()
 
 	d.applyAgentPackRevocations()
+	d.recordHostMemorySourceAtStart()
 	if err := d.startupRotation(ctx); err != nil {
 		return err
 	}
