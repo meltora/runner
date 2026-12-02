@@ -56,7 +56,7 @@ func TestClaudeLoginSyncCheck(t *testing.T) {
 			want: Warn, details: []string{"no refresh token", "not synced"},
 		},
 		"keychain":   {opts: restricted, status: isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginKeychain}, want: Warn, details: []string{"keychain login", "not synced"}},
-		"no login":   {opts: restricted, status: isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginNone}, want: Warn, details: []string{"no Claude file login"}},
+		"no login":   {opts: restricted, status: isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginNone}, want: Warn, details: []string{"no Claude file login", "sudo meltora-runner configure --sign-in"}},
 		"unreadable": {opts: restricted, err: errors.New("the Claude login in .credentials.json is unparsable"), want: Warn, details: []string{"unparsable"}},
 		"api key only": {
 			opts: Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "docker", ClaudeAPIKey: true}, status: isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginNone},

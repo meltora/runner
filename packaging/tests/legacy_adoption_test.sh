@@ -286,12 +286,19 @@ for expected in \
     'moved /var/lib/our-runner to /var/lib/meltora-runner' \
     'moved /etc/our-runner to /etc/meltora-runner' \
     'renamed the user and group our-runner to meltora-runner (UID 991 and GID 991 unchanged)' \
-    '1. check the moved install: sudo runuser -u meltora-runner -- env XDG_RUNTIME_DIR=/run/user/991 DOCKER_HOST=unix:///run/user/991/docker.sock meltora-runner doctor --config /etc/meltora-runner/config.yaml' \
-    'sudo systemctl start meltora-runner' \
+    'rootless Docker is running for meltora-runner at unix:///run/user/991/docker.sock' \
     'automatic updates: on (production). Turn off with: sudo meltora-runner auto-update off'; do
     printf '%s\n' "$OUTPUT" | grep -Fq "$expected" || fail "adoption output is missing: $expected
 $OUTPUT"
 done
+[ "$(printf '%s\n' "$OUTPUT" | sed -n '/^next steps:$/,$p')" = "$(printf '%s\n' 'next steps:' \
+    '  1. sudo meltora-runner doctor' \
+    '  2. sudo meltora-runner start' \
+    'step-by-step guide: https://github.com/meltora/runner/blob/main/docs/setup.md')" ] || fail "adoption next steps are not doctor and start: $OUTPUT"
+if printf '%s\n' "$OUTPUT" | grep -Eq 'runuser|XDG_RUNTIME_DIR=|DOCKER_HOST=|enroll'; then
+    fail "adoption output gives a manual incantation or asks to enroll again: $OUTPUT"
+fi
+assert_dropin 'default adoption'
 
 legacy_host subids-renamed-by-usermod
 LEGACY_STATE=$(legacy_layout "$TARGET/var/lib/our-runner")
@@ -508,6 +515,15 @@ grep -Fqx 'usermod --add-subuids 165536-231071 --add-subgids 165536-231071 melto
 grep -Fq 'dockerd-rootless-setuptool.sh install' "$FAKE_LOG" || fail 'rootless adoption did not run the rootless setup tool'
 assert_dropin 'rootless adoption'
 
+legacy_host no-rootless-adoption regular
+: > "$FAKE_LOG"
+INSTALL_FLAGS=--no-rootless-docker run_installer > "$TEST_ROOT/out" 2>&1 || fail "opt-out adoption failed: $(cat "$TEST_ROOT/out")"
+[ ! -e "$TARGET/etc/systemd/system/meltora-runner.service.d" ] || fail 'opt-out adoption wrote a drop-in that waits for a Docker socket the installer did not create'
+if grep -Eq 'dockerd-rootless-setuptool|docker info|^systemctl start user@' "$FAKE_LOG"; then
+    fail "opt-out adoption set up rootless Docker: $(cat "$FAKE_LOG")"
+fi
+grep -Fq 'skipped the rootless Docker setup (--no-rootless-docker)' "$TEST_ROOT/out" || fail "opt-out adoption does not say what the operator must provide: $(cat "$TEST_ROOT/out")"
+
 for hook in step-8-subids 'runuser*dockerd-rootless-setuptool.sh+install'; do
     legacy_host rootless-failure regular
     printf '%s\n' 'someone:100000:65536' > "$TARGET/etc/subuid"
@@ -597,7 +613,7 @@ fi
 
 legacy_host adopt-regular-binary regular
 LEGACY_STATE=$(legacy_layout "$TARGET/var/lib/our-runner")
-run_installer >/dev/null 2>&1 || fail 'adoption of a pre-A/B host failed'
+INSTALL_FLAGS=--no-rootless-docker run_installer >/dev/null 2>&1 || fail 'adoption of a pre-A/B host failed'
 [ "$(readlink "$TARGET/usr/bin/our-runner")" = /opt/meltora-runner/current/meltora-runner ] || fail 'pre-A/B binary was not replaced by the compatibility link'
 [ "$(cat "$TARGET/opt/meltora-runner/migration/legacy/usr-bin-our-runner")" = legacy-regular-binary ] || fail 'pre-A/B binary was not backed up'
 [ -e "$TARGET/etc/systemd/system/.enabled/meltora-runner.service" ] || fail 'runner unit was not enabled to mirror the legacy state'

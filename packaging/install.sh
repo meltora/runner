@@ -8,7 +8,8 @@ if [ -z "$DESTDIR" ]; then
     export PATH
 fi
 
-SETUP_ROOTLESS=0
+SETUP_GUIDE_URL=https://github.com/meltora/runner/blob/main/docs/setup.md
+SETUP_ROOTLESS=1
 AUTO_UPDATE=1
 SLOT=initial
 RUNNER_SRC=
@@ -26,7 +27,7 @@ IMAGE_DIGEST='sha256:[a-f0-9]{64}'
 PLACEHOLDER_JOB_IMAGE_REGISTRY=registry.example.com/
 
 usage() {
-    echo "usage: $0 [--setup-rootless-docker] [--no-auto-update] [--job-image REF] [--version VERSION] <meltora-runner> <meltora-runner-updater>" >&2
+    echo "usage: $0 [--no-rootless-docker] [--no-auto-update] [--job-image REF] [--version VERSION] <meltora-runner> <meltora-runner-updater>" >&2
 }
 
 fail() {
@@ -52,6 +53,9 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --setup-rootless-docker)
             SETUP_ROOTLESS=1
+            ;;
+        --no-rootless-docker)
+            SETUP_ROOTLESS=0
             ;;
         --no-auto-update)
             AUTO_UPDATE=0
@@ -152,6 +156,9 @@ LOG_DIR=$(root_path /var/log/meltora-runner)
 SYSTEMD_DIR=$(root_path /etc/systemd/system)
 DROPIN_DIR="$SYSTEMD_DIR/meltora-runner.service.d"
 DROPIN="$DROPIN_DIR/docker-host.conf"
+ROOTLESS_TOOLS="dockerd-rootless-setuptool.sh newuidmap newgidmap docker runuser loginctl"
+ROOTLESS_INSTALL_HINT="install Docker Engine from download.docker.com (https://docs.docker.com/engine/install/) and run: sudo apt-get install docker-ce-rootless-extras uidmap"
+ROOTLESS_OPT_OUT_HINT="or rerun it with --no-rootless-docker if you provide rootless Docker for $RUNNER_USER yourself"
 TMPFILES_DIR=$(root_path /etc/tmpfiles.d)
 TMPFILES_NAME=meltora-runner-updater.conf
 LEGACY_TMPFILES_NAME=our-runner-updater.conf
@@ -189,6 +196,7 @@ INSTALL_STARTED=0
 COMMITTED=0
 ROLLBACK_DIR=
 STATE_DIR_NOTE=
+ROOTLESS_NOTE=
 LEGACY_STATE_DIR=
 INSTALL_RECORD=
 
@@ -444,14 +452,65 @@ dropin_lines() {
         "ExecStartPre=/usr/bin/timeout 90 /bin/sh -c 'until /usr/bin/timeout 10 docker --host unix:///run/user/$1/docker.sock version >/dev/null 2>&1; do sleep 2; done'"
 }
 
-doctor_command() {
-    printf 'sudo runuser -u %s -- env XDG_RUNTIME_DIR=/run/user/%s DOCKER_HOST=unix:///run/user/%s/docker.sock meltora-runner doctor --config /etc/meltora-runner/config.yaml\n' \
-        "$RUNNER_USER" "$1" "$1"
-}
-
 runner_uid_value() {
     runner_uid=$(id -u "$RUNNER_USER")
     printf '%s\n' "$runner_uid" | grep -Eqx '[0-9]+' || fail "cannot read the UID of $RUNNER_USER"
+}
+
+missing_rootless_tools() {
+    missing=
+    for tool in $ROOTLESS_TOOLS; do
+        command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+    done
+    printf '%s\n' "${missing# }"
+}
+
+rootless_packages() {
+    packages=
+    case " $1 " in
+        *" dockerd-rootless-setuptool.sh "*) packages=docker-ce-rootless-extras ;;
+    esac
+    case " $1 " in
+        *" newuidmap "*|*" newgidmap "*) packages="${packages:+$packages }uidmap" ;;
+    esac
+    printf '%s\n' "$packages"
+}
+
+docker_apt_repository() {
+    for apt_source in "$(root_path /etc/apt/sources.list)" "$(root_path /etc/apt/sources.list.d)"/*.list \
+        "$(root_path /etc/apt/sources.list.d)"/*.sources; do
+        [ -f "$apt_source" ] || continue
+        grep -Eq '^[^#]*https?://download\.docker\.com/' "$apt_source" && return 0
+    done
+    return 1
+}
+
+check_rootless_prerequisites() {
+    [ "$SETUP_ROOTLESS" -eq 1 ] || return 0
+    missing=$(missing_rootless_tools)
+    [ -n "$missing" ] || return 0
+    case " $missing " in
+        *" runuser "*|*" loginctl "*)
+            fail "rootless Docker setup needs runuser and loginctl from util-linux and systemd (missing: $missing); install them, then rerun this installer, $ROOTLESS_OPT_OUT_HINT; nothing was changed"
+            ;;
+        *" docker "*)
+            fail "rootless Docker needs Docker Engine, and the docker command was not found (missing: $missing); $ROOTLESS_INSTALL_HINT, then rerun this installer, $ROOTLESS_OPT_OUT_HINT; nothing was changed"
+            ;;
+    esac
+    packages=$(rootless_packages "$missing")
+    command -v apt-get >/dev/null 2>&1 || \
+        fail "rootless Docker needs $packages (missing: $missing), and this host has no apt-get; install Docker Engine with its rootless extras and the newuidmap and newgidmap tools for your distribution (https://docs.docker.com/engine/install/), then rerun this installer, $ROOTLESS_OPT_OUT_HINT; nothing was changed"
+    case " $packages " in
+        *" docker-ce-rootless-extras "*)
+            docker_apt_repository || \
+                fail "rootless Docker needs $packages (missing: $missing), and the Docker apt repository is not configured; $ROOTLESS_INSTALL_HINT, then rerun this installer, $ROOTLESS_OPT_OUT_HINT; nothing was changed"
+            ;;
+    esac
+    echo "installing $packages with apt-get for rootless Docker (missing: $missing)"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y $packages || \
+        fail "apt-get install -y $packages failed; read its output above, fix the cause and rerun this installer"
+    missing=$(missing_rootless_tools)
+    [ -z "$missing" ] || fail "rootless Docker still misses $missing after apt-get install -y $packages; $ROOTLESS_INSTALL_HINT, then rerun this installer"
 }
 
 setup_rootless_docker() {
@@ -465,7 +524,9 @@ setup_rootless_docker() {
         install_record rootless_linger=1
         loginctl enable-linger "$RUNNER_USER"
     fi
-    install_record rootless_started=1
+    if ! systemctl is-active "user@$runner_uid.service" >/dev/null 2>&1; then
+        install_record rootless_started=1
+    fi
     systemctl start "user@$runner_uid.service"
     [ -d "$(root_path "/run/user/$runner_uid")" ] || fail "the user manager of $RUNNER_USER did not create /run/user/$runner_uid"
     if ! as_runner test -f "$RUNNER_HOME/.config/systemd/user/docker.service"; then
@@ -1430,7 +1491,7 @@ install_runner() {
     if [ ! -e "$CONFIG_DIR/config.yaml" ]; then
         install -m 0640 "$SCRIPT_DIR/../config.example.yaml" "$CONFIG_DIR/config.yaml"
         CREATED_CONFIG=1
-        echo "created /etc/meltora-runner/config.yaml — edit control_plane_url before enrolling"
+        echo "created /etc/meltora-runner/config.yaml; the runner uses it only until it is configured from the dashboard"
     elif [ -L "$CONFIG_DIR/config.yaml" ] || [ ! -f "$CONFIG_DIR/config.yaml" ]; then
         fail "runner configuration must be a regular file"
     fi
@@ -1514,7 +1575,14 @@ install_runner() {
     install -m 0644 "$SCRIPT_DIR/tmpfiles/$TMPFILES_NAME" "$TMPFILES_DIR/$TMPFILES_NAME"
     chown root:root "$TMPFILES_DIR/$TMPFILES_NAME"
     TMPFILES_CHANGED=1
-    write_docker_host_dropin
+    if [ "$SETUP_ROOTLESS" -eq 1 ]; then
+        write_docker_host_dropin
+    elif exists_path "$DROPIN"; then
+        ROOTLESS_NOTE="skipped the rootless Docker setup (--no-rootless-docker); kept /etc/systemd/system/meltora-runner.service.d/docker-host.conf"
+    else
+        runner_uid_value
+        ROOTLESS_NOTE="skipped the rootless Docker setup (--no-rootless-docker); before starting, run a rootless Docker daemon for $RUNNER_USER (UID $runner_uid) and point meltora-runner.service at it with a drop-in in /etc/systemd/system/meltora-runner.service.d/ that sets DOCKER_HOST and XDG_RUNTIME_DIR"
+    fi
     sync -f "$CONFIG_DIR"
     sync -f "$SYSTEMD_DIR"
     sync -f "$TMPFILES_DIR"
@@ -1541,6 +1609,8 @@ install_runner() {
         systemctl enable --now meltora-runner-updater.socket
     fi
 }
+
+check_rootless_prerequisites
 
 trap on_exit EXIT HUP INT TERM
 
@@ -1611,12 +1681,16 @@ if [ "$ADOPTING" -eq 1 ]; then
     echo "  replaced the legacy units with $UNITS; our-runner.service stays an alias until the next minor release"
     echo "  /usr/bin/our-runner now runs meltora-runner; /opt/our-runner is kept unchanged as the rollback source"
     if [ -n "$STATE_DIR_NOTE" ]; then echo "  $STATE_DIR_NOTE"; fi
+    if [ -n "$ROOTLESS_NOTE" ]; then echo "$ROOTLESS_NOTE"; fi
     echo "next steps:"
-    echo "  1. check the moved install: $(doctor_command "$uid")"
-    echo "  2. start the runner: sudo systemctl start meltora-runner"
+    echo "  1. sudo meltora-runner doctor"
+    echo "  2. sudo meltora-runner start"
+    echo "step-by-step guide: $SETUP_GUIDE_URL"
     exit 0
 fi
+if [ -n "$ROOTLESS_NOTE" ]; then echo "$ROOTLESS_NOTE"; fi
 echo "next steps:"
-echo "  1. edit /etc/meltora-runner/config.yaml and enroll the runner"
-echo "  2. check the host as $RUNNER_USER: $(doctor_command "$(id -u "$RUNNER_USER")")"
-echo "  3. start the runner: sudo systemctl start meltora-runner.service"
+echo "  1. sudo meltora-runner enroll      (paste the one-time code from the dashboard)"
+echo "  2. sudo meltora-runner configure"
+echo "  3. sudo meltora-runner start"
+echo "step-by-step guide: $SETUP_GUIDE_URL"

@@ -33,7 +33,7 @@ func claudeLoginSyncCheck(opts Options, deps Dependencies) (Check, bool) {
 		check.Detail = "keychain login; not synced, so a refresh inside a job can end the host login; use a file login with CLAUDE_CONFIG_DIR"
 		return check, true
 	case status.Source != isolation.ClaudeLoginFile:
-		check.Detail = "no Claude file login found; sign in with claude on this host or set CLAUDE_CONFIG_DIR"
+		check.Detail = "no Claude file login found; sign the runner in with: sudo meltora-runner configure --sign-in"
 		return check, true
 	case !status.HasRefresh:
 		check.Detail = "file login with no refresh token; not synced"

@@ -60,6 +60,7 @@ type Detector struct {
 	providerEnvironment                                   map[string][]string
 	providerAPIKeys                                       map[string]apikey.Source
 	providerVersionCache                                  *ProviderVersionCache
+	dockerProviderCLIs                                    map[string]string
 }
 
 func New(runnerID, version string, labels, agentPackPublicKeys map[string]string) *Detector {
@@ -179,11 +180,7 @@ func (d *Detector) Collect(ctx context.Context) v1.CapabilityManifest {
 		validCapabilityDigest(d.WorkIntakeProposalPromptTemplateDigest) &&
 		validCapabilityDigest(d.WorkIntakeProposalPolicyDigest) &&
 		validCapabilityDigest(d.WorkIntakeProposalModelExecutionConfigDigest) {
-		ready := authReady(d.WorkIntakeProposalAdapter)
-		if d.AuthReady != nil {
-			ready = d.AuthReady(d.WorkIntakeProposalAdapter)
-		}
-		if _, err := d.LookPath(d.providerBinary(d.WorkIntakeProposalAdapter)); err == nil && ready {
+		if d.providerInstalled(d.WorkIntakeProposalAdapter) && d.subscriptionConfigured(d.WorkIntakeProposalAdapter) {
 			m.WorkIntakeProposalTransportVersion = v1.WorkIntakeProposalTransportVersion
 			m.WorkIntakeProposalAdapter = d.WorkIntakeProposalAdapter
 			m.WorkIntakeProposalModel = d.WorkIntakeProposalModel
@@ -257,7 +254,6 @@ func (d *Detector) Collect(ctx context.Context) v1.CapabilityManifest {
 		m.KVM = true
 	}
 	for _, name := range []string{"codex", "claude", "opencode"} {
-		binary := d.providerBinary(name)
 		ac := v1.AgentCapability{Provider: name}
 		if adapter, err := provider.For(name); err == nil {
 			hooks := adapter.ManagedHooks()
@@ -265,17 +261,8 @@ func (d *Detector) Collect(ctx context.Context) v1.CapabilityManifest {
 			ac.ManagedHooksVersion = hooks.Version
 			ac.ManagedHookEvents = append([]string(nil), hooks.Events...)
 		}
-		if resolved, err := d.LookPath(binary); err == nil {
-			ac.Available = true
-			if out, err := d.cachedProviderVersion(ctx, name, binary, resolved); err == nil {
-				ac.Version = providerVersion(name, out, append([]string{binary, resolved}, d.providerEnvironmentValues(name)...)...)
-			}
-			ac.SubscriptionConfigured = d.subscriptionConfigured(name)
-			if source, ok := d.providerAPIKeys[name]; ok {
-				ac.AuthReady = apiKeyResolvable(source)
-			} else {
-				ac.AuthReady = ac.SubscriptionConfigured
-			}
+		if ac.Available, ac.Version = d.providerPresence(ctx, name); ac.Available {
+			ac.AuthReady, ac.SubscriptionConfigured = d.providerAuthReady(name)
 		}
 		ac.AuthMode = d.authMode(name)
 		m.Agents = append(m.Agents, providerCapabilityAliases(ac)...)
@@ -285,6 +272,7 @@ func (d *Detector) Collect(ctx context.Context) v1.CapabilityManifest {
 			m.Supervisors = append(m.Supervisors, sup)
 		}
 	}
+	m.Supervisors = append(m.Supervisors, "direct")
 	return m
 }
 

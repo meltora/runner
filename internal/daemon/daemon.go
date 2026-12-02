@@ -41,7 +41,7 @@ import (
 	"github.com/example/app-runner/internal/validation"
 )
 
-var Version = "0.5.0"
+var Version = "0.5.1"
 
 const capabilityRefreshInterval = 5 * time.Minute
 
@@ -673,6 +673,9 @@ func (d *Daemon) publishCapability(ctx context.Context) error {
 		WithProviderEnvironment(d.cfg.ProviderEnvironment).
 		WithProviderAPIKeys(d.cfg.ProviderAPIKeys).
 		WithProviderVersionCache(d.providerVersionCache)
+	if d.cfg.Isolation == "docker" {
+		det = det.WithDockerProviderCLIs(d.dockerProviderCLIVersions())
+	}
 	if d.agentPackTrust != nil {
 		det = det.WithAgentPackTrust(d.agentPackTrustCapability(hot.agentPackPublicKeys))
 	}

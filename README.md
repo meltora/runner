@@ -28,37 +28,38 @@ flowchart LR
 
 ## Quick start
 
-On a Linux host with rootless Docker:
+On a Linux host with Docker installed from Docker's own packages:
 
 ```sh
 curl -fsSL https://meltora.dev/install.sh | sh
+sudo meltora-runner enroll
+sudo meltora-runner configure
+sudo meltora-runner start
 ```
 
-The installer checks the release signature and checksum before it installs
-anything. Then set your control plane address, enroll with the one-time code
-from the Meltora app, check the host, and start the service:
+1. The installer checks the release signature and checksum, then sets up the
+   runner's own user, its private rootless Docker and the service.
+2. `enroll` asks for the one-time code from the Meltora app, without showing
+   it on screen.
+3. `configure` downloads the settings you chose in the app and signs the
+   runner in to Claude Code or Codex with the account that should pay for its
+   jobs.
+4. `start` checks the host and starts the service.
 
-```sh
-sudoedit /etc/meltora-runner/config.yaml
-sudo runuser -u meltora-runner -- meltora-runner enroll --state-dir /var/lib/meltora-runner/state
-runner_uid=$(id -u meltora-runner)
-sudo runuser -u meltora-runner -- env XDG_RUNTIME_DIR=/run/user/$runner_uid \
-  DOCKER_HOST=unix:///run/user/$runner_uid/docker.sock \
-  meltora-runner doctor --config /etc/meltora-runner/config.yaml
-sudo systemctl start meltora-runner
-```
-
-`enroll` asks for the code without showing it on screen. `doctor` prints one
-line per check; fix every `[FAIL]` line before you start the service.
+[docs/setup.md](docs/setup.md) walks through each step and covers changing
+the account, turning off updates, removing the runner, and what each failed
+check means.
 
 ## Requirements
 
 - Linux on amd64 or arm64, with systemd. This is the only production target.
-- Rootless Docker owned by the runner's own user. The installer can set it up
-  for you (see below); that needs `dockerd-rootless-setuptool.sh`, `docker`,
-  `newuidmap`, `newgidmap`, `runuser` and `loginctl` (from
-  `docker-ce-rootless-extras` and `uidmap`). On Ubuntu 24.04, rootlesskit may
-  need an AppArmor profile; if the setup fails, the installer rolls back.
+- Docker from Docker's own packages. The installer sets up a rootless Docker
+  owned by the runner's own user. That needs `dockerd-rootless-setuptool.sh`,
+  `docker`, `newuidmap`, `newgidmap`, `runuser` and `loginctl`; when
+  `docker-ce-rootless-extras` or `uidmap` is missing and the
+  download.docker.com apt source is configured, the installer adds them. On
+  Ubuntu 24.04, rootlesskit may need an AppArmor profile; if the setup fails,
+  the installer rolls back.
 - `curl`, `tar` and `sudo`.
 - Git 2.29 or newer for preview deploys.
 - Outbound HTTPS access to your Meltora control plane.
@@ -81,11 +82,14 @@ installs the systemd units. Your existing configuration and state are kept.
 Options, passed as environment variables:
 
 ```sh
-curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_VERSION=v0.5.0 sh
-curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER=1 sh
+curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_VERSION=v0.5.1 sh
+curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER=0 sh
 curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_AUTO_UPDATE=off sh
 curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_JOB_IMAGE=REF sh
 ```
+
+`MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER=0` skips the rootless Docker setup when
+you provide it for the `meltora-runner` user yourself.
 
 The service gets its rootless Docker socket from the drop-in
 `/etc/systemd/system/meltora-runner.service.d/docker-host.conf`, which also
@@ -114,11 +118,11 @@ Download and verify a release archive yourself, then run the packaged
 installer from it:
 
 ```sh
-sudo packaging/install.sh --setup-rootless-docker --version 0.5.0 \
-  ./meltora-runner ./meltora-runner-updater
+sudo packaging/install.sh --version 0.5.1 ./meltora-runner ./meltora-runner-updater
 ```
 
-Add `--no-auto-update` to install with automatic updates off, and
+Add `--no-auto-update` to install with automatic updates off,
+`--no-rootless-docker` to skip the rootless Docker setup, and
 `--job-image REF` to choose the job image.
 
 ### macOS (development only)
@@ -130,27 +134,18 @@ The release archive includes a sample launchd job,
 
 ## Enroll and run as a service
 
-1. Open `/etc/meltora-runner/config.yaml` and set `control_plane_url`.
-2. Create a one-time enrollment code in the Meltora app.
-3. Enroll as the service user, so only that user can read the runner's
-   identity:
-
-   ```sh
-   sudo runuser -u meltora-runner -- meltora-runner enroll --state-dir /var/lib/meltora-runner/state
-   ```
-
-   For scripts, put the code in a private file and pass
-   `--code-file FILE --url URL` instead. A code is never accepted as a
-   command-line argument.
-4. Run `doctor` as shown in the [quick start](#quick-start).
-5. Start the service and check it:
-
-   ```sh
-   sudo systemctl start meltora-runner
-   sudo systemctl status meltora-runner
-   ```
-
-The service is enabled at install time, so it starts again after a reboot.
+1. Create a one-time enrollment code in the Meltora app and run
+   `sudo meltora-runner enroll`. With `sudo`, the runner switches to the
+   `meltora-runner` user and its private Docker by itself, so only that user
+   can read the runner's identity. For scripts, put the code in a private
+   file and pass `--code-file FILE --url URL` instead. A code is never
+   accepted as a command-line argument.
+2. Run `sudo meltora-runner configure`. It downloads the settings chosen in
+   the app, signs the runner in to its coding agent (`--sign-in` repeats the
+   sign-in later), and runs `doctor`.
+3. Run `sudo meltora-runner start`. It runs `doctor`, enables and starts the
+   service, and waits until it is running, so it starts again after a
+   reboot.
 Full details, including proving a fresh host with
 `packaging/scripts/fresh-host-doctor.sh`, are in
 [docs/operations.md](docs/operations.md#enroll-and-start-the-service).
@@ -159,18 +154,19 @@ Full details, including proving a fresh host with
 
 | Command | What it does |
 | --- | --- |
-| `meltora-runner doctor --config FILE` | Checks the host, Docker, network and job image |
-| `meltora-runner status` | Shows enrollment and unsent or rejected events |
-| `meltora-runner pause` | Lets running jobs finish and starts no new ones |
-| `meltora-runner resume` | Starts taking jobs again after a pause |
-| `meltora-runner register-repository --url REPO` | Mirrors a repository for jobs |
+| `sudo meltora-runner doctor` | Checks the host, Docker, network and job image |
+| `sudo meltora-runner configure --sign-in` | Signs the runner in to another Claude or Codex account |
+| `sudo meltora-runner status` | Shows enrollment and unsent or rejected events |
+| `sudo meltora-runner pause` | Lets running jobs finish and starts no new ones |
+| `sudo meltora-runner resume` | Starts taking jobs again after a pause |
+| `sudo meltora-runner register-repository --url REPO` | Mirrors a repository for jobs |
 | `meltora-runner scan-agent-config` | Lists the agent configuration found in a repository |
-| `meltora-runner support-bundle` | Collects diagnostics to share with support |
+| `sudo meltora-runner support-bundle` | Collects diagnostics to share with support |
 | `meltora-runner version` | Prints the version, release channel and default control plane |
 | `sudo meltora-runner auto-update status` | Shows whether automatic updates are on |
 
-On a service host, add `--state-dir /var/lib/meltora-runner/state` and run the
-command as the `meltora-runner` user. The full list is in
+On a packaged install, `sudo` runs these as the `meltora-runner` user with its
+state folder and private Docker. The full list is in
 [docs/operations.md](docs/operations.md#commands).
 
 ## Updates
@@ -244,9 +240,11 @@ and turned off its lingering (`sudo loginctl disable-linger meltora-runner`).
 
 ## Troubleshooting
 
-1. **`doctor` says `docker-mode` is rootful or unavailable.** `runuser` does
-   not set the runner user's runtime folder. Pass `XDG_RUNTIME_DIR` and
-   `DOCKER_HOST` as in the [quick start](#quick-start).
+1. **`doctor` says `docker-mode` is rootful or unavailable.** Run the
+   command with `sudo meltora-runner …` so it uses the runner's private
+   Docker. If it still fails, rerun the installer; it repairs the rootless
+   Docker setup. Every failed check is explained in
+   [docs/setup.md](docs/setup.md#what-a-failed-check-means).
 2. **`enroll requires --url (this build has no default control plane)`.** Your
    build has no built-in control plane address. Add `--url` with your control
    plane address.
@@ -262,9 +260,9 @@ and turned off its lingering (`sudo loginctl disable-linger meltora-runner`).
 For anything else, start with:
 
 ```sh
-sudo runuser -u meltora-runner -- meltora-runner status --state-dir /var/lib/meltora-runner/state
+sudo meltora-runner status
 sudo journalctl -u meltora-runner
-sudo runuser -u meltora-runner -- meltora-runner support-bundle --state-dir /var/lib/meltora-runner/state
+sudo meltora-runner support-bundle
 ```
 
 More tips are in [docs/TESTING.md](docs/TESTING.md#troubleshooting).

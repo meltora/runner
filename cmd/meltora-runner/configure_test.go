@@ -93,6 +93,8 @@ type configureHarness struct {
 	gateway  string
 	output   *bytes.Buffer
 	slept    []time.Duration
+	signIn   func(providerSignInRequest) error
+	doctor   func(stateDir string) error
 }
 
 func newConfigureHarness(t *testing.T) *configureHarness {
@@ -132,6 +134,8 @@ func (h *configureHarness) run(input string, terminal bool, args ...string) erro
 			h.slept = append(h.slept, d)
 			return nil
 		},
+		signIn: h.signIn,
+		doctor: h.doctor,
 	})
 }
 
@@ -177,7 +181,7 @@ func TestConfigureNonInteractiveWritesPrivateFilesAndNeverAnchorsPackKeys(t *tes
 		t.Fatalf("local = %+v", local)
 	}
 	out := h.output.String()
-	for _, want := range []string{h.runnerID, "docker", configureJobImage, "Provider: Claude Code", "1 included", "1 omitted", "Platform trust: no signed key set delivered yet", "CLAUDE_CONFIG_DIR", "Start the runner with: meltora-runner start"} {
+	for _, want := range []string{h.runnerID, "docker", configureJobImage, "Provider: Claude Code", "1 included", "1 omitted", "Platform trust: no signed key set delivered yet", "CLAUDE_CONFIG_DIR", "Start the runner with: meltora-runner start --state-dir"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output missing %q:\n%s", want, out)
 		}
@@ -255,15 +259,21 @@ func TestConfigureInteractiveAsksOnlyLocalQuestions(t *testing.T) {
 	h := newConfigureHarness(t)
 	key := newConfigurePackKey(t, "pack-key-1")
 	h.respond(http.StatusOK, configureDelivery(t, h.runnerID, "docker", key))
-	if err := h.run("/home/runner/.claude-work\n\n", true); err != nil {
+	if err := h.run("", true); err != nil {
 		t.Fatal(err)
 	}
 	local := h.local(t)
-	if local.ProviderEnvironment["claude"]["CLAUDE_CONFIG_DIR"] != "/home/runner/.claude-work" || len(local.ProviderBinaries) != 0 {
+	if local.ProviderEnvironment["claude"]["CLAUDE_CONFIG_DIR"] != providerLoginDir(h.stateDir, "claude") || len(local.ProviderBinaries) != 0 {
 		t.Fatalf("local = %+v", local)
 	}
-	if strings.Contains(h.output.String(), "/home/runner/.claude-work") {
-		t.Fatal("environment value was echoed")
+	out := h.output.String()
+	for _, absent := range []string{"Where is", "CLAUDE_CONFIG_DIR for", "Sign in to"} {
+		if strings.Contains(out, absent) {
+			t.Fatalf("asked %q:\n%s", absent, out)
+		}
+	}
+	if !strings.Contains(out, "Claude Code is not signed in yet. Sign in with: meltora-runner configure --sign-in --state-dir") {
+		t.Fatalf("output:\n%s", out)
 	}
 }
 
@@ -285,14 +295,14 @@ func TestConfigureDirectRequiresHostAcknowledgement(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	assertNoConfigurationFiles(t, h.stateDir)
-	if err := h.run("\n\nno\n", true); err == nil {
+	if err := h.run("\nno\n", true); err == nil {
 		t.Fatal("direct accepted without typed confirmation")
 	}
 	assertNoConfigurationFiles(t, h.stateDir)
 	if !strings.Contains(h.output.String(), "not sandboxed") {
 		t.Fatalf("no warning:\n%s", h.output.String())
 	}
-	if err := h.run("\n\ndirect\n", true); err != nil {
+	if err := h.run("\ndirect\n", true); err != nil {
 		t.Fatal(err)
 	}
 	if !h.local(t).AcknowledgeDirect {

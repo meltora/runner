@@ -10,12 +10,21 @@ import (
 	"encoding/json"
 	"errors"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	v1 "github.com/example/app-runner/api/runner/v1"
 	"github.com/example/app-runner/internal/isolation"
 )
+
+func TestCollectAlwaysReportsTheDirectSupervisor(t *testing.T) {
+	d := fakeDetector()
+	d.LookPath = func(string) (string, error) { return "", errors.New("not found") }
+	if got := d.Collect(context.Background()).Supervisors; !slices.Equal(got, []string{"direct"}) {
+		t.Fatalf("Supervisors = %v", got)
+	}
+}
 
 func fakeDetector() *Detector {
 	d := New(
@@ -71,7 +80,7 @@ func TestCollect(t *testing.T) {
 	if openCode.ManagedHooksSupported || openCode.ManagedHooksVersion != "" || len(openCode.ManagedHookEvents) != 0 {
 		t.Fatalf("OpenCode must not claim managed hook events: %+v", openCode)
 	}
-	if len(m.Supervisors) != 1 || m.Supervisors[0] != "tmux" {
+	if !slices.Equal(m.Supervisors, []string{"tmux", "direct"}) {
 		t.Fatalf("Supervisors = %v", m.Supervisors)
 	}
 	if m.Labels["pool"] != "test" {

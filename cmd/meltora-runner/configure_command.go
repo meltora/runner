@@ -19,11 +19,6 @@ import (
 
 const configureFlagHelp = "--non-interactive together with --provider-env NAME=VALUE, --provider-binary PATH and --acknowledge-direct as needed"
 
-var providerEnvironmentPrompts = map[string]string{
-	"claude": "CLAUDE_CONFIG_DIR",
-	"codex":  "CODEX_HOME",
-}
-
 var providerDisplayNames = map[string]string{
 	"codex":    "Codex",
 	"claude":   "Claude Code",
@@ -43,6 +38,8 @@ type configureDependencies struct {
 	terminal bool
 	newFetch func(stateDir, gatewayURL string) (remoteconfig.FetchFunc, error)
 	sleep    func(context.Context, time.Duration) error
+	signIn   func(providerSignInRequest) error
+	doctor   func(stateDir string) error
 }
 
 type configureOptions struct {
@@ -55,11 +52,14 @@ type configureOptions struct {
 	acknowledgeDirect bool
 	nonInteractive    bool
 	previewHosting    string
+	signIn            bool
 }
 
 func cmdConfigure(args []string) error {
 	return cmdConfigureWithDependencies(args, configureDependencies{
 		input: os.Stdin, output: os.Stdout, terminal: stdinIsTerminal(), newFetch: newRemoteFetch,
+		signIn: systemProviderSignIn,
+		doctor: func(stateDir string) error { return cmdDoctor([]string{"--state-dir", stateDir}) },
 	})
 }
 
@@ -87,6 +87,9 @@ func parseConfigureFlags(args []string) (configureOptions, error) {
 			continue
 		case "--non-interactive":
 			opts.nonInteractive = true
+			continue
+		case "--sign-in":
+			opts.signIn = true
 			continue
 		case "--gateway", "--state-dir", "--provider-env", "--provider-binary", "--preview-hosting":
 		default:
@@ -127,6 +130,9 @@ func parseConfigureFlags(args []string) (configureOptions, error) {
 			}
 			opts.providerEnv[variable] = setting
 		}
+	}
+	if opts.signIn && opts.nonInteractive {
+		return opts, fmt.Errorf("--sign-in needs a terminal and cannot be combined with --non-interactive")
 	}
 	if opts.gateway != "" {
 		if _, err := remoteconfig.ConfigurationURL(opts.gateway); err != nil {
@@ -212,34 +218,22 @@ func cmdConfigureWithDependencies(args []string, deps configureDependencies) err
 	prompter := configurePrompter{reader: bufio.NewReader(deps.input), output: deps.output}
 	provider := delivery.Remote.Provider
 	providerName := providerDisplayName(provider)
+	signIn, signable := providerSignIns[provider]
 	if len(opts.providerEnv) > 0 {
 		local.ProviderEnvironment[provider] = opts.providerEnv
-	} else if variable, ok := providerEnvironmentPrompts[provider]; ok && interactive {
-		hint := "optional; Enter leaves it unset"
-		if local.ProviderEnvironment[provider][variable] != "" {
-			hint = "currently set; Enter keeps it, - clears it"
-		}
-		answer, err := prompter.ask(fmt.Sprintf("%s for %s (%s): ", variable, providerName, hint))
-		if err != nil {
-			return err
-		}
-		switch answer {
-		case "":
-		case "-":
-			delete(local.ProviderEnvironment, provider)
-		default:
-			local.ProviderEnvironment[provider] = map[string]string{variable: answer}
-		}
+	} else if signable && local.ProviderEnvironment[provider][signIn.variable] == "" {
+		local.ProviderEnvironment[provider] = withVariable(local.ProviderEnvironment[provider], signIn.variable, providerLoginDir(opts.stateDir, provider))
 	}
 	if opts.providerBinary != "" {
 		local.ProviderBinaries[provider] = opts.providerBinary
-	} else if interactive {
-		prompt := fmt.Sprintf("Path to the %s binary (optional; press Enter to find it on PATH): ", providerName)
+	} else if interactive && delivery.Remote.Isolation == "direct" {
+		fmt.Fprintf(deps.output, "Jobs run %s directly on this computer, so the runner needs to find the program.\n", providerName)
+		prompt := fmt.Sprintf("Where is %s installed? Press Enter to find it automatically (recommended): ", providerName)
 		if saved := local.ProviderBinaries[provider]; saved != "" {
 			if !executableRegularFile(saved) {
-				fmt.Fprintf(deps.output, "The saved %s binary %s is not an executable file.\n", providerName, saved)
+				fmt.Fprintf(deps.output, "The saved %s program %s is not an executable file.\n", providerName, saved)
 			}
-			prompt = fmt.Sprintf("Path to the %s binary [current: %s] (Enter keeps it, - finds it on PATH): ", providerName, saved)
+			prompt = fmt.Sprintf("Where is %s installed? [current: %s] Press Enter to keep it, or type - to find it automatically: ", providerName, saved)
 		}
 		answer, err := prompter.ask(prompt)
 		if err != nil {
@@ -251,7 +245,7 @@ func cmdConfigureWithDependencies(args []string, deps configureDependencies) err
 			delete(local.ProviderBinaries, provider)
 		default:
 			if !filepath.IsAbs(answer) {
-				return fmt.Errorf("the %s binary path must be absolute", providerName)
+				return fmt.Errorf("the %s program path must start with /", providerName)
 			}
 			local.ProviderBinaries[provider] = answer
 		}
@@ -292,8 +286,100 @@ func cmdConfigureWithDependencies(args []string, deps configureDependencies) err
 		fmt.Fprintf(deps.output, "Provider environment for %s: %s\n", providerName, strings.Join(names, ", "))
 	}
 	fmt.Fprintln(deps.output, previewHostingSummary(merged.Config.PreviewHosting))
-	fmt.Fprintf(deps.output, "Start the runner with: meltora-runner start%s\n", stateDirArgument(opts))
+	if signable {
+		loginDir := merged.Config.ProviderEnvironment[provider][signIn.variable]
+		if err := offerProviderSignIn(deps, prompter, opts, interactive, provider, loginDir, delivery.Remote.JobImage); err != nil {
+			return err
+		}
+	}
+	if deps.doctor != nil {
+		fmt.Fprintln(deps.output, "Checking this host…")
+		if err := deps.doctor(opts.stateDir); err != nil {
+			return fmt.Errorf("the configuration is saved, but a check failed; fix it, then run %s", doctorHint(opts))
+		}
+	}
+	fmt.Fprintf(deps.output, "Start the runner with: %s\n", startHint(opts))
 	return nil
+}
+
+func withVariable(variables map[string]string, name, value string) map[string]string {
+	out := make(map[string]string, len(variables)+1)
+	for key, existing := range variables {
+		out[key] = existing
+	}
+	out[name] = value
+	return out
+}
+
+func packagedStateDirInUse(opts configureOptions) bool {
+	return opts.stateDir == packagedStateDir
+}
+
+func startHint(opts configureOptions) string {
+	if packagedStateDirInUse(opts) {
+		return "sudo meltora-runner start"
+	}
+	return "meltora-runner start" + stateDirArgument(opts)
+}
+
+func doctorHint(opts configureOptions) string {
+	if packagedStateDirInUse(opts) {
+		return "sudo meltora-runner doctor"
+	}
+	return "meltora-runner doctor --state-dir " + shellQuote(opts.stateDir)
+}
+
+func signInHint(opts configureOptions) string {
+	if packagedStateDirInUse(opts) {
+		return "sudo meltora-runner configure --sign-in"
+	}
+	return "meltora-runner configure --sign-in" + stateDirArgument(opts)
+}
+
+func offerProviderSignIn(deps configureDependencies, prompter configurePrompter, opts configureOptions, interactive bool, provider, loginDir, image string) error {
+	spec := providerSignIns[provider]
+	name := providerDisplayName(provider)
+	ready := providerLoginReady(provider, loginDir)
+	if ready && !opts.signIn {
+		fmt.Fprintf(deps.output, "%s: signed in with the runner's own login. To use another account, run: %s\n", name, signInHint(opts))
+		return nil
+	}
+	if !interactive || deps.signIn == nil {
+		fmt.Fprintf(deps.output, "%s is not signed in yet. Sign in with: %s\n", name, signInHint(opts))
+		return nil
+	}
+	fmt.Fprintf(deps.output, "The runner uses its own %s login. Sign in with the %s account whose subscription should pay for this runner's jobs; this does not touch your own %s login on this computer.\n", name, spec.account, name)
+	if !opts.signIn {
+		answer, err := prompter.ask(fmt.Sprintf("Sign in to %s now? [Y/n] (Enter means yes): ", name))
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(strings.ToLower(answer), "n") {
+			fmt.Fprintf(deps.output, "Skipped. Jobs cannot use %s until you sign in with: %s\n", name, signInHint(opts))
+			return nil
+		}
+	}
+	fmt.Fprintln(deps.output, "Starting a short-lived container from the job image for the sign-in. It may use the normal Docker network only during the sign-in and is removed right after. The first run downloads the job image, which can take a few minutes.")
+	fmt.Fprintln(deps.output, signInInstructions(provider))
+	err := deps.signIn(providerSignInRequest{
+		provider: provider, image: image, loginDir: loginDir,
+		stdin: deps.input, stdout: deps.output, stderr: deps.output,
+	})
+	if err != nil {
+		return fmt.Errorf("%w; the rest of the configuration is saved, so try again with: %s", err, signInHint(opts))
+	}
+	if !providerLoginReady(provider, loginDir) {
+		return fmt.Errorf("the %s sign-in finished without a usable login; try again with: %s", name, signInHint(opts))
+	}
+	fmt.Fprintf(deps.output, "Signed in to %s. The login is stored in %s and only the runner can read it.\n", name, loginDir)
+	return nil
+}
+
+func signInInstructions(provider string) string {
+	if provider == "codex" {
+		return "Open the link it shows in any browser, sign in, and enter the code it shows."
+	}
+	return "Open the link it shows in any browser, sign in, then paste the code you get back here."
 }
 
 func startingLocal(opts configureOptions) (remoteconfig.Local, error) {

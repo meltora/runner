@@ -155,21 +155,36 @@ grep -Fqx 'useradd --system --home-dir /var/lib/meltora-runner --shell /usr/sbin
 grep -Fqx 'systemctl enable --now meltora-runner-updater.socket' "$FAKE_LOG" || fail 'updater socket was not started'
 LEGACY_PATHS=$(cd "$TARGET" && find . -name '*our-runner*' ! -path './etc/systemd/system/our-runner.service')
 [ -z "$LEGACY_PATHS" ] || fail "fresh install created legacy paths: $LEGACY_PATHS"
-if grep -Eq '^(usermod|groupmod|loginctl)' "$FAKE_LOG"; then
-    fail 'fresh install touched account renames or linger'
+if grep -Eq '^(groupmod|usermod -l)' "$FAKE_LOG"; then
+    fail 'fresh install renamed accounts'
 fi
-[ "$(grep '^runuser' "$FAKE_LOG")" = "runuser -u meltora-runner -- install -d -m 0700 $TARGET/var/lib/meltora-runner/state" ] || \
-    fail "fresh install ran something other than creating the state directory as meltora-runner: $(grep '^runuser' "$FAKE_LOG")"
-[ ! -e "$TARGET/etc/subuid" ] && [ ! -e "$TARGET/etc/subgid" ] || fail 'fresh install touched subordinate id files'
+RUNUSER_PREFIX='runuser -u meltora-runner -- env HOME=/var/lib/meltora-runner XDG_RUNTIME_DIR=/run/user/991 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/991/bus PATH=/usr/sbin:/usr/bin:/sbin:/bin'
+assert_rootless_ran() {
+    grep -Fqx 'loginctl enable-linger meltora-runner' "$FAKE_LOG" || fail "$1: linger was not enabled for meltora-runner"
+    grep -Fqx 'systemctl start user@991.service' "$FAKE_LOG" || fail "$1: the user manager of meltora-runner was not started"
+    grep -Fqx "$RUNUSER_PREFIX $FAKE_BIN/dockerd-rootless-setuptool.sh install" "$FAKE_LOG" || fail "$1: the rootless setup tool did not run as meltora-runner: $(cat "$FAKE_LOG")"
+    grep -Fqx "$RUNUSER_PREFIX env DOCKER_HOST=unix:///run/user/991/docker.sock docker info --format {{json .SecurityOptions}}" "$FAKE_LOG" || \
+        fail "$1: rootless Docker was not verified as meltora-runner"
+}
+assert_rootless_ran 'fresh install without flags'
+for file in subuid subgid; do
+    [ "$(cat "$TARGET/etc/$file")" = 'meltora-runner:100000:65536' ] || fail "fresh install did not allocate /etc/$file: $(cat "$TARGET/etc/$file")"
+done
+assert_output_line "$OUTPUT" 'rootless Docker is running for meltora-runner at unix:///run/user/991/docker.sock' 'fresh install without flags'
+if grep -q '^apt-get\|apt-get ' "$FAKE_LOG"; then
+    fail 'fresh install ran apt-get although every rootless tool was present'
+fi
 [ ! -e "$TARGET/var/lib/meltora-runner-adoption.journal" ] || fail 'fresh install wrote an adoption journal'
 printf '%s\n' "$OUTPUT" | grep -Fqx 'installed meltora-runner in /opt/meltora-runner/versions/1.2.3' || fail "install output is missing the installed line: $OUTPUT"
-[ "$(printf '%s\n' "$OUTPUT" | sed -n '/^next steps:$/,$p')" = "$(printf '%s\n' 'next steps:' \
-    '  1. edit /etc/meltora-runner/config.yaml and enroll the runner' \
-    '  2. check the host as meltora-runner: sudo runuser -u meltora-runner -- env XDG_RUNTIME_DIR=/run/user/991 DOCKER_HOST=unix:///run/user/991/docker.sock meltora-runner doctor --config /etc/meltora-runner/config.yaml' \
-    '  3. start the runner: sudo systemctl start meltora-runner.service')" ] || \
-    fail "fresh install next steps do not run doctor as meltora-runner with its Docker socket: $OUTPUT"
-if printf '%s\n' "$OUTPUT" | grep -q 'our-runner'; then
-    fail "install output still names our-runner: $OUTPUT"
+NEXT_STEPS=$(printf '%s\n' 'next steps:' \
+    '  1. sudo meltora-runner enroll      (paste the one-time code from the dashboard)' \
+    '  2. sudo meltora-runner configure' \
+    '  3. sudo meltora-runner start' \
+    'step-by-step guide: https://github.com/meltora/runner/blob/main/docs/setup.md')
+[ "$(printf '%s\n' "$OUTPUT" | sed -n '/^next steps:$/,$p')" = "$NEXT_STEPS" ] || \
+    fail "fresh install next steps are not enroll, configure and start: $OUTPUT"
+if printf '%s\n' "$OUTPUT" | grep -Eq 'our-runner|runuser|XDG_RUNTIME_DIR|DOCKER_HOST=|edit /etc/meltora-runner/config.yaml|edit control_plane_url'; then
+    fail "install output still names our-runner or gives a manual incantation: $OUTPUT"
 fi
 
 printf '%s\n' operator-updater-config > "$TARGET/etc/meltora-runner/updater.yaml"
@@ -270,16 +285,6 @@ ln -s versions/1.0.0/meltora-runner-updater "$TARGET/opt/meltora-runner/updater-
 run_installer --version 2.0.0 >/dev/null
 [ "$(readlink "$TARGET/opt/meltora-runner/updater-current")" = /opt/meltora-runner/versions/1.0.0/meltora-runner-updater ] || fail 'relative updater link was not safely normalized'
 
-RUNUSER_PREFIX='runuser -u meltora-runner -- env HOME=/var/lib/meltora-runner XDG_RUNTIME_DIR=/run/user/991 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/991/bus PATH=/usr/sbin:/usr/bin:/sbin:/bin'
-
-assert_rootless_ran() {
-    grep -Fqx 'loginctl enable-linger meltora-runner' "$FAKE_LOG" || fail "$1: linger was not enabled for meltora-runner"
-    grep -Fqx 'systemctl start user@991.service' "$FAKE_LOG" || fail "$1: the user manager of meltora-runner was not started"
-    grep -Fqx "$RUNUSER_PREFIX $FAKE_BIN/dockerd-rootless-setuptool.sh install" "$FAKE_LOG" || fail "$1: the rootless setup tool did not run as meltora-runner: $(cat "$FAKE_LOG")"
-    grep -Fqx "$RUNUSER_PREFIX env DOCKER_HOST=unix:///run/user/991/docker.sock docker info --format {{json .SecurityOptions}}" "$FAKE_LOG" || \
-        fail "$1: rootless Docker was not verified as meltora-runner"
-}
-
 assert_rootless_rolled_back() {
     [ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || {
         printf '%s\n' "$BEFORE" > "$TEST_ROOT/before"
@@ -337,7 +342,7 @@ if grep -q 'dockerd-rootless-setuptool.sh install' "$FAKE_LOG"; then fail 'rootl
 grep -Fq 'docker info' "$FAKE_LOG" || fail 'an existing rootless Docker was not verified'
 
 new_host rootless-tool-fails
-run_installer --version 1.2.3 >/dev/null
+run_installer --no-rootless-docker --version 1.2.3 >/dev/null
 BEFORE=$(fake_snapshot "$TARGET")
 : > "$FAKE_LOG"
 if FAKE_FAIL='runuser*dockerd-rootless-setuptool.sh+install' run_installer --setup-rootless-docker --version 2.0.0 > "$TEST_ROOT/out" 2>&1; then
@@ -348,7 +353,7 @@ assert_rootless_rolled_back 'a failed rootless setup tool'
 grep -Fqx 'usermod --del-subuids 100000-165535 meltora-runner' "$FAKE_LOG" || fail 'the allocated subuid range was not released'
 
 new_host rootless-not-rootless
-run_installer --version 1.2.3 >/dev/null
+run_installer --no-rootless-docker --version 1.2.3 >/dev/null
 BEFORE=$(fake_snapshot "$TARGET")
 : > "$FAKE_LOG"
 if FAKE_DOCKER_ROOTLESS=0 run_installer --setup-rootless-docker --version 2.0.0 > "$TEST_ROOT/out" 2>&1; then
@@ -359,13 +364,114 @@ assert_rootless_rolled_back 'a Docker daemon that is not rootless'
 
 for point in subids docker-host; do
     new_host "rootless-fail-$point"
-    run_installer --version 1.2.3 >/dev/null
+    run_installer --no-rootless-docker --version 1.2.3 >/dev/null
     BEFORE=$(fake_snapshot "$TARGET")
     if INSTALL_TEST_HOOK="step-8-$point:fail" run_installer --setup-rootless-docker --version 2.0.0 >/dev/null 2>&1; then
         fail "failure injected at step-8-$point was ignored"
     fi
     [ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail "failure at step-8-$point did not restore the host"
 done
+
+new_host rootless-default-fails-after-start
+run_installer --version 1.2.3 >/dev/null
+BEFORE=$(fake_snapshot "$TARGET")
+: > "$FAKE_LOG"
+if FAKE_DOCKER_ROOTLESS=0 run_installer --version 2.0.0 > "$TEST_ROOT/out" 2>&1; then
+    fail 'a default upgrade accepted a Docker daemon that is not rootless'
+fi
+[ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail 'a failed default upgrade did not restore the host'
+if grep -Fqx 'systemctl stop user@991.service' "$FAKE_LOG"; then
+    fail 'a failed upgrade stopped the user manager that was already running before it'
+fi
+
+new_host no-rootless
+OUTPUT=$(run_installer --no-rootless-docker --version 1.2.3)
+[ ! -e "$TARGET/etc/systemd/system/meltora-runner.service.d" ] || fail 'an opt-out install wrote a drop-in that waits for a Docker socket the installer did not create'
+if grep -Eq '^(loginctl|usermod)|dockerd-rootless-setuptool|docker info|^systemctl start user@' "$FAKE_LOG"; then
+    fail "an opt-out install set up rootless Docker: $(cat "$FAKE_LOG")"
+fi
+[ ! -e "$TARGET/etc/subuid" ] && [ ! -e "$TARGET/etc/subgid" ] || fail 'an opt-out install touched subordinate id files'
+assert_output_line "$OUTPUT" 'skipped the rootless Docker setup (--no-rootless-docker); before starting, run a rootless Docker daemon for meltora-runner (UID 991) and point meltora-runner.service at it with a drop-in in /etc/systemd/system/meltora-runner.service.d/ that sets DOCKER_HOST and XDG_RUNTIME_DIR' 'opt-out install'
+[ "$(printf '%s\n' "$OUTPUT" | sed -n '/^next steps:$/,$p')" = "$NEXT_STEPS" ] || fail "opt-out install next steps differ: $OUTPUT"
+
+new_host no-rootless-keeps-dropin
+run_installer --version 1.2.3 >/dev/null
+OUTPUT=$(run_installer --no-rootless-docker --version 2.0.0)
+assert_dropin 'opt-out upgrade'
+assert_output_line "$OUTPUT" 'skipped the rootless Docker setup (--no-rootless-docker); kept /etc/systemd/system/meltora-runner.service.d/docker-host.conf' 'opt-out upgrade'
+
+SYSTEM_PATH="$TEST_ROOT/system-path"
+fake_system_path "$SYSTEM_PATH" dockerd-rootless-setuptool.sh newuidmap newgidmap docker runuser loginctl apt-get
+LIMITED_BIN="$TEST_ROOT/limited-bin"
+limited_host() {
+    new_host "$1"
+    shift
+    rm -rf "$LIMITED_BIN"
+    cp -R "$FAKE_BIN" "$LIMITED_BIN"
+    for tool in "$@"; do rm -f "$LIMITED_BIN/$tool"; done
+}
+docker_repository() {
+    mkdir -p "$TARGET/etc/apt/sources.list.d"
+    printf '%s\n' "$2" > "$TARGET/etc/apt/sources.list.d/$1"
+}
+run_limited() {
+    PATH="$LIMITED_BIN:$SYSTEM_PATH" FAKE_APT_BIN="$LIMITED_BIN" DESTDIR="$TARGET" \
+        sh "$INSTALLER" "$@" "$PAYLOAD/meltora-runner" "$PAYLOAD/meltora-runner-updater"
+}
+expect_prerequisite_refusal() {
+    description=$1
+    message=$2
+    shift 2
+    BEFORE=$(fake_snapshot "$TARGET")
+    if run_limited "$@" --version 1.2.3 > "$TEST_ROOT/out" 2>&1; then
+        fail "$description: the installer succeeded"
+    fi
+    grep -Fq -- "$message" "$TEST_ROOT/out" || fail "$description: missing '$message': $(cat "$TEST_ROOT/out")"
+    grep -Fq 'nothing was changed' "$TEST_ROOT/out" || fail "$description: the refusal does not say nothing was changed: $(cat "$TEST_ROOT/out")"
+    [ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail "$description: the refusal changed the host"
+    if grep -q 'apt-get' "$FAKE_LOG"; then fail "$description: apt-get ran"; fi
+}
+
+limited_host apt-installs-rootless-extras dockerd-rootless-setuptool.sh newuidmap newgidmap
+docker_repository docker.list 'deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable'
+OUTPUT=$(run_limited --version 1.2.3) || fail "apt install of the rootless prerequisites failed: $OUTPUT"
+grep -Fqx 'DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce-rootless-extras uidmap' "$FAKE_LOG" || \
+    fail "apt-get did not install docker-ce-rootless-extras and uidmap non-interactively: $(cat "$FAKE_LOG")"
+assert_output_line "$OUTPUT" 'installing docker-ce-rootless-extras uidmap with apt-get for rootless Docker (missing: dockerd-rootless-setuptool.sh newuidmap newgidmap)' 'apt install'
+grep -Fqx "$RUNUSER_PREFIX $LIMITED_BIN/dockerd-rootless-setuptool.sh install" "$FAKE_LOG" || fail "the installed rootless setup tool did not run: $(cat "$FAKE_LOG")"
+[ "$(sed -n '1p' "$FAKE_LOG")" = 'DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce-rootless-extras uidmap' ] || \
+    fail "apt-get did not run before every other change: $(cat "$FAKE_LOG")"
+
+limited_host apt-installs-uidmap-from-sources newuidmap newgidmap
+docker_repository docker.sources "$(printf '%s\n' 'Types: deb' 'URIs: https://download.docker.com/linux/ubuntu' 'Suites: noble' 'Components: stable')"
+run_limited --version 1.2.3 >/dev/null || fail 'apt install of uidmap failed'
+grep -Fqx 'DEBIAN_FRONTEND=noninteractive apt-get install -y uidmap' "$FAKE_LOG" || fail "apt-get did not install only uidmap: $(cat "$FAKE_LOG")"
+
+limited_host apt-install-fails dockerd-rootless-setuptool.sh
+docker_repository docker.list 'deb https://download.docker.com/linux/ubuntu noble stable'
+BEFORE=$(fake_snapshot "$TARGET")
+if FAKE_FAIL='DEBIAN_FRONTEND=*apt-get*' run_limited --version 1.2.3 > "$TEST_ROOT/out" 2>&1; then
+    fail 'a failed apt-get install was ignored'
+fi
+grep -Fq 'apt-get install -y docker-ce-rootless-extras failed' "$TEST_ROOT/out" || fail "a failed apt-get is not reported: $(cat "$TEST_ROOT/out")"
+[ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail 'a failed apt-get install changed the host'
+
+limited_host no-docker-repository dockerd-rootless-setuptool.sh
+docker_repository ubuntu.list '# deb https://download.docker.com/linux/ubuntu noble stable'
+expect_prerequisite_refusal 'no Docker apt repository' 'install Docker Engine from download.docker.com (https://docs.docker.com/engine/install/) and run: sudo apt-get install docker-ce-rootless-extras uidmap'
+
+limited_host no-apt dockerd-rootless-setuptool.sh newuidmap newgidmap apt-get
+expect_prerequisite_refusal 'a host without apt-get' 'this host has no apt-get'
+
+limited_host no-docker docker dockerd-rootless-setuptool.sh
+docker_repository docker.list 'deb https://download.docker.com/linux/ubuntu noble stable'
+expect_prerequisite_refusal 'a host without the docker command' 'the docker command was not found'
+
+limited_host no-loginctl loginctl
+expect_prerequisite_refusal 'a host without loginctl' 'loginctl'
+
+limited_host opt-out-without-tools dockerd-rootless-setuptool.sh newuidmap newgidmap docker loginctl apt-get
+run_limited --no-rootless-docker --version 1.2.3 > "$TEST_ROOT/out" 2>&1 || fail "an opt-out install required the rootless tools: $(cat "$TEST_ROOT/out")"
 
 new_host symlinked-root
 mkdir -p "$TEST_ROOT/symlink-target"

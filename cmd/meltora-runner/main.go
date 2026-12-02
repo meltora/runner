@@ -46,6 +46,12 @@ func runCLI(args []string) int {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 2
 	}
+	if handled, err := runPackagedRootCommand(args, systemPackagedRootDependencies()); handled {
+		if err != nil {
+			return reportCommandError(os.Stderr, err)
+		}
+		return 0
+	}
 	var err error
 	switch args[0] {
 	case "help", "--help", "-h":
@@ -112,10 +118,13 @@ setup:
   enroll --code-file FILE --url URL [--state-dir DIR]
                                                     one-time enrollment from a private file; use FILE=- to read stdin
   configure [--gateway URL] [--state-dir DIR] [--provider-env NAME=VALUE]... [--provider-binary PATH]
-            [--acknowledge-direct] [--preview-hosting on|off] [--non-interactive]
+            [--acknowledge-direct] [--preview-hosting on|off] [--non-interactive] [--sign-in]
                                                     fetch this runner's configuration from the dashboard over
                                                     its mTLS identity and ask only for local settings; without
-                                                    --gateway it uses the gateway address saved by enroll
+                                                    --gateway it uses the gateway address saved by enroll;
+                                                    --sign-in signs the runner's own provider login in again
+  on a packaged install, sudo meltora-runner enroll|configure|doctor|status runs as the meltora-runner
+  user with /var/lib/meltora-runner/state, and sudo meltora-runner start checks the host and starts the service
   doctor --state-dir DIR                           diagnostics with the fetched configuration
   doctor --config FILE                             configuration and local setup diagnostics
   doctor --url URL [--state-dir DIR]               limited enrollment/network diagnostics

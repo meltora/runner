@@ -218,6 +218,23 @@ exit 0
 EOF
     done
 
+    fake_stub apt-get <<'EOF'
+#!/bin/sh
+fake-fail-check "DEBIAN_FRONTEND=${DEBIAN_FRONTEND:-}" apt-get "$@" || exit 100
+[ "${1:-}" = install ] || exit 0
+for package in "$@"; do
+    case "$package" in
+        docker-ce-rootless-extras) tools=dockerd-rootless-setuptool.sh ;;
+        uidmap) tools='newuidmap newgidmap' ;;
+        *) continue ;;
+    esac
+    for tool in $tools; do
+        printf '#!/bin/sh\nexit 0\n' > "$FAKE_APT_BIN/$tool"
+        chmod 0755 "$FAKE_APT_BIN/$tool"
+    done
+done
+EOF
+
     fake_stub runuser <<'EOF'
 #!/bin/sh
 fake-fail-check runuser "$@" || exit 1
@@ -305,6 +322,12 @@ units="$DESTDIR/etc/systemd/system"
 marks="$DESTDIR/etc/systemd/system/.enabled"
 case "$1" in
     is-active)
+        case "$2" in
+            user@*.service)
+                uid=${2#user@}
+                [ ! -d "$DESTDIR/run/user/${uid%.service}" ] || exit 0
+                ;;
+        esac
         for active in ${FAKE_ACTIVE_UNITS:-}; do
             [ "$active" != "$2" ] || exit 0
         done
@@ -351,6 +374,22 @@ case "$1" in
 esac
 exit 0
 EOF
+}
+
+fake_system_path() {
+    farm=$1
+    shift
+    mkdir -p "$farm"
+    for directory in /usr/bin /bin /usr/sbin /sbin; do
+        for tool in "$directory"/*; do
+            name=${tool##*/}
+            [ ! -e "$farm/$name" ] && [ ! -L "$farm/$name" ] || continue
+            case " $* " in
+                *" $name "*) continue ;;
+            esac
+            ln -s "$tool" "$farm/$name"
+        done
+    done
 }
 
 fake_package() {

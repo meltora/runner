@@ -35,7 +35,25 @@ done
 
 expect_only "$RUNNER" User meltora-runner
 expect_only "$RUNNER" Group meltora-runner
-expect_only "$RUNNER" ExecStart '/opt/meltora-runner/current/meltora-runner start --config /etc/meltora-runner/config.yaml'
+expect_only "$RUNNER" ExecStart "/bin/sh -c 'if [ -f /var/lib/meltora-runner/state/runner.local.yaml ]; then exec /opt/meltora-runner/current/meltora-runner start --state-dir /var/lib/meltora-runner/state; fi; exec /opt/meltora-runner/current/meltora-runner start --config /etc/meltora-runner/config.yaml'"
+EXEC_START=$(sed -n "s/^ExecStart=\/bin\/sh -c '\(.*\)'\$/\1/p" "$RUNNER")
+EXEC_ROOT=$(mktemp -d)
+trap 'rm -rf "$EXEC_ROOT"' EXIT HUP INT TERM
+mkdir -p "$EXEC_ROOT/state"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*"\n' > "$EXEC_ROOT/meltora-runner"
+chmod 0755 "$EXEC_ROOT/meltora-runner"
+exec_start() {
+    sh -c "$(printf '%s\n' "$EXEC_START" | sed -e "s#/var/lib/meltora-runner/state#$EXEC_ROOT/state#g" -e "s#/opt/meltora-runner/current#$EXEC_ROOT#g")"
+}
+[ "$(exec_start)" = "start --config /etc/meltora-runner/config.yaml" ] || fail "ExecStart without runner.local.yaml ran: $(exec_start)"
+: > "$EXEC_ROOT/state/runner.local.yaml"
+[ "$(exec_start)" = "start --state-dir $EXEC_ROOT/state" ] || fail "ExecStart with runner.local.yaml ran: $(exec_start)"
+if command -v systemd-analyze >/dev/null 2>&1; then
+    systemd-analyze verify --man=no "$RUNNER" > "$EXEC_ROOT/verify" 2>&1 || true
+    if grep -F 'meltora-runner.service' "$EXEC_ROOT/verify" | grep -q .; then
+        fail "systemd-analyze reports a problem in meltora-runner.service: $(cat "$EXEC_ROOT/verify")"
+    fi
+fi
 expect_only "$RUNNER" StateDirectory meltora-runner
 expect_only "$RUNNER" ReadWritePaths /var/lib/meltora-runner
 expect_only "$RUNNER" ReadOnlyPaths '/opt/meltora-runner /etc/meltora-runner'

@@ -4,6 +4,7 @@ set -eu
 DEFAULT_RELEASE_REPOSITORY=__MELTORA_RUNNER_RELEASE_REPOSITORY__
 DEFAULT_RELEASE_TAG=__MELTORA_RUNNER_RELEASE_TAG__
 FIRST_MELTORA_RELEASE=v0.5.0
+ROOTLESS_OPT_OUT_RELEASE=v0.5.1
 COSIGN_VERSION=v3.0.6
 COSIGN_MAX_BYTES=268435456
 COSIGN_OIDC_ISSUER=https://token.actions.githubusercontent.com
@@ -84,7 +85,14 @@ release_core_at_least() {
     minimum_major=${minimum%%.*}
     minimum_rest=${minimum#*.}
     minimum_minor=${minimum_rest%%.*}
-    [ "$major" -gt "$minimum_major" ] || { [ "$major" -eq "$minimum_major" ] && [ "$minor" -ge "$minimum_minor" ]; }
+    patch=${rest#*.}
+    patch=${patch%%[!0-9]*}
+    minimum_patch=${minimum_rest#*.}
+    minimum_patch=${minimum_patch%%[!0-9]*}
+    [ "$major" -gt "$minimum_major" ] && return 0
+    [ "$major" -eq "$minimum_major" ] || return 1
+    [ "$minor" -gt "$minimum_minor" ] && return 0
+    [ "$minor" -eq "$minimum_minor" ] && [ "$patch" -ge "$minimum_patch" ]
 }
 
 require_meltora_release() {
@@ -215,10 +223,11 @@ install_linux() {
     fi
     if [ "$SETUP_ROOTLESS_DOCKER" = 1 ]; then
         set -- --setup-rootless-docker "$@"
+    elif release_core_at_least "$TAG" "$ROOTLESS_OPT_OUT_RELEASE"; then
+        set -- --no-rootless-docker "$@"
     fi
+    say "Installing meltora-runner $TAG in /opt/meltora-runner/versions/$VERSION"
     as_root sh "$installer" "$@"
-    say "meltora-runner $TAG installed in /opt/meltora-runner/versions/$VERSION"
-    say "Next: run meltora-runner enroll with the one-time code from your control-plane dashboard, then meltora-runner doctor."
 }
 
 darwin_legacy_job_hint() {
@@ -263,7 +272,11 @@ RELEASE_REPOSITORY=${SETTING:-$DEFAULT_RELEASE_REPOSITORY}
 renamed_setting VERSION
 REQUESTED_TAG=$SETTING
 renamed_setting SETUP_ROOTLESS_DOCKER
-SETUP_ROOTLESS_DOCKER=${SETTING:-0}
+SETUP_ROOTLESS_DOCKER=${SETTING:-1}
+case "$SETUP_ROOTLESS_DOCKER" in
+    1|0) ;;
+    *) fail "MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER must be 1 or 0" ;;
+esac
 renamed_setting AUTO_UPDATE
 AUTO_UPDATE=${SETTING:-on}
 case "$AUTO_UPDATE" in

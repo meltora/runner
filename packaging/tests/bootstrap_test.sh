@@ -41,6 +41,7 @@ for payload in "$PAYLOAD" "$LEGACY_PAYLOAD"; do
 #!/bin/sh
 set -eu
 printf '%s\n' "$*" > "$BOOTSTRAP_TEST_MARKER"
+printf '%s\n' 'next steps:' '  3. sudo meltora-runner start'
 EOF
     chmod 0755 "$payload/packaging/install.sh"
 done
@@ -226,18 +227,19 @@ expect_success "Linux install" MELTORA_RUNNER_VERSION=v0.5.0
 grep -q -- '--version 0.5.0 ' "$MARKER" || fail "Linux install: release installer did not get the version"
 grep -q -- '/meltora-runner ' "$MARKER" || fail "Linux install: release installer did not get meltora-runner"
 grep -q -- '/meltora-runner-updater$' "$MARKER" || fail "Linux install: release installer did not get meltora-runner-updater"
-if grep -q -- '--setup-rootless-docker' "$MARKER"; then
-    fail "Linux install: rootless Docker setup requested by default"
-fi
-grep -q '^sh .*/packaging/install.sh --version 0.5.0' "$SUDO_LOG" || fail "Linux install: release installer did not run through sudo"
+grep -q -- '^--setup-rootless-docker --version 0.5.0 ' "$MARKER" || fail "Linux install: rootless Docker setup not requested by default: $(cat "$MARKER")"
+grep -q '^sh .*/packaging/install.sh --setup-rootless-docker --version 0.5.0' "$SUDO_LOG" || fail "Linux install: release installer did not run through sudo"
 [ "$(head -n 1 "$DOWNLOADS")" = https://github.com/acme/runner/releases/download/v0.5.0/meltora-runner_0.5.0_linux_amd64.tar.gz ] || \
     fail "Linux install: downloaded $(head -n 1 "$DOWNLOADS")"
 grep -q -- '--bundle' "$COSIGN_LOG" || fail "Linux install: cosign did not verify a bundle"
 grep -q -- '--certificate-identity https://github.com/acme/runner/.github/workflows/release.yml@refs/tags/v0.5.0 ' "$COSIGN_LOG" || \
     fail "Linux install: wrong signing identity: $(cat "$COSIGN_LOG")"
 grep -q -- '--certificate-oidc-issuer https://token.actions.githubusercontent.com' "$COSIGN_LOG" || fail "Linux install: wrong issuer"
-grep -Fq 'meltora-runner v0.5.0 installed in /opt/meltora-runner/versions/0.5.0' "$OUT" || fail "Linux install: missing installed line"
-grep -Fq 'meltora-runner enroll' "$OUT" || fail "Linux install: next steps do not name meltora-runner enroll"
+grep -Fq 'Installing meltora-runner v0.5.0 in /opt/meltora-runner/versions/0.5.0' "$OUT" || fail "Linux install: missing installing line"
+[ "$(tail -n 1 "$OUT")" = '  3. sudo meltora-runner start' ] || fail "Linux install: output after the release installer's next steps: $(tail -n 3 "$OUT")"
+if grep -Eq 'Next:|meltora-runner doctor' "$OUT"; then
+    fail "Linux install: bootstrap printed its own next steps besides the release installer's"
+fi
 if grep -q 'our-runner' "$OUT"; then
     fail "Linux install: output names our-runner"
 fi
@@ -276,7 +278,7 @@ if grep -q -- '--no-auto-update' "$MARKER"; then
     fail "automatic updates on: --no-auto-update was passed"
 fi
 expect_success "automatic updates off" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_AUTO_UPDATE=off
-grep -q -- '^--no-auto-update --version 0.5.0 ' "$MARKER" || fail "automatic updates off: --no-auto-update not passed: $(cat "$MARKER")"
+grep -q -- ' --no-auto-update --version 0.5.0 ' "$MARKER" || fail "automatic updates off: --no-auto-update not passed: $(cat "$MARKER")"
 expect_no_warning "automatic updates off"
 expect_success "automatic updates off with rootless Docker" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_AUTO_UPDATE=off MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER=1
 if ! grep -q -- '--setup-rootless-docker' "$MARKER" || ! grep -q -- '--no-auto-update' "$MARKER"; then
@@ -318,6 +320,17 @@ grep -Fq 'OUR_RUNNER_SETUP_ROOTLESS_DOCKER is deprecated; use MELTORA_RUNNER_SET
 expect_refusal "rootless Docker names differ" \
     'set only MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER; OUR_RUNNER_SETUP_ROOTLESS_DOCKER is deprecated and differs' \
     MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER=1 OUR_RUNNER_SETUP_ROOTLESS_DOCKER=0
+expect_success "rootless Docker opt-out" MELTORA_RUNNER_VERSION=v1.0.0 MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER=0
+grep -q -- '^--no-rootless-docker --version 1.0.0 ' "$MARKER" || fail "rootless Docker opt-out: --no-rootless-docker not passed: $(cat "$MARKER")"
+expect_success "rootless Docker opt-out on a release without the flag" MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER=0
+if grep -q -- 'rootless-docker' "$MARKER"; then
+    fail "rootless Docker opt-out on v0.5.0: passed a rootless flag its installer does not need or know: $(cat "$MARKER")"
+fi
+for value in yes true 2; do
+    expect_refusal "rootless Docker $value" 'MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER must be 1 or 0' \
+        MELTORA_RUNNER_VERSION=v0.5.0 MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER="$value"
+    expect_no_download "rootless Docker $value"
+done
 
 for tag in v0.5.0-develop.1 v1.0.0; do
     expect_success "release $tag" MELTORA_RUNNER_VERSION=$tag
