@@ -83,8 +83,9 @@ expect_line "$SOCKET" 'SocketGroup=meltora-runner'
 expect_line "$SOCKET" 'SocketMode=0660'
 expect_line "$SOCKET" 'FileDescriptorName=control'
 
-expect_only "$UPDATER" User root
-expect_only "$UPDATER" Group root
+if grep -Eq '^(User|Group)=' "$UPDATER"; then
+    fail 'updater must not set User= or Group=: systemd then drops CAP_SETUID and preflight cannot switch to the runner user'
+fi
 expect_only "$UPDATER" ExecStart '/opt/meltora-runner/updater-current serve --config /etc/meltora-runner/updater.yaml'
 expect_only "$UPDATER" StateDirectory meltora-runner-updater
 expect_only "$UPDATER" ReadWritePaths '/opt/meltora-runner /var/lib/meltora-runner-updater'
@@ -97,7 +98,7 @@ expect_line "$UPDATER" 'Sockets=meltora-runner-updater.socket'
 expect_line "$UPDATER" 'ProtectSystem=strict'
 expect_line "$UPDATER" 'NoNewPrivileges=true'
 expect_line "$UPDATER" 'CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL'
-expect_line "$UPDATER" 'AmbientCapabilities='
+expect_line "$UPDATER" 'AmbientCapabilities=CAP_SETUID CAP_SETGID CAP_KILL'
 if grep -Eq '^CapabilityBoundingSet=.*CAP_SYS_PTRACE' "$UPDATER"; then
     fail 'updater must not receive process-inspection capability'
 fi

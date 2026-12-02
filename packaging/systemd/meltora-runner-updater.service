@@ -9,8 +9,6 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-User=root
-Group=root
 ExecStart=/opt/meltora-runner/updater-current serve --config /etc/meltora-runner/updater.yaml
 Sockets=meltora-runner-updater.socket
 Restart=on-failure
@@ -35,7 +33,7 @@ ProcSubset=pid
 MemoryDenyWriteExecute=true
 LockPersonality=true
 CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL
-AmbientCapabilities=
+AmbientCapabilities=CAP_SETUID CAP_SETGID CAP_KILL
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectKernelLogs=true

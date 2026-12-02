@@ -169,10 +169,14 @@ func (c *Coordinator) extractArchive(path, dst string) error {
 			return err
 		}
 		n, copyErr := io.CopyN(out, tr, h.Size)
+		chmodErr := out.Chmod(0o755)
 		syncErr := out.Sync()
 		closeErr := out.Close()
 		if copyErr != nil || n != h.Size {
 			return fmt.Errorf("extract %q: truncated", h.Name)
+		}
+		if chmodErr != nil {
+			return chmodErr
 		}
 		if syncErr != nil {
 			return syncErr
