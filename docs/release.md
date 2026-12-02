@@ -14,7 +14,7 @@ top-level regular binaries, matching the privileged extractor's closed
 allowlist. Release archives include SBOMs and checksums;
 GoReleaser signs the checksum with
 Cosign and publishes `checksums.txt.sigstore.json`. The checksum also covers the
-published `install.sh`. The installer requires the bundle identity to match this
+published `install.sh`. Promotion and the installer require the bundle identity to match this
 repository's tag-triggered `release.yml` workflow. Like every `curl | sh`
 bootstrap, the first script is authenticated by the HTTPS installation domain;
 the release payload is then cryptographically verified before privileged code
@@ -39,6 +39,67 @@ key in `public_key_b64`. Operators manage each key's validity window
 (`not_before`, `not_after`) and optional `revoked_at` timestamp in that file.
 Keep the primary and secondary keys configured during a signing-key overlap,
 and require the matching signature threshold before retiring the old key.
+
+Use asymmetric KMS keys with key spec `ECC_NIST_P256`, usage `SIGN_VERIFY` and
+algorithm `ECDSA_SHA_256`. Fill each trust entry's `public_key_b64` from the
+matching KMS public key, for example with
+`aws kms get-public-key --query PublicKey --output text`, and check the result
+with `go run ./cmd/update-manifest check-trust packaging/update-trust.json`.
+
+## Update promotion deployment contract
+
+`.github/workflows/promote-update.yml` promotes a published GitHub release into
+the update catalog and refreshes the signature of the current pointer. It never
+promotes a draft release. Run it by hand with `mode: promote`, a `release_tag`,
+the `channel`, `min_runner` and `min_updater` (both default to `0.5.0`), and
+`halt: true` only to publish a version lower than the current pointer. A
+schedule (`17 */12 * * *`) re-signs every channel's current pointer so it never
+expires; each manifest is valid for 46 hours.
+
+Both jobs run in the `update-production` GitHub environment. Configure these
+environment variables:
+
+    UPDATE_AWS_ROLE_ARN              arn:aws:iam::<aws-account-id>:role/meltora-runner-update-promote
+    UPDATE_AWS_REGION                eu-central-1
+    UPDATE_KMS_KEY_ID_PRIMARY        alias/meltora-runner-update-2026
+    UPDATE_SIGNING_KEY_ID_PRIMARY    meltora-update-2026
+    UPDATE_KMS_KEY_ID_SECONDARY      optional, during a key overlap
+    UPDATE_SIGNING_KEY_ID_SECONDARY  optional, during a key overlap
+    UPDATE_BUCKET                    meltora-runner-updates
+    UPDATE_PUBLIC_BASE_URL           https://updates.meltora.dev
+    UPDATE_S3_ENDPOINT               https://<cloudflare-account-id>.r2.cloudflarestorage.com
+
+and these environment secrets, an R2 API token:
+
+    UPDATE_S3_ACCESS_KEY_ID
+    UPDATE_S3_SECRET_ACCESS_KEY
+
+Do not add required reviewers to `update-production`. The scheduled refresh
+runs in the same environment, so a reviewer rule would hold it until someone
+approves it and the current pointer would expire while it waits. Limit the
+environment with a deployment branch rule for the default branch instead.
+
+`UPDATE_PUBLIC_BASE_URL` is the HTTPS origin served by the bucket, with no path.
+Catalogs are published at `updates/<channel>/manifest.json` with
+`Cache-Control: no-store`; numbered manifests and artifacts under
+`updates/artifacts/<tag>/` are immutable. The shipped runner configuration reads
+`https://updates.meltora.dev/updates/<channel>/manifest.json`. The GitHub OIDC
+role needs only `kms:Sign` and `kms:Verify` on the named signing keys. The R2
+token is bucket-scoped Object Read & Write on `meltora-runner-updates`, the
+narrowest R2 permission that can upload. R2 tokens cannot be limited to a
+prefix and cannot exclude delete, so this token is able to delete objects;
+nothing in the bucket is protected from it. What is guaranteed is that the
+promote and refresh jobs never send a delete:
+`packaging/tests/promote_update_test.sh` fails if the script or the workflow
+contains a delete command or if a run sends one to the fake bucket. Keep the
+token only in this environment.
+
+Promotion rejects a manifest sequence that is not strictly greater than the
+published one; there is no retry exception for the catalog pointer, and a rerun
+signs a new sequence. Only immutable objects (numbered manifests and artifacts)
+accept a retry, and only with byte-identical content; conflicting content fails
+closed. Before anything is uploaded, the signed manifest is verified against
+`packaging/update-trust.json` with `update-manifest verify`.
 
 ## Release channels
 
@@ -92,7 +153,10 @@ Cosign, verifies that signature against the release workflow identity, and
 writes the digest-pinned reference to `job-image.txt`. GoReleaser lists
 `job-image.txt` in `checksums.txt`, so the reference is covered by the same
 Cosign bundle as the archives. Put that reference in the dashboard's
-`RUNNER_DEFAULT_JOB_IMAGE`. The job image is built for the release runner's
+`RUNNER_DEFAULT_JOB_IMAGE`. GoReleaser also copies the same file into each
+Linux archive as `packaging/job-image.txt`, and
+`packaging/tests/release_artifacts_test.sh` fails the release when that copy
+differs from `.release/job-image.txt`. The job image is built for the release runner's
 architecture (linux/amd64) only.
 
 ## Version and trust gates

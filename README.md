@@ -40,9 +40,9 @@ from the Meltora app, check the host, and start the service:
 
 ```sh
 sudoedit /etc/meltora-runner/config.yaml
-sudo -u meltora-runner meltora-runner enroll --state-dir /var/lib/meltora-runner
+sudo runuser -u meltora-runner -- meltora-runner enroll --state-dir /var/lib/meltora-runner/state
 runner_uid=$(id -u meltora-runner)
-sudo -u meltora-runner env XDG_RUNTIME_DIR=/run/user/$runner_uid \
+sudo runuser -u meltora-runner -- env XDG_RUNTIME_DIR=/run/user/$runner_uid \
   DOCKER_HOST=unix:///run/user/$runner_uid/docker.sock \
   meltora-runner doctor --config /etc/meltora-runner/config.yaml
 sudo systemctl start meltora-runner
@@ -55,8 +55,10 @@ line per check; fix every `[FAIL]` line before you start the service.
 
 - Linux on amd64 or arm64, with systemd. This is the only production target.
 - Rootless Docker owned by the runner's own user. The installer can set it up
-  for you (see below); that needs `dockerd-rootless-setuptool.sh` (from
-  `docker-ce-rootless-extras`) and `machinectl` (from `systemd-container`).
+  for you (see below); that needs `dockerd-rootless-setuptool.sh`, `docker`,
+  `newuidmap`, `newgidmap`, `runuser` and `loginctl` (from
+  `docker-ce-rootless-extras` and `uidmap`). On Ubuntu 24.04, rootlesskit may
+  need an AppArmor profile; if the setup fails, the installer rolls back.
 - `curl`, `tar` and `sudo`.
 - Git 2.29 or newer for preview deploys.
 - Outbound HTTPS access to your Meltora control plane.
@@ -72,7 +74,8 @@ curl -fsSL https://meltora.dev/install.sh | sh
 
 The script detects your system, downloads the release archive, verifies it,
 and installs it under `/opt/meltora-runner`. It links the command to
-`/usr/bin/meltora-runner`, creates the `meltora-runner` system user, and
+`/usr/bin/meltora-runner`, creates the `meltora-runner` system user (home
+`/var/lib/meltora-runner`, state in `/var/lib/meltora-runner/state`), and
 installs the systemd units. Your existing configuration and state are kept.
 
 Options, passed as environment variables:
@@ -80,18 +83,29 @@ Options, passed as environment variables:
 ```sh
 curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_VERSION=v0.5.0 sh
 curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_SETUP_ROOTLESS_DOCKER=1 sh
+curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_AUTO_UPDATE=off sh
+curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_JOB_IMAGE=REF sh
 ```
+
+The service gets its rootless Docker socket from the drop-in
+`/etc/systemd/system/meltora-runner.service.d/docker-host.conf`, which also
+waits up to 90 seconds for the Docker API before the runner starts.
+
+### Job image
+
+On a fresh install, or when `job_image` still holds the `registry.example.com`
+placeholder, the installer sets it to the release's own job image
+(`packaging/job-image.txt`). It never changes a `job_image` you set. To use
+another image, pass `--job-image <ref>` to `install.sh` or set
+`MELTORA_RUNNER_JOB_IMAGE=<ref>`, pinned by `@sha256:` digest. See
+[docs/configuration.md](docs/configuration.md#job_image).
 
 ### Verify signatures
 
-Every release signs `checksums.txt` with Cosign (keyless, through GitHub
-Actions). The installer checks that signature, then the SHA-256 of the archive,
-and stops if either check fails. If Cosign is not installed, it downloads a
-pinned Cosign binary and checks that first.
-
-To check the installer itself before it runs, use the command from the
-enrollment wizard in the Meltora app. It downloads `install.sh` from the GitHub
-release and compares it with the SHA-256 in the signed `checksums.txt`. See
+Every release signs `checksums.txt` with Cosign. The installer checks that
+signature, then the SHA-256 of the archive, and stops if either check fails.
+To check `install.sh` itself before it runs, use the command from the
+enrollment wizard in the Meltora app. See
 [docs/operations.md](docs/operations.md#install-on-linux).
 
 ### Manual install from the archive
@@ -103,6 +117,9 @@ installer from it:
 sudo packaging/install.sh --setup-rootless-docker --version 0.5.0 \
   ./meltora-runner ./meltora-runner-updater
 ```
+
+Add `--no-auto-update` to install with automatic updates off, and
+`--job-image REF` to choose the job image.
 
 ### macOS (development only)
 
@@ -119,7 +136,7 @@ The release archive includes a sample launchd job,
    identity:
 
    ```sh
-   sudo -u meltora-runner meltora-runner enroll --state-dir /var/lib/meltora-runner
+   sudo runuser -u meltora-runner -- meltora-runner enroll --state-dir /var/lib/meltora-runner/state
    ```
 
    For scripts, put the code in a private file and pass
@@ -150,24 +167,45 @@ Full details, including proving a fresh host with
 | `meltora-runner scan-agent-config` | Lists the agent configuration found in a repository |
 | `meltora-runner support-bundle` | Collects diagnostics to share with support |
 | `meltora-runner version` | Prints the version, release channel and default control plane |
+| `sudo meltora-runner auto-update status` | Shows whether automatic updates are on |
 
-On a service host, add `--state-dir /var/lib/meltora-runner` and run the
+On a service host, add `--state-dir /var/lib/meltora-runner/state` and run the
 command as the `meltora-runner` user. The full list is in
 [docs/operations.md](docs/operations.md#commands).
 
 ## Updates
 
-Today you update by running the installer again. Each version is installed in
-its own folder and the switch is atomic, so a failed install leaves the old
-version in place.
+Automatic updates are on by default for the Linux system service. The
+root-owned `meltora-runner-updater` service installs each signed release in its
+own folder, switches to it atomically, and rolls back if the new runner does
+not become healthy. Check or change the setting with:
 
-The release also contains `meltora-runner-updater`, a small root-owned service
-that can install signed updates and roll back on failure. It is off after
-installation. See [docs/operations.md](docs/operations.md#updates-and-the-updater).
+```sh
+sudo meltora-runner auto-update status
+sudo meltora-runner auto-update off
+sudo meltora-runner auto-update on
+```
 
-**Planned for v0.5.0:** automatic updates that are on by default, with an
-on/off switch (`sudo meltora-runner auto-update on|off|status`). This is not
-available yet.
+To install with updates off, pass `--no-auto-update` to `install.sh` or set
+`MELTORA_RUNNER_AUTO_UPDATE=off`. A reinstall keeps the current setting, and a
+customised `/etc/meltora-runner/updater.yaml` is never overwritten.
+
+- A 0.4.x host needs one reinstall with the current installer. After that,
+  automatic updates are on unless you chose to turn them off.
+- macOS installs and runners started outside the system service never update
+  themselves. Run the installer again to update them.
+- `doctor` reports the `auto-update`, `update-manifest` and `updater` rows.
+
+To roll back by hand, turn updates off and install an older release
+(`v0.5.0` or later):
+
+```sh
+sudo meltora-runner auto-update off
+curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_VERSION=<older tag> sh
+```
+
+The host stays on that release until you turn updates on again. Details are in
+[docs/operations.md](docs/operations.md#updates-and-the-updater).
 
 ### Upgrade from our-runner
 
@@ -194,6 +232,7 @@ sudo rm -f /etc/systemd/system/meltora-runner.service \
   /etc/systemd/system/meltora-runner-updater.service \
   /etc/systemd/system/meltora-runner-updater.socket \
   /etc/tmpfiles.d/meltora-runner-updater.conf /usr/bin/meltora-runner
+sudo rm -rf /etc/systemd/system/meltora-runner.service.d
 sudo systemctl daemon-reload
 sudo rm -rf /opt/meltora-runner /etc/meltora-runner /var/lib/meltora-runner \
   /var/lib/meltora-runner-updater /var/log/meltora-runner
@@ -205,8 +244,8 @@ and turned off its lingering (`sudo loginctl disable-linger meltora-runner`).
 
 ## Troubleshooting
 
-1. **`doctor` says `docker-mode` is rootful or unavailable.** `sudo -u` does not
-   set the runner user's runtime folder. Pass `XDG_RUNTIME_DIR` and
+1. **`doctor` says `docker-mode` is rootful or unavailable.** `runuser` does
+   not set the runner user's runtime folder. Pass `XDG_RUNTIME_DIR` and
    `DOCKER_HOST` as in the [quick start](#quick-start).
 2. **`enroll requires --url (this build has no default control plane)`.** Your
    build has no built-in control plane address. Add `--url` with your control
@@ -216,15 +255,16 @@ and turned off its lingering (`sudo loginctl disable-linger meltora-runner`).
 4. **The installer stops with `our-runner.service is active`.** Drain the
    runner, stop the old services, and run the installer again (see
    [Upgrade from our-runner](#upgrade-from-our-runner)).
-5. **`doctor` warns on `git-version`.** Preview deploys need Git 2.29 or newer.
-   Other jobs still work.
+5. **`doctor` fails the `job-image` row with the `registry.example.com`
+   placeholder.** No job can start. Rerun the installer, or set a pinned
+   `job_image` (see [Job image](#job-image)).
 
 For anything else, start with:
 
 ```sh
-sudo -u meltora-runner meltora-runner status --state-dir /var/lib/meltora-runner
+sudo runuser -u meltora-runner -- meltora-runner status --state-dir /var/lib/meltora-runner/state
 sudo journalctl -u meltora-runner
-sudo -u meltora-runner meltora-runner support-bundle --state-dir /var/lib/meltora-runner
+sudo runuser -u meltora-runner -- meltora-runner support-bundle --state-dir /var/lib/meltora-runner/state
 ```
 
 More tips are in [docs/TESTING.md](docs/TESTING.md#troubleshooting).
@@ -258,7 +298,7 @@ The service reads `/etc/meltora-runner/config.yaml`. Start from
 | `control_plane_url` | Address of your Meltora control plane |
 | `state_dir` | Where the runner keeps its identity and journal |
 | `provider` | Which coding agent to use: `codex`, `claude` or `opencode` |
-| `job_image` | The job container image, pinned by `sha256` digest |
+| `job_image` | The job container image, pinned by `sha256` digest; set by the installer |
 | `job_network` | `none` (default) or `restricted` |
 | `job_memory_mb`, `job_cpus`, `job_pids` | Limits for each job container |
 

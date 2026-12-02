@@ -113,6 +113,33 @@ sudo packaging/install.sh --setup-rootless-docker --version 0.5.0 \
 sudoedit /etc/meltora-runner/config.yaml
 ```
 
+`packaging/install.sh` also accepts `--no-auto-update` (see
+[updates](#updates-and-the-updater)) and `--job-image REF` (see
+[configuration.md](configuration.md#job_image)). The bootstrap script passes
+them on from `MELTORA_RUNNER_AUTO_UPDATE=off` and `MELTORA_RUNNER_JOB_IMAGE`.
+
+The packaged Linux install uses these paths:
+
+```text
+/opt/meltora-runner                         version slots and the current link
+/etc/meltora-runner                         configuration, updater.yaml, update-trust.json
+/var/lib/meltora-runner                     home of the meltora-runner account
+/var/lib/meltora-runner/state               runner state
+/var/lib/meltora-runner-updater             updater transaction state (root only)
+/etc/systemd/system/meltora-runner.service.d/docker-host.conf
+                                            Docker host for the system service
+```
+
+The service reads its Docker host from the drop-in, so `machinectl` is not
+needed to start or inspect it. The drop-in also waits up to 90 seconds for the
+rootless Docker API to answer before the runner starts.
+
+`--setup-rootless-docker` needs `dockerd-rootless-setuptool.sh`, `newuidmap`,
+`newgidmap`, `docker`, `runuser` and `loginctl` (Docker Engine with
+`docker-ce-rootless-extras`, and the `uidmap` package). On Ubuntu 24.04,
+`rootlesskit` may need an AppArmor profile; if the setup tool fails, the
+installer rolls back and reports it.
+
 ### Enroll and start the service
 
 Enrollment must run as the same user as the service so its identity remains
@@ -120,26 +147,27 @@ readable by the daemon and inaccessible to other users:
 
 ```sh
 sudo install -o meltora-runner -g meltora-runner -m 0600 /path/to/code \
-  /var/lib/meltora-runner/enrollment-code
-sudo -u meltora-runner /usr/bin/meltora-runner enroll \
-  --state-dir /var/lib/meltora-runner \
-  --code-file /var/lib/meltora-runner/enrollment-code \
+  /var/lib/meltora-runner/state/enrollment-code
+sudo runuser -u meltora-runner -- /usr/bin/meltora-runner enroll \
+  --state-dir /var/lib/meltora-runner/state \
+  --code-file /var/lib/meltora-runner/state/enrollment-code \
   --url https://control-plane.example.com
-sudo rm /var/lib/meltora-runner/enrollment-code
+sudo rm /var/lib/meltora-runner/state/enrollment-code
 
 runner_uid=$(id -u meltora-runner)
-sudo -u meltora-runner env XDG_RUNTIME_DIR=/run/user/$runner_uid \
+sudo runuser -u meltora-runner -- env XDG_RUNTIME_DIR=/run/user/$runner_uid \
   DOCKER_HOST=unix:///run/user/$runner_uid/docker.sock \
   /usr/bin/meltora-runner doctor --config /etc/meltora-runner/config.yaml
 sudo systemctl start meltora-runner
 sudo systemctl status meltora-runner
 ```
 
-`sudo -u` does not set the runner user's runtime directory, so without these
-two variables `doctor` reaches the system Docker socket and reports
-`docker-mode` as rootful or unavailable. The service sets the same
-`DOCKER_HOST` in its unit. For a manually configured rootless daemon, confirm
-the service's `DOCKER_HOST` matches the socket created for the `meltora-runner` UID.
+`runuser` and `sudo -u` do not set the runner user's runtime directory, so
+without these two variables `doctor` reaches the system Docker socket and
+reports `docker-mode` as rootful or unavailable. The service sets the same
+`DOCKER_HOST` in its `docker-host.conf` drop-in. For a manually configured
+rootless daemon, confirm the drop-in's `DOCKER_HOST` matches the socket created
+for the `meltora-runner` UID.
 
 Preview deploys from a build job (`platform_deploy_preview`) need host Git 2.29
 or newer. The runner imports unpushed job commits into the repository mirror
@@ -162,11 +190,11 @@ sudo sh packaging/scripts/fresh-host-doctor.sh --version v0.5.0 \
 ```
 
 It requires Ubuntu and the rootless prerequisites (`docker-ce`,
-`docker-ce-rootless-extras`, `uidmap`, `systemd-container`), checks the
+`docker-ce-rootless-extras`, `uidmap`), checks the
 installer SHA-256, installs the pinned version with rootless Docker setup,
 checks that the installed binary is that release build, enrolls with the
 one-time code, and runs `doctor` with the runner user's rootless socket
-(`--state-dir /var/lib/meltora-runner` by default, or `--config FILE`). It passes
+(`--state-dir /var/lib/meltora-runner/state` by default, or `--config FILE`). It passes
 only when `doctor` exits 0, prints no `[FAIL]` line, and reports
 `docker-mode: rootless docker`. Warnings are listed but do not fail it. It
 hashes and runs a private root-owned copy of the installer, and removes that
@@ -194,8 +222,12 @@ its place.
 ## Upgrade from `our-runner`
 
 Releases before v0.5.0 used the name `our-runner`. Signed automatic updates do
-not cross this rename. Upgrade an existing runner by draining it in the
-dashboard, stopping it, and running the new installer.
+not cross this rename: a 0.4.x host needs one reinstall with the current
+bootstrap script before it can update itself. Upgrade an existing runner by
+draining it in the dashboard, stopping it, and running the new installer.
+The upgrade replaces the old default `updater.yaml` with the shipped one, so
+automatic updates are on afterwards unless you pass `--no-auto-update` or set
+`MELTORA_RUNNER_AUTO_UPDATE=off`.
 
 On Linux, `packaging/install.sh` adopts an existing `our-runner` install
 (`/etc/our-runner`, `/var/lib/our-runner`, `/opt/our-runner`,
@@ -210,8 +242,13 @@ It then renames the user and group to `meltora-runner` with the same UID and
 GID, moves `/var/lib/our-runner`, `/var/lib/our-runner-updater`,
 `/var/log/our-runner` and `/etc/our-runner` to their `meltora-runner` paths,
 updates the path prefixes in `config.yaml` and `updater.yaml`, and installs the
-new units. `our-runner.service` stays an alias of `meltora-runner.service` until
-the next minor release. Each step is recorded first in
+new units. When the old `state_dir` was the default `/var/lib/our-runner`, the
+runner state moves into `/var/lib/meltora-runner/state`, and
+`/var/lib/meltora-runner` stays the home of the `meltora-runner` account with
+its rootless Docker data and dot directories unchanged. A 0.4.4 packaged
+install could not start because its `state_dir` was the runner user's home;
+this layout fixes that. `our-runner.service` stays an alias of
+`meltora-runner.service` until the next minor release. Each step is recorded first in
 `/var/lib/meltora-runner-adoption.journal`, so a failure rolls the host back to
 the exact old layout, and an interrupted run is rolled back before the next
 attempt. The enrollment identity moves unchanged, so the runner keeps its
@@ -363,6 +400,7 @@ meltora-runner resume [--state-dir DIR]
 meltora-runner register-repository --url URL [--state-dir DIR]
 meltora-runner scan-agent-config [--config REPOSITORY_PATH]
 meltora-runner support-bundle [--state-dir DIR]
+meltora-runner auto-update status|on|off           # on and off need sudo; Linux system service only
 meltora-runner version                             # version, release channel, default control plane
 meltora-runner help
 ```
@@ -412,59 +450,115 @@ daemon rebuilds it on its next start.
 
 ## Updates and the updater
 
-Automatic updates use a separate root-owned, socket-activated service. The
-runner may request an update through
-`/run/meltora-runner-updater/control.sock`, but it cannot write `/opt/meltora-runner`,
-`/etc/meltora-runner`, `/usr/bin`, or the updater's state. The updater receives the
-systemd listener on file descriptor 3, checks the signed release policy, stages
-both executables in a new immutable version slot, preflights them, drains active
-work, and atomically moves `current`. The new runner must become healthy within
-the configured deadline. Only after that proof does it atomically promote
-`updater-current` to the same slot. Until then, recovery continues executing the
-previously proven updater binary, so a broken candidate cannot replace the code
-responsible for rolling it back. On failure the updater restores the previous
-runner slot without promoting the candidate updater. Interrupted transactions
-are recovered from root-only state in `/var/lib/meltora-runner-updater`.
+Automatic updates are on by default. A new Linux install sets `enabled: true`
+in `/etc/meltora-runner/updater.yaml` and follows the channel the binary was
+built for. To install with updates off, pass `--no-auto-update` to
+`packaging/install.sh` or set `MELTORA_RUNNER_AUTO_UPDATE=off` for the
+bootstrap script. Reinstalling or upgrading a 0.5 host keeps its current
+setting, and a customised `updater.yaml` is never overwritten. A host installed
+by a 0.4.x installer has the old default file, so the upgrade replaces it with
+the shipped one and updates are on unless you pass `--no-auto-update` or set
+`MELTORA_RUNNER_AUTO_UPDATE=off`.
 
-Updates are deliberately disabled after installation. Provision the required
-trusted release keys in `/etc/meltora-runner/update-trust.json`, review the allowed
-origin and channel in `/etc/meltora-runner/updater.yaml`, then set `enabled: true`.
-Both files are root-owned and mode `0600`. Threshold signatures, key validity
-and revocation, manifest lifetime and sequence, target OS/architecture, size
-limits, content digests, and downgrade protection against the root-owned active
-runner slot are checked before activation. This remains correct when
-`current` and the older recovery-safe `updater-current` intentionally differ.
-Multiple slots are retained so rollback does not depend on downloading an older
-release.
+Automatic updates only cover the Linux system service. A 0.4.x host needs one
+reinstall with the current bootstrap script before it can update itself. A
+macOS install, and a runner started outside the system service (for example a
+binary run from a user's home directory), never updates itself; upgrade it by
+rerunning the bootstrap script.
 
-After provisioning trust and enabling the updater, start its persistent recovery
-process so an interrupted activation or missed health deadline is handled even
-when the runner cannot reconnect:
+Check or change the setting on a host:
 
 ```sh
-sudo systemctl restart meltora-runner-updater.service
-sudo systemctl status meltora-runner-updater.service meltora-runner-updater.socket
+meltora-runner auto-update status
+sudo meltora-runner auto-update on
+sudo meltora-runner auto-update off
 ```
 
-The service is enabled at installation for boot-time transaction recovery. With
-`enabled: false` it exits cleanly without changing the installed release.
+`status` does not need root, but it must be able to read `updater.yaml`, so
+run it with `sudo` or as the `meltora-runner` user. It prints whether updates are on, the channel and manifest origin, the
+updater phase and installed version, and the last release that was rolled
+back. `on` validates the configuration and the trust file before it writes
+anything, then restarts `meltora-runner-updater.service`. `off` refuses while
+an update is in progress, including while the runner drains work for one; it
+does not cancel the update, so run it again when the update finishes. `on`
+also refuses an `updater.yaml` that is not owned by root; rerun the installer
+to repair it. Turning updates on again does not retry a release that was
+rolled back on this host; that release stays suppressed until a newer one
+installs and proves healthy.
+
+To go back to an older release by hand, turn updates off first, then rerun the
+bootstrap script with the older tag. The older tag must be `v0.5.0` or later;
+the bootstrap script refuses earlier tags and points to that release's own
+installer:
+
+```sh
+sudo meltora-runner auto-update off
+curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_VERSION=<older tag> sh
+```
+
+The host stays on that release while updates are off. Turning them on again
+moves it forward to the current release of its channel.
+
+`meltora-runner doctor` reports three rows:
+
+- `auto-update`: on or off, the channel and the manifest origin.
+- `update-manifest`: the newest signed release, who signed it and until when
+  the signature is valid, or why the manifest was refused.
+- `updater`: idle with the installed version, an update in progress, the last
+  rolled-back release, or that the updater is not answering.
+
+An expired manifest or an unreachable update origin is a warning: updates
+pause until the platform re-signs the manifest. An untrusted signature, a wrong
+channel, a downgrade or a replayed manifest is a failure.
+
+Updates run in a separate root-owned, socket-activated service. The runner may
+request an update through `/run/meltora-runner-updater/control.sock`, but it
+cannot write `/opt/meltora-runner`, `/etc/meltora-runner`, `/usr/bin` or the
+updater's state. Each request names the platform's update ID and the version
+it targets; the updater refuses a signed manifest that offers any other
+version. The runner and root can also ask the updater for its state through an
+`inspect` request. It changes nothing itself, but if a new runner missed its
+health deadline, any status read, including `inspect`, completes that
+rollback. The updater receives the systemd listener on file descriptor 3,
+checks the signed release policy, stages both executables in a new immutable
+version slot, preflights them, drains active work and atomically moves
+`current`. The new runner must become healthy within the configured deadline.
+Only after that does the updater promote `updater-current` to the same slot.
+Until then, recovery keeps running the previously proven updater binary, so a
+broken candidate cannot replace the code responsible for rolling it back. On
+failure the updater restores the previous runner slot, records the failed
+release and suppresses its artifact digest under any later sequence.
+Interrupted transactions are recovered from root-only state in
+`/var/lib/meltora-runner-updater`.
+
+`/etc/meltora-runner/updater.yaml` and `/etc/meltora-runner/update-trust.json`
+are owned by `root:meltora-runner` with mode `0640`. The updater refuses a
+configuration whose channel or origin does not match the build. Threshold
+signatures, key validity and revocation, manifest lifetime (at most 48 hours)
+and sequence, target OS and architecture, size limits, content digests and
+downgrade protection against the root-owned active runner slot are checked
+before activation. This remains correct when `current` and the older
+recovery-safe `updater-current` intentionally differ. Each refusal is reported
+to the platform with a specific error code. Several slots are retained, so a
+rollback does not depend on downloading an older release.
+
+The updater service is enabled at installation for boot-time transaction
+recovery. With `enabled: false` it exits without changing the installed
+release. To check it:
+
+```sh
+sudo systemctl status meltora-runner-updater.service meltora-runner-updater.socket
+```
 
 Protocol upgrades that introduce new immutable lease or manifest fields require
 the fleet to be drained before upgrading runners. Upgrade runners first, then
 enable the matching control-plane dispatch contract. A pre-upgrade active lease
 cannot be assigned trustworthy manifest authority after the fact, so the runner
 migrates the local schema but fails closed with an operator-facing drain error
-instead of recovering that lease under guessed identity.
+instead of recovering that lease under a guessed identity.
 
-The updater service has only `CAP_SETUID`, `CAP_SETGID`, and `CAP_KILL` in its
+The updater service has only `CAP_SETUID`, `CAP_SETGID` and `CAP_KILL` in its
 capability bounding set. The first two run candidate preflight checks as the
-unprivileged runner account; `CAP_KILL` is used only to terminate that
-different-UID preflight process group if its timeout expires. It has no
-`CAP_SYS_PTRACE` or ambient capabilities.
-
-Automatic updates that are on by default, with a
-`sudo meltora-runner auto-update on|off|status` switch, are planned for v0.5.0
-and are not in this release yet. Until then, the runner does not ask the
-updater for an update by itself: updates are scheduled through the
-authenticated control plane after the daemon drains active work, and no
-control plane schedules them today. Upgrade by rerunning the installer.
+unprivileged runner account; `CAP_KILL` is used only to stop that different-UID
+preflight process group if its timeout expires. It has no `CAP_SYS_PTRACE` or
+ambient capabilities.
