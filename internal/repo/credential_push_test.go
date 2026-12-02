@@ -169,6 +169,12 @@ func prepareCredentialPushMirror(t *testing.T, m *Manager, remoteURL, caFile, br
 	trustFixtureCA(t, m, caFile)
 }
 
+func pushPreparedMirror(t *testing.T, m *Manager, remoteURL, branch string, credential PushCredential) error {
+	t.Helper()
+	sha := gitOutputForTest(t, m.mirrorDir(remoteURL), "rev-parse", "refs/heads/"+branch)
+	return m.pushCommitWithCredential(t.Context(), remoteURL, branch, sha, credential)
+}
+
 func trustFixtureCA(t *testing.T, m *Manager, caFile string) {
 	t.Helper()
 	t.Setenv("SSL_CERT_FILE", caFile)
@@ -213,7 +219,7 @@ func TestPushMirrorBranchWithCredentialOverHTTPS(t *testing.T) {
 	branch := "job/build-1/att-1"
 	prepareCredentialPushMirror(t, m, remoteURL, fixture.caFile, branch)
 
-	err := m.PushMirrorBranchWithCredential(t.Context(), remoteURL, branch, PushCredential{
+	err := pushPreparedMirror(t, m, remoteURL, branch, PushCredential{
 		Username: "x-access-token", Password: pushToken,
 	})
 	if err != nil {
@@ -259,7 +265,7 @@ func TestPushMirrorBranchWithCredentialScrubsGitErrors(t *testing.T) {
 	branch := "job/build-1/att-1"
 	prepareCredentialPushMirror(t, m, remoteURL, fixture.caFile, branch)
 
-	err := m.PushMirrorBranchWithCredential(t.Context(), remoteURL, branch, PushCredential{
+	err := pushPreparedMirror(t, m, remoteURL, branch, PushCredential{
 		Username: "x-access-token", Password: pushToken,
 	})
 	if err == nil {
@@ -280,7 +286,7 @@ func TestCredentialPushCommandKeepsTokenOutOfArgv(t *testing.T) {
 	m := NewManager(t.TempDir())
 	helper := filepath.Join(t.TempDir(), "askpass.sh")
 	remoteURL := "https://github.com/octo/example.git"
-	cmd := m.credentialPushCommand(t.Context(), remoteURL, "job/one", helper, PushCredential{
+	cmd := m.credentialPushCommand(t.Context(), remoteURL, strings.Repeat("a", 40)+":refs/heads/job/one", helper, PushCredential{
 		Username: "x-access-token", Password: pushToken,
 	})
 	for _, arg := range cmd.Args {
@@ -323,7 +329,7 @@ func TestPushMirrorBranchWithCredentialRequiresHTTPSOrigin(t *testing.T) {
 		"https://user@github.com/octo/example.git",
 		"/tmp/local.git",
 	} {
-		err := m.PushMirrorBranchWithCredential(t.Context(), remoteURL, "job/one", credential)
+		err := m.pushCommitWithCredential(t.Context(), remoteURL, "job/one", strings.Repeat("a", 40), credential)
 		if err == nil {
 			t.Fatalf("credential push accepted %q", remoteURL)
 		}
@@ -402,7 +408,7 @@ func TestCredentialPushRefusesMirrorConfigOutsideAllowList(t *testing.T) {
 			git(t, m.mirrorDir(remoteURL), "config", entry.key, entry.value)
 			beforeFixture, _ := fixture.snapshot()
 			beforeAttacker, _ := attacker.snapshot()
-			err := m.PushMirrorBranchWithCredential(t.Context(), remoteURL, branch, PushCredential{
+			err := pushPreparedMirror(t, m, remoteURL, branch, PushCredential{
 				Username: "x-access-token", Password: pushToken,
 			})
 			if err == nil || !strings.Contains(err.Error(), "credential push refused: mirror Git config sets ") {
@@ -466,19 +472,18 @@ func TestCredentialPushAllowListAcceptsProductionMirror(t *testing.T) {
 	}
 	bundle := filepath.Join(t.TempDir(), "export.bundle")
 	git(t, workspace, "bundle", "create", bundle, branch)
-	if err := m.ImportBundle(t.Context(), remoteURL, bundle, branch, strings.TrimSpace(string(head))); err != nil {
-		t.Fatalf("import bundle: %v", err)
-	}
-
-	if err := m.checkCredentialMirrorConfig(t.Context(), remoteURL, "push"); err != nil {
-		t.Fatalf("production mirror failed the allow-list: %v", err)
-	}
-	if err := m.PushMirrorBranchWithCredential(t.Context(), remoteURL, branch, PushCredential{
-		Username: "x-access-token", Password: pushToken,
+	sha := strings.TrimSpace(string(head))
+	if err := m.ImportAndPushBundle(t.Context(), remoteURL, bundle, branch, sha, func() (*PushCredential, error) {
+		if err := m.checkCredentialMirrorConfig(t.Context(), remoteURL, "push"); err != nil {
+			t.Fatalf("production mirror failed the allow-list: %v", err)
+		}
+		return &PushCredential{Username: "x-access-token", Password: pushToken}, nil
 	}); err != nil {
 		t.Fatalf("credential push from production mirror: %v", err)
 	}
-	git(t, bare, "rev-parse", "--verify", "refs/heads/"+branch)
+	if got := gitOutputForTest(t, bare, "rev-parse", "--verify", "refs/heads/"+branch); got != sha {
+		t.Fatalf("origin %s = %s, want %s", branch, got, sha)
+	}
 	if matches := filesContaining(t, mirror, pushToken); len(matches) != 0 {
 		t.Fatalf("token reached the mirror: %v", matches)
 	}
@@ -512,7 +517,7 @@ func TestCredentialPushInsteadOfNeverSendsTokenToRewrittenHost(t *testing.T) {
 	git(t, m.mirrorDir(remoteURL), "config", "url."+attacker.server.URL+"/.pushInsteadOf", fixture.server.URL+"/")
 	credential := PushCredential{Username: "x-access-token", Password: pushToken}
 
-	if err := m.PushMirrorBranchWithCredential(t.Context(), remoteURL, branch, credential); err == nil {
+	if err := pushPreparedMirror(t, m, remoteURL, branch, credential); err == nil {
 		t.Fatal("push with pushInsteadOf succeeded")
 	}
 	if requests, _ := attacker.snapshot(); requests != 0 {
@@ -523,7 +528,8 @@ func TestCredentialPushInsteadOfNeverSendsTokenToRewrittenHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := m.credentialPushCommand(t.Context(), remoteURL, branch, helper, credential)
+	refspec := gitOutputForTest(t, m.mirrorDir(remoteURL), "rev-parse", "refs/heads/"+branch) + ":refs/heads/" + branch
+	cmd := m.credentialPushCommand(t.Context(), remoteURL, refspec, helper, credential)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
@@ -556,7 +562,7 @@ func TestCredentialPushDoesNotFollowRedirectsWithToken(t *testing.T) {
 	branch := "job/build-1/att-1"
 	prepareCredentialPushMirror(t, m, remoteURL, combinedCAFile(t, redirecting, attacker), branch)
 
-	err := m.PushMirrorBranchWithCredential(t.Context(), remoteURL, branch, PushCredential{
+	err := pushPreparedMirror(t, m, remoteURL, branch, PushCredential{
 		Username: "x-access-token", Password: pushToken,
 	})
 	if err == nil {
@@ -621,7 +627,7 @@ func TestCredentialPushRefusesWorktreeAndIncludedConfig(t *testing.T) {
 			arrange(t, m.mirrorDir(remoteURL))
 			beforeFixture, _ := fixture.snapshot()
 			beforeAttacker, _ := attacker.snapshot()
-			err := m.PushMirrorBranchWithCredential(t.Context(), remoteURL, branch, PushCredential{
+			err := pushPreparedMirror(t, m, remoteURL, branch, PushCredential{
 				Username: "x-access-token", Password: pushToken,
 			})
 			if err == nil || !strings.Contains(err.Error(), "credential push refused") {

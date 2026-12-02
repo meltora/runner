@@ -23,7 +23,6 @@ import (
 	"github.com/example/app-runner/internal/isolation"
 	"github.com/example/app-runner/internal/lease"
 	"github.com/example/app-runner/internal/mcpbridge"
-	"github.com/example/app-runner/internal/previewhost"
 	"github.com/example/app-runner/internal/provider"
 	"github.com/example/app-runner/internal/redact"
 	"github.com/example/app-runner/internal/refusedrequest"
@@ -34,12 +33,13 @@ import (
 )
 
 type jobRunner struct {
-	d        *Daemon
-	job      v1.JobSpec
-	jobToken string
-	workDir  string
-	proc     supervisor.Process
-	logger   *slog.Logger
+	d         *Daemon
+	job       v1.JobSpec
+	jobToken  string
+	workDir   string
+	proc      supervisor.Process
+	logger    *slog.Logger
+	resources *jobResources
 
 	ctx                  context.Context
 	cancel               context.CancelFunc
@@ -193,7 +193,7 @@ func (d *Daemon) startJobWithReviewFeedbackContinuation(
 	if d.updateDrain != nil {
 		return rejectCommand(v1.CommandAckReasonRunnerDraining, nil)
 	}
-	if d.activeJob != nil || d.agentConfigScanCancel != nil || d.workIntakeProposalActive {
+	if d.activeJobs[job.AttemptID] != nil || !d.admitsJobLocked() {
 		return rejectCommand(v1.CommandAckReasonRunnerBusy, nil)
 	}
 	expiresAt := job.LeaseExpiresAt
@@ -243,12 +243,18 @@ func (d *Daemon) startJobWithReviewFeedbackContinuation(
 		_ = os.RemoveAll(workDir)
 		return fmt.Errorf("secure job workspace: %w", err)
 	}
+	if err := d.journal.AddLeaseDirectory(ctx, job.AttemptID, workDir); err != nil {
+		releaseLease()
+		_ = os.RemoveAll(workDir)
+		return fmt.Errorf("record job workspace: %w", err)
+	}
 	jr := &jobRunner{
 		d:                          d,
 		job:                        job,
 		jobToken:                   jobToken,
 		workDir:                    workDir,
 		logger:                     d.logger.With("job", job.JobID, "attempt", job.AttemptID),
+		resources:                  &jobResources{},
 		decisions:                  map[string]chan v1.CommandPayload{},
 		seenIdempotency:            map[string]*toolCallMemo{},
 		reviewFeedbackContinuation: continuation,
@@ -259,71 +265,25 @@ func (d *Daemon) startJobWithReviewFeedbackContinuation(
 		jr.startEvidenceReady = make(chan struct{})
 	}
 	jr.ctx, jr.cancel = context.WithCancel(context.Background())
-	d.activeJob = jr
-	go jr.run()
+	d.addActiveJobLocked(jr)
+	d.goJob(jr.run)
 	return nil
 }
 
-func (d *Daemon) cancelActiveJob(reason string) {
-	d.jobMu.Lock()
-	jr := d.activeJob
-	d.jobMu.Unlock()
-	if jr == nil {
+func (jr *jobRunner) recordDirectory(dir string) {
+	if jr.d.journal == nil {
 		return
 	}
-	jr.logger.Warn("cancelling job", "reason", reason)
-	jr.cancel()
-	jr.procMu.Lock()
-	jr.cancelled = true
-	proc := jr.proc
-	jr.procMu.Unlock()
-	if proc != nil {
-		_ = proc.Kill()
+	if err := jr.d.journal.AddLeaseDirectory(context.Background(), jr.job.AttemptID, dir); err != nil {
+		jr.logger.Warn("record job directory; startup cleanup will find it", "err", err)
 	}
-}
-
-func (d *Daemon) cancelJob(ctx context.Context, attemptID, reason string) error {
-	d.jobMu.Lock()
-	jr := d.activeJob
-	d.jobMu.Unlock()
-	if jr != nil {
-		if attemptID != "" && jr.job.AttemptID != attemptID {
-			return fmt.Errorf("attempt %s is not active", attemptID)
-		}
-		d.cancelActiveJob(reason)
-		return nil
-	}
-	current := d.leases.Current()
-	if current == nil {
-		return nil
-	}
-	if attemptID != "" && current.AttemptID != attemptID {
-		return fmt.Errorf("attempt %s does not own the recovered lease", attemptID)
-	}
-	if d.cfg.Isolation == "docker" {
-		cleanupCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		err := isolation.RemoveRunnerContainers(cleanupCtx, d.runnerID)
-		cancel()
-		if err != nil {
-			return fmt.Errorf("stop recovered job container: %w", err)
-		}
-	}
-	if attacher, ok := d.previewHostController.(previewhost.JobNetworkAttacher); ok {
-		if err := attacher.DetachJob(ctx, current.AttemptID); err != nil {
-			d.logger.Warn("recovered job preview network left for the startup sweep",
-				"network", previewhost.JobNetworkName(d.runnerID, current.AttemptID),
-				"attempt_id", current.AttemptID, "err", err)
-		}
-	}
-	if err := d.journal.ClearLease(ctx, current.AttemptID); err != nil {
-		return fmt.Errorf("clear recovered lease: %w", err)
-	}
-	d.leases.Release(current.AttemptID)
-	d.recoveredLease.Store(false)
-	return cleanupOrphanedJobState(ctx, d.cfg.StateDir, d.recoveryReclaimer())
 }
 
 func cleanupOrphanedJobState(ctx context.Context, stateDir string, reclaim func(context.Context, []string) error) error {
+	return cleanupJobState(ctx, stateDir, func(string) bool { return true }, reclaim)
+}
+
+func cleanupJobState(ctx context.Context, stateDir string, remove func(string) bool, reclaim func(context.Context, []string) error) error {
 	var errs []error
 	var leftovers, owned []string
 	for _, target := range []struct {
@@ -352,6 +312,9 @@ func cleanupOrphanedJobState(ctx context.Context, stateDir string, reclaim func(
 				continue
 			}
 			path := filepath.Join(target.dir, entry.Name())
+			if !remove(path) {
+				continue
+			}
 			leftovers = append(leftovers, path)
 			if target.jobOwned && entry.IsDir() && slices.ContainsFunc(target.ownedSuffixes, func(suffix string) bool {
 				return strings.HasSuffix(entry.Name(), suffix)
@@ -395,6 +358,7 @@ func (jr *jobRunner) run() {
 	leaseCtx, stopLeaseMonitor := context.WithCancel(ctx)
 	defer stopLeaseMonitor()
 	go jr.monitorLease(leaseCtx)
+	go jr.sampleJobResources(leaseCtx)
 	var ownership *ownershipScope
 	finish := func(outcome jobOutcome, capacityEvent *v1.ProviderCapacityExhaustedEvent) {
 		stopLeaseMonitor()
@@ -478,6 +442,7 @@ func (jr *jobRunner) run() {
 		return
 	}
 	defer func() { _ = os.RemoveAll(socketDir) }()
+	jr.recordDirectory(socketDir)
 	jr.configDir = socketDir
 	sockPath := filepath.Join(socketDir, "mcp.sock")
 	tokenPath := filepath.Join(socketDir, "job.token")
@@ -562,22 +527,23 @@ func (jr *jobRunner) run() {
 		return
 	}
 	isoPolicy := isolation.Policy{
-		WorkDir:         workDir,
-		WorkspaceRoot:   jr.workDir,
-		AgentPackDir:    jr.packDir,
-		MCPSock:         sockPath,
-		MCPTokenFile:    tokenPath,
-		MemoryMB:        d.cfg.JobMemoryMB,
-		CPUs:            d.cfg.JobCPUs,
-		PIDs:            d.cfg.JobPIDs,
-		NetworkNone:     d.cfg.JobNetwork == "none",
-		NetworkName:     d.cfg.JobNetworkName,
-		ReadOnlyFS:      isDocker,
-		ReadOnlyWorkDir: job.Kind == v1.JobKindPlan,
-		Image:           d.cfg.JobImage,
-		RunnerID:        d.runnerID,
-		AttemptID:       job.AttemptID,
-		NestedSandbox:   isDocker && adapterName != "opencode",
+		WorkDir:             workDir,
+		WorkspaceRoot:       jr.workDir,
+		AgentPackDir:        jr.packDir,
+		MCPSock:             sockPath,
+		MCPTokenFile:        tokenPath,
+		MemoryMB:            d.cfg.JobMemoryMB,
+		MemoryReservationMB: d.jobMemoryReservationMB(),
+		CPUs:                d.cfg.JobCPUs,
+		PIDs:                d.cfg.JobPIDs,
+		NetworkNone:         d.cfg.JobNetwork == "none",
+		NetworkName:         d.cfg.JobNetworkName,
+		ReadOnlyFS:          isDocker,
+		ReadOnlyWorkDir:     job.Kind == v1.JobKindPlan,
+		Image:               d.cfg.JobImage,
+		RunnerID:            d.runnerID,
+		AttemptID:           job.AttemptID,
+		NestedSandbox:       isDocker && adapterName != "opencode",
 	}
 	var jobHome string
 	var jobLogin isolation.JobHome
@@ -638,6 +604,9 @@ func (jr *jobRunner) run() {
 		}
 		jobLogin, err = isolation.PrepareHomeWithLogin(d.cfg.StateDir, job.JobID, job.AttemptID, adapterName, d.agentEnvironment(adapterName))
 		jobHome = jobLogin.Path
+		if jobHome != "" {
+			jr.recordDirectory(jobHome)
+		}
 		if err != nil {
 			finish(
 				jr.startupFailureOutcome(
@@ -924,7 +893,7 @@ func (jr *jobRunner) monitorLease(ctx context.Context) {
 				}
 				return
 			}
-			current := jr.d.leases.Current()
+			current := jr.d.leases.Get(jr.job.AttemptID)
 			now := jr.d.leaseRenewalClock()
 			if current != nil && leaseRenewalDue(now, *current) {
 				if err := jr.requestLeaseRenewal(ctx, *current, now); err != nil {

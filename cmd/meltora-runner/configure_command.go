@@ -441,6 +441,7 @@ func startingLocal(opts configureOptions) (remoteconfig.Local, error) {
 		local.AcknowledgeDirect = existing.AcknowledgeDirect
 		local.Checks = existing.Checks
 		local.PreviewHosting = existing.PreviewHosting
+		local.JobAdmissionConfig = existing.JobAdmissionConfig
 	}
 	local.ControlPlaneURL = opts.gateway
 	local.StateDir = opts.stateDir

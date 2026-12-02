@@ -53,6 +53,78 @@ exit 1`)
 	}
 }
 
+const (
+	attemptOneContainer   = "1111111111111111111111111111111111111111111111111111111111111111"
+	attemptOneTask        = "2222222222222222222222222222222222222222222222222222222222222222"
+	attemptTwoContainer   = "3333333333333333333333333333333333333333333333333333333333333333"
+	unlabelledContainer   = "4444444444444444444444444444444444444444444444444444444444444444"
+	lookalikeContainer    = "5555555555555555555555555555555555555555555555555555555555555555"
+	attemptContainerListy = attemptOneContainer + "\tattempt-1\n" +
+		attemptOneTask + "\tattempt-1-task-0123abcd\n" +
+		attemptTwoContainer + "\tattempt-2\n" +
+		unlabelledContainer + "\t\n" +
+		lookalikeContainer + "\tattempt-10\n"
+)
+
+func TestAttemptContainerSelection(t *testing.T) {
+	got, err := selectContainers(attemptContainerListy, attemptOwns("attempt-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != attemptOneContainer+","+attemptOneTask {
+		t.Fatalf("attempt-1 containers = %v", got)
+	}
+	for _, bad := range []string{"not-hex\tattempt-1\n", "0123\tattempt-1\n", attemptOneContainer + "\n"} {
+		if _, err := selectContainers(bad, attemptOwns("attempt-1")); err == nil {
+			t.Fatalf("invalid docker listing %q accepted", bad)
+		}
+	}
+}
+
+func TestAttemptContainerCleanupRemovesOnlyThatAttempt(t *testing.T) {
+	removed := filepath.Join(t.TempDir(), "removed")
+	installFakeDocker(t, `
+FAKE_DOCKER_REMOVED='`+removed+`'
+if [ "$1" = ps ]; then
+  printf '`+strings.ReplaceAll(attemptContainerListy, "\t", `\t`)+`'
+  exit 0
+fi
+if [ "$1" = rm ]; then shift 2; echo "$@" >> "$FAKE_DOCKER_REMOVED"; exit 0; fi
+exit 1`)
+	if err := RemoveAttemptContainers(context.Background(), "runner-1", "attempt-1"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(removed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := attemptOneContainer + " " + attemptOneTask + "\n"
+	if string(raw) != want {
+		t.Fatalf("removed = %q, want %q", raw, want)
+	}
+	if err := RemoveAttemptContainers(context.Background(), "runner-1", ""); err == nil {
+		t.Fatal("empty attempt accepted")
+	}
+	if err := RemoveAttemptContainers(context.Background(), "", "attempt-1"); err == nil {
+		t.Fatal("empty runner accepted")
+	}
+}
+
+func TestContainerPIDReadsTheRunningProcess(t *testing.T) {
+	installFakeDocker(t, `
+if [ "$1" = inspect ] && [ "$4" = our-runner-live ]; then echo 4242; exit 0; fi
+if [ "$1" = inspect ] && [ "$4" = our-runner-stopped ]; then echo 0; exit 0; fi
+exit 1`)
+	if pid, err := ContainerPID(context.Background(), "our-runner-live"); err != nil || pid != 4242 {
+		t.Fatalf("ContainerPID = %d, %v", pid, err)
+	}
+	for _, name := range []string{"our-runner-stopped", "our-runner-missing", "", "-f", "a b"} {
+		if _, err := ContainerPID(context.Background(), name); err == nil {
+			t.Fatalf("ContainerPID(%q) succeeded", name)
+		}
+	}
+}
+
 func TestRestrictedNetworkLabels(t *testing.T) {
 	const networkID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	installFakeDocker(t, `echo '{"Id":"`+networkID+`","Name":"runner-egress","Driver":"bridge","Scope":"local","Internal":false,"Attachable":false,"Ingress":false,"Labels":{"com.ourplatform.egress-enforced":"true","com.ourplatform.egress-policy":"policy-v1"}}'`)

@@ -9,9 +9,6 @@ import (
 	"sync"
 	"time"
 
-	v1 "github.com/example/app-runner/api/runner/v1"
-	"github.com/example/app-runner/internal/lease"
-
 	_ "modernc.org/sqlite"
 )
 
@@ -106,19 +103,6 @@ func (j *Journal) migrate() error {
 			created_at INTEGER NOT NULL,
 			acked_at INTEGER
 		);
-			CREATE TABLE IF NOT EXISTS active_lease (
-				singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-				lease_id TEXT NOT NULL,
-				job_id TEXT NOT NULL,
-				attempt_id TEXT NOT NULL,
-				kind TEXT NOT NULL,
-				manifest_id TEXT NOT NULL,
-				manifest_digest TEXT NOT NULL,
-				workflow_revision INTEGER NOT NULL,
-				fencing_token INTEGER NOT NULL,
-				acquired_at INTEGER NOT NULL,
-				expires_at INTEGER NOT NULL
-			);
 		CREATE TABLE IF NOT EXISTS tool_calls (
 			attempt_id TEXT NOT NULL,
 			tool TEXT NOT NULL,
@@ -165,7 +149,7 @@ func (j *Journal) migrate() error {
 	if err := j.ensurePreviewHostingSchema(); err != nil {
 		return err
 	}
-	return j.ensureActiveLeaseAuthorityColumns()
+	return j.ensureActiveLeasesSchema()
 }
 
 func (j *Journal) ensureActiveLeaseAuthorityColumns() error {
@@ -307,49 +291,6 @@ func (j *Journal) UnackedCount(ctx context.Context) (int, error) {
 	var n int
 	err := j.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM records WHERE acked_at IS NULL`).Scan(&n)
 	return n, err
-}
-
-func (j *Journal) SaveLease(ctx context.Context, l lease.Lease) error {
-	if !l.HasManifestAuthority() {
-		return fmt.Errorf("refuse to persist lease without immutable manifest authority")
-	}
-	_, err := j.db.ExecContext(ctx, `
-		INSERT INTO active_lease (singleton, lease_id, job_id, attempt_id, kind, manifest_id, manifest_digest, workflow_revision, fencing_token, acquired_at, expires_at)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(singleton) DO UPDATE SET
-			lease_id=excluded.lease_id, job_id=excluded.job_id, attempt_id=excluded.attempt_id, kind=excluded.kind,
-			manifest_id=excluded.manifest_id, manifest_digest=excluded.manifest_digest, workflow_revision=excluded.workflow_revision,
-			fencing_token=excluded.fencing_token, acquired_at=excluded.acquired_at, expires_at=excluded.expires_at`,
-		l.LeaseID, l.JobID, l.AttemptID, string(l.Kind), l.ManifestID, l.ManifestDigest, l.WorkflowRevision,
-		l.FencingToken, l.AcquiredAt.Unix(), l.ExpiresAt.Unix())
-	return err
-}
-
-func (j *Journal) LoadLease(ctx context.Context) (*lease.Lease, error) {
-	var l lease.Lease
-	var kind string
-	var acquired, expires int64
-	err := j.db.QueryRowContext(ctx, `SELECT lease_id, job_id, attempt_id, kind, manifest_id, manifest_digest, workflow_revision, fencing_token, acquired_at, expires_at FROM active_lease WHERE singleton=1`).
-		Scan(&l.LeaseID, &l.JobID, &l.AttemptID, &kind, &l.ManifestID, &l.ManifestDigest, &l.WorkflowRevision,
-			&l.FencingToken, &acquired, &expires)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	l.Kind = v1.JobKind(kind)
-	l.AcquiredAt = time.Unix(acquired, 0)
-	l.ExpiresAt = time.Unix(expires, 0)
-	if !l.HasManifestAuthority() {
-		return nil, fmt.Errorf("active lease is missing immutable manifest authority; drain the runner before upgrading")
-	}
-	return &l, nil
-}
-
-func (j *Journal) ClearLease(ctx context.Context, attemptID string) error {
-	_, err := j.db.ExecContext(ctx, `DELETE FROM active_lease WHERE singleton=1 AND attempt_id=?`, attemptID)
-	return err
 }
 
 type ToolCallState string

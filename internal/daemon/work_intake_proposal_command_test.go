@@ -147,14 +147,14 @@ func TestWorkIntakeProposalRejectsBusyPausedAndConcurrentBeforeProviderCall(t *t
 	}
 	jr.d.paused.Store(false)
 	jr.d.jobMu.Lock()
-	jr.d.activeJob = &jobRunner{}
+	jr.d.setSoleActiveJob(&jobRunner{job: v1.JobSpec{AttemptID: "attempt-busy"}, resources: &jobResources{}})
 	jr.d.jobMu.Unlock()
 	err = jr.d.executeCommand(context.Background(), v1.Envelope{ID: "busy"}, command)
 	if commandRejectionReason(err) != v1.CommandAckReasonRunnerBusy || generator.calls != 0 {
 		t.Fatalf("busy reason=%q calls=%d", commandRejectionReason(err), generator.calls)
 	}
 	jr.d.jobMu.Lock()
-	jr.d.activeJob = nil
+	jr.d.setSoleActiveJob(nil)
 	jr.d.updateDrain = &pendingUpdate{UpdateID: "update-1"}
 	jr.d.jobMu.Unlock()
 	err = jr.d.executeCommand(context.Background(), v1.Envelope{ID: "draining"}, command)

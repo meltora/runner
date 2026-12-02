@@ -24,6 +24,7 @@ import (
 	"github.com/example/app-runner/internal/config"
 	"github.com/example/app-runner/internal/egresspolicy"
 	"github.com/example/app-runner/internal/hookspool"
+	"github.com/example/app-runner/internal/hostcapacity"
 	"github.com/example/app-runner/internal/identity"
 	"github.com/example/app-runner/internal/isolation"
 	"github.com/example/app-runner/internal/jobnetwork"
@@ -46,8 +47,6 @@ var Version = "0.5.2"
 
 const capabilityRefreshInterval = 5 * time.Minute
 
-const daemonJobSlots = 1
-
 type Daemon struct {
 	agentConfigScanState
 	cfg                  config.Config
@@ -62,11 +61,17 @@ type Daemon struct {
 
 	subscriptionConfigured func(string) bool
 
-	leases         *lease.Manager
-	recoveredLease atomic.Bool
-	collectors     *collector.Store
-	uploader       *artifactUploader
-	supervisor     supervisor.Supervisor
+	leases            *lease.Manager
+	recoveredMu       sync.Mutex
+	recoveredAttempts map[string]struct{}
+	collectors        *collector.Store
+	uploader          *artifactUploader
+	supervisor        supervisor.Supervisor
+
+	jobHostReader             func() (hostcapacity.Host, error)
+	jobLoginCapProbe          func() bool
+	jobResourceReader         func(context.Context, string) (hostcapacity.ProcessResources, error)
+	jobResourceSampleInterval time.Duration
 
 	userMapping          isolation.UserMapping
 	ownership            isolation.Ownership
@@ -80,7 +85,9 @@ type Daemon struct {
 	jobNetworkVerified    atomic.Bool
 
 	jobMu                                                 sync.Mutex
-	activeJob                                             *jobRunner
+	activeJobs                                            map[string]*jobRunner
+	jobGoroutines                                         sync.WaitGroup
+	jobShutdownWait                                       time.Duration
 	workIntakeProposalActive                              bool
 	updateDrain                                           *pendingUpdate
 	updateWake                                            chan struct{}
@@ -276,28 +283,11 @@ func newDaemon(
 	// control-plane HTTP endpoint may serve Agent Packs without owning intake.
 	httpURL := deriveHTTPURL(cfg.ControlPlaneURL)
 	leaseManager := lease.NewManager()
-	recoveredLease := false
-	cleanupJobs := true
-	persistedLease, err := j.LoadLease(context.Background())
+	recoveredAttempts, err := recoverDurableLeases(context.Background(), j, leaseManager, time.Now())
 	if err != nil {
 		_ = j.Close()
 		_ = lock.Close()
-		return nil, fmt.Errorf("load durable lease: %w", err)
-	}
-	if persistedLease != nil {
-		if persistedLease.ExpiresAt.After(time.Now()) {
-			if err := leaseManager.Acquire(*persistedLease); err != nil {
-				_ = j.Close()
-				_ = lock.Close()
-				return nil, fmt.Errorf("restore durable lease: %w", err)
-			}
-			recoveredLease = true
-			cleanupJobs = false
-		} else if err := j.ClearLease(context.Background(), persistedLease.AttemptID); err != nil {
-			_ = j.Close()
-			_ = lock.Close()
-			return nil, fmt.Errorf("clear expired durable lease: %w", err)
-		}
+		return nil, err
 	}
 	var workIntakeNetworkAttestation isolation.DockerNetworkAttestation
 	var workIntakeEffectivePolicy egresspolicy.Binding
@@ -383,7 +373,13 @@ func newDaemon(
 	} else {
 		warnUnusedCheckImages(cfg.Checks, logger)
 	}
-	if err := recoverStartupJobState(cfg.StateDir, cleanupJobs, ownershipReclaimer(ownership, runnerID)); err != nil {
+	removeJobState, err := startupJobStateRemoval(context.Background(), j, cfg.StateDir, recoveredAttempts)
+	if err != nil {
+		_ = j.Close()
+		_ = lock.Close()
+		return nil, err
+	}
+	if err := recoverStartupJobStateKeeping(cfg.StateDir, removeJobState, ownershipReclaimer(ownership, runnerID)); err != nil {
 		_ = j.Close()
 		_ = lock.Close()
 		return nil, err
@@ -430,7 +426,9 @@ func newDaemon(
 	}
 	d.applyConfiguredAgentPackTrust(context.Background(), cfg.AgentPackTrustedKeySet)
 	d.collectors.SetMaxSpoolBytes(int64(cfg.ArtifactSpoolMB) << 20)
-	d.recoveredLease.Store(recoveredLease)
+	for _, attemptID := range recoveredAttempts {
+		d.markLeaseRecovered(attemptID)
+	}
 	d.supervisor, err = selectSupervisor(cfg, logger)
 	if err != nil {
 		_ = j.Close()
@@ -521,25 +519,7 @@ func selectSupervisor(cfg config.Config, logger *slog.Logger) (supervisor.Superv
 }
 
 func (d *Daemon) Run(ctx context.Context) error {
-	defer func() {
-		d.stopAgentConfigScan(context.Canceled)
-		d.agentConfigScanCommands.Wait()
-		d.sourcePublicationCommands.Wait()
-		d.previewObservationCommands.Wait()
-		d.previewLifecycleCommands.Wait()
-		d.previewDeployCommands.Wait()
-		d.reviewerIdentityVerificationCommands.Wait()
-		d.providerReviewerAssignmentCommands.Wait()
-		d.providerReviewerAssignmentReconciliationCommands.Wait()
-		d.providerReviewObservationCommands.Wait()
-		d.providerReviewFeedbackContentCommands.Wait()
-		d.providerPullRequestCommands.Wait()
-		d.workIntakeProposalCommands.Wait()
-		d.rotationCommands.Wait()
-		d.stopJobProxy()
-		_ = d.journal.Close()
-		_ = d.runLock.Close()
-	}()
+	defer d.shutdownAfterRun()
 
 	d.applyAgentPackRevocations()
 	if err := d.startupRotation(ctx); err != nil {
@@ -576,6 +556,56 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	d.logger.Info("starting daemon", "runner_id", d.runnerID, "control_plane", d.cfg.ControlPlaneURL)
 	return d.client.Run(ctx)
+}
+
+func (d *Daemon) shutdownAfterRun() {
+	d.stopAgentConfigScan(context.Canceled)
+	d.agentConfigScanCommands.Wait()
+	d.sourcePublicationCommands.Wait()
+	d.previewObservationCommands.Wait()
+	d.previewLifecycleCommands.Wait()
+	d.previewDeployCommands.Wait()
+	d.reviewerIdentityVerificationCommands.Wait()
+	d.providerReviewerAssignmentCommands.Wait()
+	d.providerReviewerAssignmentReconciliationCommands.Wait()
+	d.providerReviewObservationCommands.Wait()
+	d.providerReviewFeedbackContentCommands.Wait()
+	d.providerPullRequestCommands.Wait()
+	d.workIntakeProposalCommands.Wait()
+	d.rotationCommands.Wait()
+	d.waitForJobGoroutines()
+	d.stopJobProxy()
+	_ = d.journal.Close()
+	_ = d.runLock.Close()
+}
+
+const defaultJobShutdownWait = 30 * time.Second
+
+func (d *Daemon) goJob(run func()) {
+	d.jobGoroutines.Add(1)
+	go func() {
+		defer d.jobGoroutines.Done()
+		run()
+	}()
+}
+
+func (d *Daemon) waitForJobGoroutines() {
+	bound := d.jobShutdownWait
+	if bound <= 0 {
+		bound = defaultJobShutdownWait
+	}
+	finished := make(chan struct{})
+	go func() {
+		d.jobGoroutines.Wait()
+		close(finished)
+	}()
+	timer := time.NewTimer(bound)
+	defer timer.Stop()
+	select {
+	case <-finished:
+	case <-timer.C:
+		d.logger.Warn("job goroutines still running after the shutdown wait; closing the journal", "wait", bound)
+	}
 }
 
 func (d *Daemon) journalMaintenance(ctx context.Context) {
@@ -640,15 +670,17 @@ func (d *Daemon) OnConnected(ctx context.Context) {
 		d.logger.Error("publish capability manifest", "err", err)
 	}
 	d.startPreviewTunnel(ctx)
-	if d.recoveredLease.Load() {
-		if current := d.leases.Current(); current != nil {
-			if err := d.sendEvent(ctx, map[string]any{
-				"kind": "lease_reconciliation_required", "job_id": current.JobID,
-				"attempt_id": current.AttemptID, "fencing_token": current.FencingToken,
-				"lease_expires_at": current.ExpiresAt,
-			}); err != nil {
-				d.logger.Error("send lease reconciliation event", "err", err)
-			}
+	for _, attemptID := range d.recoveredAttemptIDs() {
+		current := d.leases.Get(attemptID)
+		if current == nil {
+			continue
+		}
+		if err := d.sendEvent(ctx, map[string]any{
+			"kind": "lease_reconciliation_required", "job_id": current.JobID,
+			"attempt_id": current.AttemptID, "fencing_token": current.FencingToken,
+			"lease_expires_at": current.ExpiresAt,
+		}); err != nil {
+			d.logger.Error("send lease reconciliation event", "attempt_id", attemptID, "err", err)
 		}
 	}
 	if d.updateExpiredAtStartup != nil {
@@ -892,22 +924,28 @@ func (d *Daemon) heartbeatPayload(ctx context.Context) v1.HeartbeatPayload {
 		state = "paused"
 	}
 	d.jobMu.Lock()
-	if d.activeJob != nil {
+	activeJobs = len(d.activeJobs)
+	if activeJobs > 0 {
 		state = "busy"
-		activeJobs = 1
 	}
 	if d.updateDrain != nil && !d.Paused() {
 		state = "draining_for_update"
 	}
+	capacity, occupied := d.jobCapacityLocked()
 	d.jobMu.Unlock()
-	if d.recoveredLease.Load() && activeJobs == 0 {
+	if len(d.recoveredAttemptIDs()) > 0 && activeJobs == 0 {
 		state = "reconciliation_required"
 	}
 	unacked, err := d.journal.UnackedCount(ctx)
 	if err != nil {
 		d.logger.Debug("heartbeat journal count", "err", err)
 	}
-	return v1.HeartbeatPayload{State: state, ActiveJobs: activeJobs, UnackedCount: unacked, JobSlots: daemonJobSlots}
+	wire := capacity.Wire
+	return v1.HeartbeatPayload{
+		State: state, ActiveJobs: activeJobs, UnackedCount: unacked,
+		JobSlots:    max(1, capacity.Slots-(occupied-activeJobs)),
+		JobCapacity: &wire,
+	}
 }
 
 func (d *Daemon) setControlTLS(tlsConfig *tls.Config) {
@@ -1335,6 +1373,9 @@ func (d *Daemon) executeCommand(ctx context.Context, env v1.Envelope, cmd v1.Com
 		}
 		return d.startReviewFeedbackContinuation(ctx, *cmd.Job, *cmd.ReviewFeedbackContinuation, env.ProviderCredential)
 	case v1.CmdCancelJob:
+		if err := validation.ID("attempt_id", cmd.AttemptID); err != nil {
+			return err
+		}
 		return d.cancelJob(ctx, cmd.AttemptID, cmd.Reason)
 	case v1.CmdControlJob:
 		return d.executeJobControl(ctx, env.ID, cmd.JobControlOperation())
@@ -1348,12 +1389,12 @@ func (d *Daemon) executeCommand(ctx context.Context, env v1.Envelope, cmd v1.Com
 		if err := d.leases.RenewUntil(cmd.AttemptID, cmd.FencingToken, cmd.LeaseExpiresAt); err != nil {
 			return err
 		}
-		current := d.leases.Current()
+		current := d.leases.Get(cmd.AttemptID)
 		if current == nil {
 			return fmt.Errorf("lease disappeared during renewal")
 		}
 		if err := d.journal.SaveLease(ctx, *current); err != nil {
-			d.cancelActiveJob("lease renewal could not be persisted")
+			d.cancelActiveJob(cmd.AttemptID, "lease renewal could not be persisted")
 			return fmt.Errorf("persist lease renewal: %w", err)
 		}
 		return nil
@@ -1364,7 +1405,7 @@ func (d *Daemon) executeCommand(ctx context.Context, env v1.Envelope, cmd v1.Com
 		if err := d.Pause(); err != nil {
 			return err
 		}
-		if err := d.cancelJob(ctx, "", "emergency_stop"); err != nil {
+		if err := d.cancelAllJobs(ctx, "emergency_stop"); err != nil {
 			d.logger.Error("clear lease during emergency stop", "err", err)
 		}
 		if err := d.emergencyStopPreviewHosts(ctx); err != nil {

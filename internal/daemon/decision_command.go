@@ -20,9 +20,12 @@ func (d *Daemon) executeDecisionResponse(command v1.CommandPayload) error {
 
 	d.jobMu.Lock()
 	defer d.jobMu.Unlock()
-	job := d.activeJob
+	job := d.activeJobs[command.AttemptID]
 	if job == nil {
-		return fmt.Errorf("no active job to answer")
+		if len(d.activeJobs) == 0 {
+			return fmt.Errorf("no active job to answer")
+		}
+		return fmt.Errorf("decision_response: attempt %s is not active", command.AttemptID)
 	}
 	if command.JobID != job.job.JobID {
 		return fmt.Errorf("decision_response: job %s is not active", command.JobID)

@@ -254,7 +254,7 @@ func (jr *jobRunner) previewJobDeployLeaseTimer(
 	clock func() time.Time,
 	after func(time.Duration) <-chan time.Time,
 ) (<-chan time.Time, bool) {
-	current := jr.d.leases.Current()
+	current := jr.d.leases.Get(jr.job.AttemptID)
 	if current == nil || current.AttemptID != jr.job.AttemptID || current.FencingToken != jr.job.FencingToken {
 		return nil, true
 	}

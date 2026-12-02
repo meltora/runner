@@ -25,7 +25,7 @@ func (m *Manager) CloneTrustedRepository(ctx context.Context, url, commitSHA, de
 	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 		return err
 	}
-	if _, err := m.runGitWithProtocols(ctx, "", true, "clone", "--bare", "--local", "--quiet", m.mirrorDir(url), dest); err != nil {
+	if err := m.cloneMirrorBare(ctx, url, dest); err != nil {
 		_ = os.RemoveAll(dest)
 		return err
 	}
@@ -35,4 +35,15 @@ func (m *Manager) CloneTrustedRepository(ctx context.Context, url, commitSHA, de
 		return fmt.Errorf("trusted repository does not contain the start commit")
 	}
 	return nil
+}
+
+func (m *Manager) cloneMirrorBare(ctx context.Context, url, dest string) error {
+	mirror := m.mirrorDir(url)
+	unlock, err := m.lockMirror(ctx, mirror)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	_, err = m.runGitWithProtocols(ctx, "", true, "clone", "--bare", "--local", "--quiet", mirror, dest)
+	return err
 }

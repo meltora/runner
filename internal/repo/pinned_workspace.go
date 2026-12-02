@@ -47,15 +47,7 @@ func (m *Manager) createDetachedWorkspaceFromCache(ctx context.Context, url, sha
 	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
 		return fmt.Errorf("workspace destination already exists")
 	}
-	mirror := m.mirrorDir(url)
-	resolved, err := m.runGitWithProtocols(ctx, mirror, false, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
-	if err != nil || resolved != sha {
-		return errPinnedCommitNotCached
-	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
-		return err
-	}
-	if _, err := m.runGitWithProtocols(ctx, "", true, "clone", "--no-hardlinks", "--no-checkout", mirror, dest); err != nil {
+	if err := m.cloneCachedCommit(ctx, url, sha, dest); err != nil {
 		return err
 	}
 	if _, err := m.runGitWithProtocols(ctx, dest, true, "checkout", "--detach", sha); err != nil {
@@ -68,4 +60,22 @@ func (m *Manager) createDetachedWorkspaceFromCache(ctx context.Context, url, sha
 		return fmt.Errorf("pinned checkout mismatch: got %q want %q", got, sha)
 	}
 	return nil
+}
+
+func (m *Manager) cloneCachedCommit(ctx context.Context, url, sha, dest string) error {
+	mirror := m.mirrorDir(url)
+	unlock, err := m.lockMirror(ctx, mirror)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	resolved, err := m.runGitWithProtocols(ctx, mirror, false, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	if err != nil || resolved != sha {
+		return errPinnedCommitNotCached
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+		return err
+	}
+	_, err = m.runGitWithProtocols(ctx, "", true, "clone", "--no-hardlinks", "--no-checkout", mirror, dest)
+	return err
 }

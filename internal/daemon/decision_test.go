@@ -112,7 +112,7 @@ func TestDecisionCommandRequiresExactActiveAuthority(t *testing.T) {
 	jr, _ := testJobRunner(t)
 	jr.decisions = map[string]chan v1.CommandPayload{"q-1": make(chan v1.CommandPayload, 1)}
 	jr.d.jobMu.Lock()
-	jr.d.activeJob = jr
+	jr.d.setSoleActiveJob(jr)
 	jr.d.jobMu.Unlock()
 
 	valid := v1.CommandPayload{

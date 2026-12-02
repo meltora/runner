@@ -6,16 +6,16 @@
 |---|---|
 | ID | `runner-setup-token-parallel` |
 | Kind | slice in three parts, one reviewed commit per part |
-| Status | `verified (Part 1 runner); live checks L1 to L7 pending`: see "Re-review after repair 1 (Part 1 runner)". The app side (P1-REQ-11 app schema, P1-REQ-12) and live checks L1 to L7 are not done. Q1 to Q7 were answered on 2026-12-02 (see Decisions D11 to D17). |
+| Status | `verified (Part 2 runner); live check L6 pending`: see "Re-review after repair 1 (Part 2 runner)", which confirms that R2-F1 to R2-F5 from "Review (Part 2 runner)" are resolved. Implementation record: "Part 2 implementation record (runner side)". Part 2 app side (step 11) is with another implementer. Part 1: `verified (Part 1 runner); live checks L1 to L7 pending`: see "Re-review after repair 1 (Part 1 runner)". The app side (P1-REQ-11 app schema, P1-REQ-12) and live checks L1 to L7 are not done. Q1 to Q7 were answered on 2026-12-02 (see Decisions D11 to D17). |
 | Order | Part 1, then Part 2, then Part 3. Release v0.5.3 after Parts 1 and 2. |
 | Risk | critical. Part 1 handles the owner's model login (a secret) and changes how it is captured and stored. Part 2 changes execution authority: leases, the journal, container cleanup and the app's dispatch gate. A defect could leak the token, kill one job when another ends, or run two jobs on one lease. Part 3 gives a Unix group control of the herdr socket, and that socket can type into job panes. |
 | Complexity | complex. Part 1 adds a pty capture inside a container. Part 2 removes four single-job structures in the runner and changes the strict wire contract, a Prisma column and the runner page in the app. Part 3 adds a systemd unit and installer changes. |
 | Product sources | App `PRODUCT.md`: `## Capability manifest` (line 3212, "CPU, memory, disk, and configured concurrency", "Boolean authentication readiness per agent runtime"); readiness "spare configured concurrency" (3301); RUN-01 (1765, runner capacity); lines 85-93 (Claude subscriptions on self-hosted runners, expired sign-in); line 22 and 159 (Herdr preferred supervisor, "persistence, local observation, and human attachment, not workflow authority"). No PRODUCT.md requirement ID covers `job_slots`, setup-token or live terminal watching. |
 | Parent records | [runner-oauth-writeback.md](runner-oauth-writeback.md) (approach A, Q1 spike, approach B), [runner-api-key-credentials.md](runner-api-key-credentials.md) |
 | Planner | Opus 5.5 (`claude-opus-5-5`), develop-planner, 2026-12-02 |
-| Implementer | Part 1 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Uncommitted in this worktree. |
+| Implementer | Part 1 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Part 2 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Both uncommitted in this worktree. |
 | Reviewer | Part 1 runner: fresh `develop-reviewer` (changes_requested, P1-REQ-05), then a second fresh `develop-reviewer` after repair 1 (verified), both Opus 5.5, 2026-12-02. Parts 2 and 3: pending. |
-| Repair attempt | 1 (Part 1 runner, 2026-12-02) |
+| Repair attempt | 1 (Part 1 runner, 2026-12-02); 1 (Part 2 runner, 2026-12-02) |
 | Baseline | app-runner `origin/main` at `9b00457` (v0.5.2), branch `feat/setup-token-parallel`, clean. App: main checkout at `c2535cf61` (read only while planning). |
 | Updated | 2026-12-02 |
 
@@ -305,6 +305,23 @@ Evidence. Claude Code 2.1.330 is the installed version closest to the pinned 2.1
   - `cpus` is 1 to 4096; `cpus_per_job_milli` is 100 to 64000.
   - `owner_cap` is null or 1 to 1024.
   - The object is strict on both sides.
+  - Exact wire (Go `v1.JobCapacity` in `api/runner/v1/job_capacity.go`, field `HeartbeatPayload.JobCapacity *JobCapacity` with tag `job_capacity,omitempty`, encoded after `job_slots`). All seven keys are always present, in this order:
+
+    | Order | Key | Go type | JSON | Range |
+    |---|---|---|---|---|
+    | 1 | `limited_by` | `JobCapacityLimitedBy` (string) | string | `memory`, `cpu`, `owner_cap`, `login`, `minimum` (lower case, exact) |
+    | 2 | `memory_available_bytes` | `int64` | integer | 0 to 2^53 (9007199254740992) |
+    | 3 | `memory_per_job_bytes` | `int64` | integer | 0 to 2^53 |
+    | 4 | `host_reserve_bytes` | `int64` | integer | 0 to 2^53 |
+    | 5 | `cpus` | `int` | integer | 1 to 4096 |
+    | 6 | `cpus_per_job_milli` | `int` | integer | 100 to 64000 |
+    | 7 | `owner_cap` | `*int` | integer or `null` (never omitted) | `null`, or 1 to 1024 |
+
+    - `memory_available_bytes` is the effective free memory the runner used: `MemAvailable`, or the smaller of that and `memory.max − memory.current` when the runner's own cgroup has a limit.
+    - `memory_per_job_bytes` is `R_mem`, `host_reserve_bytes` the reserve including the preview budget, `cpus` the effective CPU count (affinity or `cpu.max` quota, rounded down, at least 1), `cpus_per_job_milli` is `R_cpu × 1000`, and `owner_cap` is local `max_jobs` (null when unset).
+    - The heartbeat leaves out both `job_slots` and `job_capacity` only for runners older than 0.5.3. A missing key, an extra key, a non-integer number or a string number is invalid.
+    - Example: `{"state":"idle","active_jobs":0,"unacked_count":0,"job_slots":3,"job_capacity":{"limited_by":"memory","memory_available_bytes":7516192768,"memory_per_job_bytes":2147483648,"host_reserve_bytes":1073741824,"cpus":4,"cpus_per_job_milli":1000,"owner_cap":null}}`
+    - Shared vector: `api/runner/v1/testdata/heartbeat-job-capacity-vectors.json` (sha256 `f3a70cb0a6db75391f3eef66c81198723d5224a00c2c23181c022f8dd2dfacd6`). `valid[]` holds `{name, heartbeat, encoded}`: the app must accept `heartbeat`, and Go's `json.Marshal` of it equals `encoded`. `invalid[]` holds `{name, heartbeat}`: both sides must refuse it. Go test: `api/runner/v1/job_capacity_vectors_test.go`.
 - App changes:
   1. `heartbeat-payload.schema.ts`: `job_capacity` optional and strict, with valid and invalid fixtures. A shared vector in `api/runner/v1/testdata` is copied byte for byte to the app fixtures, like `command--update.json`.
   2. Prisma: `RunnerInstallation.reportedJobCapacity Json?`, written by the ingestion repository next to `reportedJobSlots`. The heartbeat row is unchanged.
@@ -513,6 +530,13 @@ Owner decisions of 2026-12-02 (given through the master session; the owner's rul
 - A Work queue item when the login has ended (PRODUCT.md lines 85-93).
 - Long-lived logins for Codex. The Codex refresh-race check for parallel jobs is ticket RUNNER-PARALLEL-CODEX (brain id 490), next after this slice.
 - Part 1 review leftovers, not blocking: a `.tmp-<hex>` file holding the token can stay in the 0700 login folder if the helper is SIGKILLed between write and rename; a hand-edited `expiresAt` past year 9999 would produce an `auth_expires_at` the app rejects; the Codex sign-in container still lacks `--log-driver none`.
+- Part 2 review leftovers, not blocking:
+  - close the shutdown window, by refusing `start_job` once a shutdown flag is set under `jobMu` or by waiting for `readLoop`;
+  - delete or lock the unused `CreateWorktree` and `RemoveWorktree`;
+  - the preview budget counts memory twice when previews are already running;
+  - on macOS the slot count falls back to 1 with a misleading reason;
+  - the last memory sample is lost when a container exits;
+  - `cancelRecoveredLease` with no active jobs runs the full cleanup, which can delete a running work-intake proposal's home (this was already true at baseline).
 - The live 3-job run from the parent record is no longer needed for long-lived logins. It still applies to approach A if A is kept with more than one job, which this slice does not allow.
 
 ## Part 1 implementation record (runner side)
@@ -749,3 +773,320 @@ Verdict: `verified (Part 1 runner); live checks L1 to L7 pending`. Every in-scop
 - Live checks L1 to L7, which need owner approval, listed under "Still needs live checks" above.
 - The app half: P1-REQ-11's app schema and signing order, and P1-REQ-12.
 - The non-blocking observations from the first review still apply: `.tmp-<hex>` residue after a SIGKILL mid-write, and `auth_expires_at` with a year past 9999 from a hand-edited file. The colour observation is fixed.
+
+## Part 2 implementation record (runner side)
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Scope: ordered steps 8 to 10 (P2-REQ-01 to P2-REQ-14, runner side). Step 11 (app, P2-REQ-15 to 18) belongs to another implementer. Uncommitted in this worktree, on top of the uncommitted Part 1 work.
+
+### Execution notes and decisions
+
+- Admission lives in a new package `internal/hostcapacity` (pure `Compute(host, policy, usage)` plus readers for `/proc/meminfo`, the runner cgroup `memory.max`/`memory.current`, `cpu.max`, affinity CPUs, and per-container cgroup `memory.current`/`memory.peak`/`cpu.stat`). `Capacity.Admits(active)` is `active <= 0 || active < Slots`, so the first job on an idle runner is always admitted (D13).
+- `host_reserve = max(1 GiB, MemTotal/10)` unless `host_memory_reserve_mb` is set, plus the preview budget when preview hosting is on. `new_now = floor((available − reserve − Σ max(0, R_mem − current)) / R_mem)`, floored at 0; `slots = clamp(active + new_now, 1, min(cpu_total, owner_cap, login_cap, 1024))`. `limited_by` names the bound that decided the result; `minimum` when only the floor of 1 applies.
+- Occupancy: each active job counts by its container cgroup `memory.current`. A running agent config scan and a running work-intake proposal each count as one occupant with 0 usage (they take a slot under the same admission check, item 10). Recovered leases do not occupy a slot: they have no process on this host. Decision: a scan or a new job may start while a recovered lease is still unresolved; the heartbeat still reports `reconciliation_required` when recovered leases exist and no job runs.
+- Heartbeat: `active_jobs = len(activeJobs)`; `job_slots = max(1, slots − (occupied − activeJobs))`, so a running scan or proposal lowers the job slots the app sees; `job_capacity` is the wire value of the same computation (exact field list under "Wire and app").
+- Login cap (D14): a seam `jobLoginCapProbe`; otherwise no cap when no subscription is configured, cap for any non-Claude subscription (Codex, OpenCode), and for Claude a cap on a read error, a keychain login, or a file login with a refresh token (approach A). It is evaluated at every heartbeat from the current configuration and the Claude login file, so `configure --sign-in` changes it with no restart.
+- Local config keys `max_jobs` (1 to 1024), `job_memory_reservation_mb` (min 1024, default 2048, D15), `job_cpu_reservation` (min 0.5, default 1), `host_memory_reserve_mb`, validated at load with clear messages; remote configuration refuses them and the merge keeps the local values. `configure` keeps them.
+- Lease manager holds a map keyed by attempt (`Acquire`, `Get`, `All`, `Validate(attempt, fencing)`, `Renew`, `Release`). The journal has `active_leases` keyed by attempt with recorded directories; the singleton table is migrated once and dropped.
+- `d.activeJob` became `d.activeJobs` keyed by attempt. Cancel, job control and decisions select by attempt id; `cancel_job` without an attempt id is refused. Emergency stop and the update drain act on every job; the drain waits until the map is empty.
+- Containers: per-attempt cleanup with `isolation.RemoveAttemptContainers` (runner and attempt labels, including check tasks and helpers). The runner-wide `RemoveRunnerContainers` runs at every startup, unconditionally (`daemon.go`, before the client connects), including when leases were recovered; no job process exists at that point, so it cannot remove a running job's containers. Job and check containers get `--memory-reservation` = `R_mem` and `--memory-swap` = `--memory`; `--memory`, `--cpus` and `--pids-limit` are unchanged.
+- Startup recovers every durable lease, sends one `lease_reconciliation_required` per recovered lease, and keeps their recorded directories in the orphan sweep. When a recovered lease has no recorded directories the job-state sweep is skipped rather than risk deleting its files. The preview job-network sweep keeps every durable lease.
+- `job_resource_peak` is logged at job end with attempt id, provider, kind, `memory_peak_bytes`, `cpu_usage_usec` and `memory_source` (`memory.peak` or `sampled`, sampled every 10 s). No paths are logged.
+- Mirror lock (item 7, P2-REQ-10): `<mirror>.lock` with `flock(LOCK_EX|LOCK_NB)` polled every 50 ms and bounded by the context, held during `clone --mirror`, `worktree prune` + `fetch --prune` (Register), the planning-commit fetch, the bundle import fetch, and the local clone out of the mirror into a workspace. A no-op on Windows (`mirror_lock_windows.go`). A leftover lock file from a crash does not block because the kernel drops the flock with the process.
+- Test seam: `readSystemJobHost` is pinned by the daemon `TestMain` to a one-slot host (4 GiB total, 2 GiB available, 1 CPU), so existing daemon tests keep single-job semantics; the parallel tests set their own host.
+- The shared vector `api/runner/v1/testdata/heartbeat-job-capacity-vectors.json` was not changed in this part (sha256 `f3a70cb0a6db75391f3eef66c81198723d5224a00c2c23181c022f8dd2dfacd6`).
+
+### Changed paths
+
+- New: `api/runner/v1/job_capacity.go`, `api/runner/v1/job_capacity_vectors_test.go`, `api/runner/v1/testdata/heartbeat-job-capacity-vectors.json`, `internal/hostcapacity/` (admission, host and process readers, tests), `internal/config/job_admission.go` and test, `internal/remoteconfig/job_admission_test.go`, `cmd/meltora-runner/configure_job_admission_test.go`, `internal/journal/active_leases.go` and test, `internal/daemon/job_admission.go`, `job_cancel.go`, `job_registry.go`, `job_resources.go`, `job_registry_testing_test.go`, `parallel_jobs_test.go`, `internal/repo/mirror_lock_unix.go`, `mirror_lock_windows.go`, `mirror_lock_test.go`.
+- Modified: `api/runner/v1/protocol.go`, `cmd/meltora-runner/configure_command.go`, `internal/config/config.go`, `internal/remoteconfig/local.go`, `merge.go`, `internal/lease/lease.go` and test, `internal/journal/journal.go` and test, `internal/isolation/container.go`, `isolation.go` and tests, `internal/repo/repo.go`, and in `internal/daemon/`: `daemon.go`, `startup_recovery.go`, `job.go`, `job_completion.go`, `job_control.go`, `build.go`, `command_recovery.go`, `agent_config_scan_command.go`, `work_intake_proposal_command.go`, `update.go`, `decision_command.go`, `rotate.go`, `preview_job_deploy.go`, `preview_deploy_tool.go`, plus 23 daemon test files moved to the attempt-keyed API.
+
+### Test evidence (2026-12-02, linux/amd64)
+
+- `go test -race -count=1 ./internal/lease ./internal/journal ./internal/hostcapacity ./internal/repo ./internal/config ./internal/isolation ./internal/remoteconfig ./api/runner/v1 ./cmd/...`: 1504 passed, 0 failed (lease 11, journal 74, hostcapacity 20, repo 116, config 251, isolation 268, remoteconfig 101, api/runner/v1 258, cmd/meltora-runner 321, cmd/agentpack 43, cmd/meltora-runner-updater 19, cmd/update-manifest 22).
+- `go test -race -count=1 -json -timeout 25m ./internal/daemon -run 'Job|Lease|Heartbeat|Capacity|Drain|Cancel|Orphan|Recover|Parallel|Attempt|TwoJobs|FirstJob|Peak|Build|Push|Preview|Shutdown'` after repair 1: exit 0; 796 passed, 0 failed, 1 skipped. See "Repair 1 (Part 2 runner)".
+- `internal/repo` mirror lock tests were red before the lock (`clone --mirror` collision, and Register succeeding while another holder had the lock) and green after.
+- `sh scripts/check.sh format vet`: pass (includes `GOOS=darwin GOARCH=arm64 go vet`).
+- No full `go test ./...` was run (host rule).
+
+### Candidate status (Part 2, runner side; the reviewer decides)
+
+| ID | Candidate | Evidence |
+|---|---|---|
+| P2-REQ-01 | implemented | `TestComputeFollowsMemoryOnAnIdleEightGiBHost`, `TestComputeFollowsCPUsOnALargeHost`, `TestComputeAdvertisesOneWhenNothingFits`, `TestReadHost*`, daemon `TestHeartbeatJobSlotsFollowFreeMemoryAndCPUs` (3 memory, 16 cpu, 1 minimum, exact wire). |
+| P2-REQ-02 | implemented | `TestComputeCountsRunningJobsByTheirUnusedReservation`, daemon `TestHeartbeatCountsRunningJobsByTheirUnusedReservation` (2 slots, third job refused). |
+| P2-REQ-03 | implemented | `TestComputeAppliesTheOwnerCap`, `TestLoadRefusesInvalidMaxJobsWithAClearMessage`, `TestParseDeliveryRefusesJobAdmissionKeys`, `TestMergeRejectsInvalidLocalJobAdmission`, daemon `TestHeartbeatOwnerCapAndLoginCap`. |
+| P2-REQ-04 | implemented | `TestComputeAppliesTheLoginCapOnAnyHost`, daemon `TestLoginCapFollowsTheClaudeLoginAtTheNextHeartbeat` (refreshing file login 1/login, long-lived 16, API key 16, Codex 1/login, changed between heartbeats with no restart). |
+| P2-REQ-05 | implemented | `TestStartJobThatNoLongerFitsIsRefusedWithoutResidue`, `TestFirstJobOnAnIdleRunnerIsAlwaysAdmitted`, `TestAdmitsAlwaysTheFirstJob`. |
+| P2-REQ-06 | implemented, partly by unit evidence | `TestTwoJobsRunAtOnceAndEndingOneLeavesTheOther` (leases, journal rows, recorded directories, work dirs), `TestJobEndRemovesOnlyItsOwnContainers`, `TestAttemptContainerCleanupRemovesOnlyThatAttempt`. Not covered end to end: a full fake-provider run with separate homes and sockets. |
+| P2-REQ-07 | implemented | `TestAcquireAcceptsAnotherAttemptAlongsideTheFirst`, `TestAcquireForTheSameAttemptNeedsAHigherFencingToken`, `TestGetAndAllReturnCopies`, `TestManagerIsSafeForConcurrentAttempts` (-race). |
+| P2-REQ-08 | implemented | `TestSingletonLeaseMigratesOnceAndKeepsTheLease`, `TestEmptySingletonLeaseTableMigrates`, `TestLegacyActiveLeaseWithoutAuthorityMigratesAndFailsClosed`, daemon `TestStartupRecoversEveryLeaseAndKeepsTheirDirectories` (two reconciliation events). |
+| P2-REQ-09 | implemented | `TestStartupRecoversEveryLeaseAndKeepsTheirDirectories`, `TestStartupSkipsTheJobSweepWhenARecoveredLeaseHasNoRecordedDirectories`, `TestCancelRecoveredLeaseLeavesTheRunningAttemptAlone`. |
+| P2-REQ-10 | implemented | `TestConcurrentWorkspacesOnOneRepositorySerialiseMirrorWrites` (4 concurrent Register + CreateWorkspace, peak 1 mirror writer, all workspaces correct), `TestLeftoverMirrorLockFileDoesNotBlock`, `TestMirrorLockHeldElsewhereHonoursCancellation`. |
+| P2-REQ-11 | implemented | `TestCommandsReachOnlyTheNamedAttempt`, `TestJobControlReachesOnlyTheNamedAttempt`, `TestUpdateDrainWaitsForEveryJob`. |
+| P2-REQ-12 | implemented | `TestDockerWrapAddsJobMemoryReservationAndNoSwap`, daemon `TestCheckContainersGetTheJobMemoryReservation` (default 2048, configured 3072). |
+| P2-REQ-13 | implemented | `TestReadProcessResourcesReadsTheContainerCgroup`, `TestReadProcessResourcesFallsBackWithoutMemoryPeak`, `TestPeakTrackerKeepsTheHighestSample`, daemon `TestJobResourcePeakIsLoggedAtJobEnd` (both sources, no path in the log). |
+| P2-REQ-14 | runner half implemented; app half for the app implementer | `TestHeartbeatJobCapacityVectorsMatchTheGoEncoder`, `TestHeartbeatJobCapacityInvalidVectorsAreRejected`, `TestJobCapacityEncodesEveryKeyInTheAgreedOrder`. The app schema rejection of an unknown key is app work. |
+| P2-REQ-15 to 18 | out of scope | App only. |
+
+### Open risks
+
+- Item 8: superseded by repair 1 (R2-F3). `Run` now waits, bounded, for every job goroutine before the journal closes.
+- Container usage relies on Docker `.State.Pid` to find the cgroup; under rootless Docker or a different cgroup layout the reader falls back to 0 usage, which counts the full `R_mem` (conservative). The last sample after a container stops is lost, so the sampled peak can miss a final spike.
+- A downgrade to v0.5.2 after a migration loses durable leases (the singleton table is dropped). Rolling back below 0.5.3 drops saved leases, so drain recovered leases before upgrading (`docs/operations.md`, "Updates and the updater").
+- A macOS keychain Claude login is always treated as refreshing and capped at 1.
+- The preview budget is added to the reserve, so preview hosting lowers the job slots.
+- tmux or herdr sessions left by a recovered attempt are not part of the recorded directories.
+- A heartbeat with recovered leases and active jobs reports `busy`, not `reconciliation_required`.
+- A running scan or proposal lowers `job_slots`; scans still exclude each other and work intake as before.
+- `cancel_job` now requires `attempt_id`; job control for an unknown attempt answers `lease_rejected`. The app already sends the attempt (inferred; the app review should confirm).
+- Recovered leases do not take an admission slot (decision above).
+
+## Review (Part 2 runner)
+
+This is a fresh, independent review of the uncommitted Part 2 runner work on `feat/setup-token-parallel` (baseline `c09e505`), done on 2026-12-02. It was judged from the contract, Decisions D6 to D9 and D12 to D15, the source and the tests. The implementer's summary was not relied on.
+
+Verdict: `changes_requested (Part 2 runner)`.
+
+### Commands run by the reviewer
+
+All exited with 0.
+
+- `go test -race -count=1 -json ./internal/lease ./internal/journal ./internal/hostcapacity ./internal/repo ./internal/config ./internal/isolation ./internal/remoteconfig ./api/runner/v1`: 1099 passed, 0 failed.
+- `go test -count=1 -json ./cmd/meltora-runner/`: 321 passed.
+- `go test -race -count=1 -json -timeout 25m ./internal/daemon -run 'Job|Lease|Heartbeat|Capacity|Drain|Cancel|Orphan|Recover|Parallel|Attempt|TwoJobs|FirstJob|Peak'`: 428 passed, 0 failed. Every parallel-job test named in the record ran.
+- `sh scripts/check.sh format vet`: pass.
+- The sha256 of the `job_capacity` vector file matches the contract (`f3a70cb0…dfacd6`). It holds 10 valid and 19 invalid vectors.
+- The mirror race was reproduced with plain git, using a script outside the repository. See R2-F1.
+
+### Requirement status
+
+| ID | Status | Evidence |
+|---|---|---|
+| P2-REQ-01 | implemented | `internal/hostcapacity/admission.go` (Compute): the reserve is `max(1GiB, MemTotal/10)`, or the override, plus the preview budget. It takes the floor of `new_now` and clamps to `min(cpu, owner, login, 1024)`, with a minimum of 1 and a reason. `host.go` reads `/proc/meminfo` and the cgroup v2 `memory.max` and `cpu.max`. The tests listed in the record pass. The heartbeat wire is asserted in `TestHeartbeatJobSlotsFollowFreeMemoryAndCPUs`. |
+| P2-REQ-02 | implemented | `internal/daemon/job_admission.go` sums `max(0, R_mem − usage)` for each active job, using `process_resources.go`. A failed container read counts the full reservation, which is conservative. Test: `TestHeartbeatCountsRunningJobsByTheirUnusedReservation`. |
+| P2-REQ-03 | implemented | `internal/config/job_admission.go` enforces the bounds: `max_jobs` must be an `!!int` from 1 to 1024, and the reservation, CPU and host reserve are bounded too. Remote config cannot set these values. A tie with the owner cap resolves to `owner` (`<=`). |
+| P2-REQ-04 | implemented | `jobLoginCapped` in `job_admission.go`: no subscription means no cap, and a non-Claude subscription means a cap. A Claude read error, a keychain login or a refreshing file login also means a cap. The login is read on each heartbeat. Test: `TestLoginCapFollowsTheClaudeLoginAtTheNextHeartbeat`. |
+| P2-REQ-05 | implemented | `internal/daemon/job.go` checks at start, under `jobMu`. A duplicate attempt or `!admitsJobLocked()` returns `runner_busy` before any lease, journal or directory work. `Admits(active<=0)` always admits the first job. Tests: `TestStartJobThatNoLongerFitsIsRefusedWithoutResidue` and `TestFirstJobOnAnIdleRunnerIsAlwaysAdmitted`. |
+| P2-REQ-06 | partial | Per-attempt state is keyed correctly in `job_registry.go`, `job_cancel.go` and `job_completion.go`. `RemoveAttemptContainers` in `isolation/container.go` matches the `attempt-id` label or the `<attempt>-task-` prefix. Two findings block this requirement. R2-F1: one job's mirror fetch can delete or rewind another job's imported branch before that job pushes, and the push can then report false success. R2-F5: no test takes two jobs past provisioning. |
+| P2-REQ-07 | implemented | `internal/lease/lease.go` keeps a map keyed by attempt. Reacquiring the same attempt needs a higher fencing token while the lease is unexpired. Getters return copies. `TestManagerIsSafeForConcurrentAttempts` passes under `-race`. |
+| P2-REQ-08 | implemented | `internal/journal/active_leases.go` runs `CREATE TABLE IF NOT EXISTS active_leases`. It copies the legacy `active_lease` with `INSERT OR IGNORE … SELECT` and drops it in one transaction, so the migration is crash-safe and idempotent. A lease without authority fails closed. Evidence: three migration tests plus `TestStartupRecoversEveryLeaseAndKeepsTheirDirectories`. A downgrade needs a doc line (see "Journal downgrade" below). |
+| P2-REQ-09 | implemented | `startup_recovery.go` recovers every unexpired lease and keeps its recorded directories. It skips the sweep when a recovered lease has none. While other work runs, `cancelRecoveredLease` removes only that attempt's containers and recorded paths. The three tests named in the record pass. |
+| P2-REQ-10 | partial | `internal/repo/mirror_lock_unix.go` adds a per-mirror flock. It covers the clone, the fetch of the observed commit, `ImportBundle` and `RegisterWithCredential`. It does not cover the push, the pinned-cache clone, the trusted clone or the preview import (R2-F1, R2-F2). `TestConcurrentWorkspacesOnOneRepositorySerialiseMirrorWrites` only exercises Register plus CreateWorkspace. |
+| P2-REQ-11 | implemented | In `daemon.go`, `cancel_job` validates `attempt_id`, and `renew_lease` and job control work per attempt. Emergency stop calls `cancelAllJobs`, and the drain waits for every job. The app senders were checked read only. `evaluate-job-command-target.ts` refuses a cancel without `attempt_id` (`job_identity_required`), on main since `b534b3b19`. The emergency-stop, money-budget, workflow-run and `control_job` builders all set `attempt_id`. The wire is compatible. |
+| P2-REQ-12 | implemented | When a reservation is set, `internal/isolation/isolation.go:136-143` adds `--memory-reservation min(R, memory)m` and sets `--memory-swap` equal to `--memory`. Test: `TestCheckContainersGetTheJobMemoryReservation`. |
+| P2-REQ-13 | implemented | `process_resources.go` and `job_resources.go` sample every 10 s. They log `job_resource_peak` with the attempt, provider, kind, bytes, source and CPU, and no path. Test: `TestJobResourcePeakIsLoggedAtJobEnd`. Minor gap: the last sample before `--rm` is lost. |
+| P2-REQ-14 | implemented (runner half) | `api/runner/v1/job_capacity.go` accepts exactly seven keys and validates their ranges. The vectors match the contract hash. The app schema half is app work. |
+| P2-REQ-15 to 18 | out of scope | App only. |
+
+### Findings
+
+R2-F1 (blocking; P2-REQ-06, P2-REQ-10): the mirror lock is released between `ImportBundle` and the push.
+
+Evidence:
+- `internal/daemon/build.go:235-237` calls `ImportBundle`, which is locked.
+- It then calls `PushMirrorBranch` or `PushMirrorBranchWithCredential` (`internal/repo/repo.go:271` and `:348`), which take no lock.
+- Meanwhile, a concurrent job's `RegisterWithCredential` can run `fetch --prune origin` on the same mirror. The mirror refspec is `+refs/*:refs/*`.
+
+A reproduction with plain git, run in the same order, showed both failure modes:
+- A new imported branch disappeared, and its push failed with `src refspec … does not match any`.
+- An imported update to an existing branch was rewound to origin's sha. The push printed `Everything up-to-date` and exited 0, and origin kept the old sha.
+
+Nothing checks the remote sha after a push. The job would therefore report a successful push of work that never reached the remote.
+
+Required fix, one of:
+- hold the mirror lock across import, verification and push, for example in one repo method that imports and pushes under one lock;
+- push the imported commit by explicit sha (`<sha>:refs/heads/<branch>`) and verify the remote ref afterwards.
+
+Verification: an `internal/repo` test that runs `fetch --prune` (or Register) on the mirror between the import and the push. It must assert that the remote branch ends at the imported sha, or that the two operations are serialised. The test must fail before the fix.
+
+R2-F2 (P2-REQ-10): other mirror readers and writers run without the lock.
+
+Evidence:
+- The `createDetachedWorkspaceFromCache` clone (`internal/repo/pinned_workspace.go:46-60`) is unlocked, while the equivalent `cloneMirror` is locked. Preview hosting uses it at `preview_hosting_wiring.go:92`.
+- `CloneTrustedRepository` (`trusted_repository.go:28`, called from `trusted_result_repository.go:86`) is unlocked.
+- `ImportPreviewCommit` (`preview_commit.go:73`) writes mirror config and fetches into the mirror while holding only the process-local `previewImportMu`.
+
+Required fix: take the mirror lock in these paths, at least in the writers and in any clone that must see a consistent set of refs. Otherwise, record in the contract why each unlocked read is safe against a concurrent `fetch --prune` and a concurrent `config --add`.
+
+Verification: one concurrent test for each locked path, or a contract note naming each path with its justification.
+
+R2-F3 (contract item 8): `Run` has no job wait group.
+
+Evidence: in `internal/daemon/daemon.go`, the deferred cleanup of `Run` (around line 519) closes the journal while job goroutines may still be running. Item 8 says `Run` waits for jobs on shutdown with one wait group. The baseline had the same gap with one job. With several jobs, more lease, journal and directory writes race the close.
+
+Required fix, one of:
+- a bounded wait for active job goroutines before the journal closes;
+- a planner amendment to item 8 that drops the requirement and gives the reason.
+
+Verification: a daemon test that cancels `Run` with two active jobs and asserts that no journal write happens after the close. If item 8 is amended instead, the amended contract text is the evidence.
+
+R2-F4: the record is inaccurate in three places.
+
+- The "Test evidence" list still contains the line `- DAEMON_RESULT_PLACEHOLDER`. Replace it with the actual daemon run.
+- The record says the runner-wide container cleanup runs only at startup, and only with no recovered lease. In fact, `daemon.go:336` calls `isolation.RemoveRunnerContainers` at every startup, unconditionally. The behaviour is acceptable, because no job process exists yet, but the record must describe what the code does.
+- `RemoveRunnerContainersExcept` (`internal/isolation/container.go:84`) has no caller outside tests. Remove it or use it.
+
+R2-F5 (P2-REQ-06 evidence): no test takes two jobs past provisioning.
+
+Evidence: `TestTwoJobsRunAtOnceAndEndingOneLeavesTheOther` stops before process start, and it ends job A only by cancel. Distinct homes and sockets are not exercised, and neither are the fail and timeout end paths. The record itself says so.
+
+Required fix: a daemon test with fake providers in which two jobs reach process start with distinct job homes and sockets. Ending job A by failure, and also by timeout or cancel, must leave B's home, socket, containers, journal row and lease intact.
+
+Verification: the new test passes under `-race`.
+
+### Journal downgrade
+
+The upgrade from v0.5.2 is crash-safe and idempotent. A downgrade below 0.5.3 after the migration loses every saved lease. This can happen unattended: the updater's automatic health-deadline rollback can trigger it, and the update drain ignores recovered leases.
+
+The impact is bounded. The app falls back to lease expiry, and startup removes runner containers, so no job runs twice. This is acceptable, but add a line to the release notes and the operator docs: a rollback below 0.5.3 drops saved leases, so drain recovered leases before upgrading. Optionally, keep the legacy table for one release.
+
+### Release order (D9)
+
+The runner always sends `job_capacity`, and the app's heartbeat schema currently refuses unknown keys. The app half of P2-REQ-14 must be deployed before any runner with this change connects. This is a note about ordering, not a defect.
+
+### Implementer open decisions
+
+- Recovered leases take no admission slot: accepted, because the app counts its own leases.
+- A failed container usage read counts the full reservation: accepted, because it is conservative.
+- The preview budget is added to the reserve: accepted as specified. It double-counts memory that running previews already use (follow-up).
+- `busy` instead of `reconciliation_required` when recovered leases and active jobs coexist: accepted. The state is for display only, and the per-lease reconciliation events are still sent.
+- tmux and herdr sessions of a recovered attempt are not recorded: a minor follow-up.
+- No job wait group: not accepted as is (R2-F3).
+
+### Follow-ups (not blocking)
+
+- With no active jobs, `cancelRecoveredLease` runs the full orphan sweep. That sweep can remove a running work-intake proposal's `job-homes/home-*`. This was already present at baseline.
+- macOS development hosts have no `/proc/meminfo`. Slots fall back to 1 with the reason `minimum`, which misdescribes the cause.
+- The final peak sample is lost when a container exits with `--rm`.
+
+## Repair 1 (Part 2 runner)
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. One directed repair pass for R2-F1 to R2-F5 and the downgrade doc line. Uncommitted in this worktree. Each fix was written test-first; the failing run is noted per finding.
+
+### Changes
+
+R2-F1 (mirror push race):
+- `internal/repo/repo.go`: the public `ImportBundle`, `PushMirrorBranch` and `PushMirrorBranchWithCredential` are replaced by one `ImportAndPushBundle(ctx, url, bundle, branch, expectedSHA, beforePush)`. It takes the mirror lock once and holds it across the bundle fetch, the sha verification, the `beforePush` callback and the push.
+- The push is by explicit commit: `git push origin <sha>:refs/heads/<branch>` (`commitPushRefspec`, `pushCommit`, `pushCommitWithCredential`; `credentialPushCommand` now takes a refspec). A moved or deleted mirror ref can no longer change what is pushed.
+- `internal/daemon/build.go` (`pushBranch`): calls `ImportAndPushBundle`; the lease validation immediately before the push and the push credential lookup run in `beforePush`, inside the lock.
+- Tests in `internal/repo/mirror_push_test.go`: `TestConcurrentRegisterCannotUndoAnImportedBranchBeforeItsPush` (a `Register`, i.e. `fetch --prune`, started between import and push; new branch and existing branch) and `TestPushSendsTheImportedCommitEvenWhenTheMirrorRefMoved` both assert that origin ends at the imported sha. Red before the fix: the new branch failed with `src refspec … does not match any`, the existing branch was rewound by the prune, and the moved-ref cases left origin at the old sha. `TestImportAndPushBundleStopsWhenThePushIsRefusedBeforeItStarts` covers a refused `beforePush`. `repo_test.go` and `credential_push_test.go` were moved to the new API (a symbolic sha is refused).
+
+R2-F2 (unlocked mirror paths):
+- `pinned_workspace.go`: `createDetachedWorkspaceFromCache` clones through `cloneCachedCommit`, which holds the lock for the commit check and the `clone --no-hardlinks --no-checkout`.
+- `trusted_repository.go`: `CloneTrustedRepository` clones through `cloneMirrorBare`, which holds the lock for `clone --bare --local`.
+- `preview_commit.go`: `ImportPreviewCommit` holds the lock (after `previewImportMu`) for `protectPreviewRefs` (the `config --add`) and the fetch.
+- Tests in `internal/repo/mirror_lock_paths_test.go`: `TestCachedPinnedWorkspaceWaitsForTheMirrorLock`, `TestTrustedRepositoryCloneWaitsForTheMirrorLock`, `TestPreviewCommitImportWaitsForTheMirrorLock`. Each holds the flock from outside, expects the operation to wait until its context ends without creating the destination or touching the mirror config, then succeeds after release. All three were red before the fix.
+
+R2-F3 (no job wait group):
+- `internal/daemon/daemon.go`: the deferred cleanup of `Run` moved into `shutdownAfterRun`. It now calls `waitForJobGoroutines` after the command wait groups and before `stopJobProxy` and `journal.Close`. Job goroutines are started through `goJob` (`job.go`, `startJob`), which counts them in `jobGoroutines`. The wait is bounded by `jobShutdownWait` (default `defaultJobShutdownWait` = 30 s, like `jobProxyStopTimeout`); after the bound it logs a warning and closes the journal.
+- A late journal write after the bound returns `sql: database is closed` and does not panic; completion then keeps the lease for reconciliation (`markLeaseRecovered`), which is the existing failure path.
+- Tests in `internal/daemon/shutdown_jobs_test.go`: `TestShutdownWaitsForAFinishingJobBeforeTheJournalCloses` (a job still finishing when shutdown starts; the reopened journal has no lease left). Red before the fix: 1 saved lease, because the job's `ClearLease` hit the closed journal. `TestShutdownStopsWaitingForJobsAfterTheBound` (bound 200 ms; shutdown returns in under 2 s, then the released job retires without a panic and its lease row stays for reconciliation). `TestJournalWritesAfterCloseFailWithoutPanicking`.
+
+R2-F4 (record accuracy):
+- The `DAEMON_RESULT_PLACEHOLDER` line in "Test evidence" is replaced with the daemon run below.
+- "Execution notes" now say what the code does: `RemoveRunnerContainers` runs at every startup, unconditionally, before any job process exists.
+- `RemoveRunnerContainersExcept` and `keepAttempts` are deleted from `internal/isolation/container.go`; `container_test.go` no longer uses them. Startup keeps the runner-wide cleanup, and job end keeps `RemoveAttemptContainers`.
+
+R2-F5 (two jobs past provisioning):
+- `internal/daemon/two_jobs_isolation_test.go`: `TestTwoJobsAtProcessStartKeepTheSurvivorWhenTheOtherEnds`. Two docker-isolated plan jobs (`a1`, `b1`) on one daemon and one repository run the real `jobRunner.run` with a fake supervisor until both block in process start. The test asserts distinct `job-homes/home-*` and `sockets/job-*` directories from the journal. Job A then ends in three separate cases: failure (`exit status 3`, failed/agent_exit), timeout (its lease expires and the lease monitor kills it, quarantined/lease_lost) and cancel (`cancelJob`, cancelled). Each time B's home, socket and work dir still exist; only `a1` and `a1-task-*` containers were removed (fake `docker ps`/`rm`); B is still the active runner for `b1`; its lease validates; its journal lease row and recorded directories are unchanged; and no second `job_finished` was sent. B then exits 0 and finishes `succeeded`, removes only its own container, and clears its lease and directories.
+- This test passed on the first run: the per-attempt state from the Part 2 implementation already held. It is new coverage, not a fix.
+
+Downgrade doc line:
+- `docs/operations.md`, "Updates and the updater": going back below `v0.5.3`, by hand or through the updater's automatic rollback, drops the saved job leases, so drain recovered leases before upgrading and before a manual rollback. The same line is in "Open risks" above.
+
+### Changed paths (repair 1)
+
+- New: `internal/repo/mirror_push_test.go`, `internal/repo/mirror_lock_paths_test.go`, `internal/daemon/shutdown_jobs_test.go`, `internal/daemon/two_jobs_isolation_test.go`.
+- Modified: `internal/repo/repo.go`, `pinned_workspace.go`, `trusted_repository.go`, `preview_commit.go`, `repo_test.go`, `credential_push_test.go`; `internal/daemon/build.go`, `daemon.go`, `job.go`; `internal/isolation/container.go`, `container_test.go`; `docs/operations.md`; this record.
+
+### Commands run (2026-12-02, linux/amd64)
+
+- `go test -race -count=1 -json -timeout 25m ./internal/daemon -run 'Job|Lease|Heartbeat|Capacity|Drain|Cancel|Orphan|Recover|Parallel|Attempt|TwoJobs|FirstJob|Peak|Build|Push|Preview|Shutdown'`: exit 0; 796 passed, 0 failed, 1 skipped (180 s). It includes both shutdown tests and all three cases of the two-job test. `TestJournalWritesAfterCloseFailWithoutPanicking` does not match that filter; it passed in `go test -race -count=1 ./internal/daemon -run 'Shutdown|JournalWritesAfterClose'` (4 passed).
+
+- `go test -race -count=1 -json ./internal/repo ./internal/journal ./internal/lease ./internal/isolation`: exit 0; 479 passed, 0 failed, 18 skipped (repo 126, journal 74, lease 11, isolation 268 passed; the 18 isolation skips are Docker integration tests gated by environment variables such as `RUN_DOCKER_SANDBOX_PROBE`).
+- `go test -count=1 -json ./cmd/meltora-runner/`: exit 0; 321 passed.
+- `sh scripts/check.sh format vet`: exit 0.
+- No full `go test ./...` was run (host rule).
+
+### Not fixed or still open
+
+- `goJob` adds to the wait group under `jobMu` in `startJob`. `shutdownAfterRun` runs after `client.Run` returns, so no new job starts during the wait; a start racing shutdown from another path would be a `WaitGroup` misuse. No such path was found.
+- After the 30 s bound, a job still running keeps running in the process while the journal is closed; its later writes fail and its lease is left for reconciliation. The bound is not configurable.
+
+## Re-review after repair 1 (Part 2 runner)
+
+Fresh, independent re-review by `develop-reviewer` (Opus 5.5, `claude-opus-5-5`), 2026-12-02, of the uncommitted work on `feat/setup-token-parallel` against baseline `c09e505`. Judged from the contract, the source, the tests and a plain-git reproduction; the repair notes were not relied on.
+
+Verdict: `verified (Part 2 runner)`. Live check L6 and the app half (P2-REQ-14 app schema, P2-REQ-15 to 18) remain.
+
+### Commands run by the reviewer
+
+All exited 0. JSON reports are in the session scratchpad (`rr2-pkgs.json`, `rr2-daemon.json`, `rr2-cmd.json`).
+
+- `go test -race -count=1 -json ./internal/repo ./internal/journal ./internal/lease ./internal/isolation ./internal/hostcapacity ./internal/config ./internal/remoteconfig ./api/runner/v1`: 1109 passed, 0 failed, 19 skipped (repo 126, journal 74, lease 11, isolation 268 with 18 Docker-gated skips, hostcapacity 20, config 251 with 1 skip, remoteconfig 101, api/runner/v1 258).
+- `go test -race -count=1 -json -timeout 25m ./internal/daemon -run 'Job|Lease|Heartbeat|Capacity|Drain|Cancel|Orphan|Recover|Parallel|Attempt|TwoJobs|FirstJob|Peak|Build|Push|Preview|Shutdown|JournalWritesAfterClose'`: 797 passed, 0 failed, 1 skipped, no `DATA RACE`. It includes both shutdown tests, `TestJournalWritesAfterCloseFailWithoutPanicking` and the three cases of `TestTwoJobsAtProcessStartKeepTheSurvivorWhenTheOtherEnds`.
+- `go test -count=1 -json ./cmd/meltora-runner/`: 321 passed.
+- `sh scripts/check.sh format vet`: pass.
+- Plain-git reproduction adapted from the first review (`mirror-race-demo-sha.sh`): after the import, a `fetch --prune origin` deletes the new branch from the mirror and rewinds the existing one, exactly as before. A push by explicit commit (`<sha>:refs/heads/<branch>`) still lands both imported commits on origin, because the prune removes refs, not objects.
+
+### Findings
+
+R2-F1: resolved.
+- `ImportAndPushBundle` (`internal/repo/repo.go`) takes the mirror flock once and holds it, by `defer unlock()`, across the bundle fetch, the `rev-parse` check against `expectedSHA`, `beforePush` and the push. `RegisterWithCredential` takes the same flock before `worktree prune` and `fetch --prune`, so another job's prune cannot run inside that window. `TestConcurrentRegisterCannotUndoAnImportedBranchBeforeItsPush` starts a real `Register` inside `beforePush` and fails if it completes before the push; without the lock a local `Register` finishes in milliseconds, so the test is not vacuous.
+- The push sends `expectedSHA` (validated as a 40- or 64-hex object id; a symbolic name is refused) to `refs/heads/<branch>`, without force. A moved or deleted mirror ref no longer changes what is pushed, and a moved remote ref makes the push fail rather than report success. `TestPushSendsTheImportedCommitEvenWhenTheMirrorRefMoved` covers both branch cases.
+- `beforePush` (`internal/daemon/build.go` `pushBranch`) does `leases.Validate` (lease manager mutex only) and `pushCredential` (in-memory `repositoryCredential` over `jr.providerCredential` and the hot configuration). Neither takes the mirror lock nor does network I/O, so it cannot deadlock. Lock waits are bounded by the job context.
+- The credential push keeps its guards: `checkCredentialMirrorConfig` allow-list, askpass from the environment, the token never in argv, `http.followRedirects=false`, and errors passed through `redact.Error`. The credential tests (argv, scrubbed errors, `pushInsteadOf`, redirects, worktree and included config, production mirror with no token on disk) all pass on the new API.
+
+R2-F2: resolved.
+- Locked: `clone --mirror` and `fetch --prune` (Register), the observed-commit fetch, `cloneMirror` (workspace clone), `cloneCachedCommit` (pinned cache check and clone), `cloneMirrorBare` (trusted clone), `ImportPreviewCommit` (`config --add` and fetch), and `ImportAndPushBundle`. The three path tests hold the flock from outside and pass.
+- A grep for every use of `mirrorDir` found these unlocked uses, none of which needs the lock:
+  - `HasCommit` (`preview_deploy_tool.go`) and `DefaultBranch` (`job.go`, after this job's Register): read-only. A prune deletes refs, not objects, and only `clone --mirror` writes `HEAD`, under the lock, before Register returns.
+  - `CreateWorktree` and `RemoveWorktree` write to the mirror, but nothing outside `repo_test.go` calls them. A follow-up should delete them or lock them.
+  - `checkCredentialMirrorConfig` runs only inside the locked push and fetch paths.
+- No path takes the lock twice: `CreatePinnedWorkspace` takes it and releases it once per step.
+
+R2-F3: resolved, with one correction to the record.
+- `shutdownAfterRun` waits for the command wait groups, then calls `waitForJobGoroutines`, which is bounded by `jobShutdownWait` (default 30 s). Only after that does it stop the job proxy and close the journal. `goJob` is the only place a job goroutine starts (`job.go` `startJob`). Update, rotate, recovery and decision commands start no job.
+- After the bound, late writes fail with `sql: database is closed` and do not panic. The lease row stays for reconciliation, as `TestShutdownStopsWaitingForJobsAfterTheBound` shows.
+- Correction: "No such path was found" in "Not fixed or still open" is not exact. `transport.Client.connectOnce` returns on `ctx.Done()` without joining `readLoop`, so an `OnCommand` for `start_job` can still be in progress after `client.Run` returns.
+  - Normally it fails at the first journal write, because the context is cancelled.
+  - If cancellation lands after `AddLeaseDirectory` and before `goJob`, a job can start during the wait or after the journal closes. The process is exiting by then, and the lease is already durable, so this ends in the existing reconciliation path.
+  - A `WaitGroup` misuse panic would need the counter to reach zero with a waiter at the same instant as `Add`. That window is theoretical.
+  - Not blocking. Follow-up: set a shutdown flag under `jobMu` in `shutdownAfterRun` and refuse `start_job` once it is set, or join `readLoop`.
+- The shutdown test uses one job rather than two. The wait group does not depend on the job count, so this is accepted.
+
+R2-F4: resolved. The placeholder line is gone. The record now says that `RemoveRunnerContainers` runs at every startup, which matches `daemon.go:338` and the baseline. `RemoveRunnerContainersExcept` and `keepAttempts` no longer exist anywhere in the tree, the only remaining caller of `RemoveRunnerContainers` is startup, and the isolation package passes 268 tests.
+
+R2-F5: resolved. `TestTwoJobsAtProcessStartKeepTheSurvivorWhenTheOtherEnds` runs the real `jobRunner.run` for two jobs on one daemon and one repository. Both reach supervisor `Start`, and the supervisor matches each job by its container name. The test asserts distinct `job-homes` and `sockets` directories, read from the journal's recorded directories.
+- Job A ends three ways: process failure, lease expiry (the lease monitor quarantines it with `lease_lost`), and `cancelJob`.
+- After each, B's home, socket and work dir still exist. Only `a1` and `a1-task-1` were removed. B is still the active runner, its lease validates, and its journal row and directories are unchanged. Only one `job_finished` was sent.
+- B then succeeds and cleans up only its own state.
+- One limit: the fake `docker ps` ignores label filters, so the test exercises the per-attempt name filtering and not Docker's label filter. `TestAttemptContainerCleanupRemovesOnlyThatAttempt` in isolation covers the filter arguments.
+
+Operations doc: `docs/operations.md` ("Updates and the updater") now says that going back below `v0.5.3`, by hand or through the automatic rollback, drops saved leases, and that recovered leases should be drained before upgrading and before a manual rollback. Startup container removal is also present at baseline (`c09e505` `daemon.go:348`), so the doc's "no job runs twice" holds for an older release too.
+
+### Requirement status (re-review)
+
+| ID | Status | Evidence |
+|---|---|---|
+| P2-REQ-01 | implemented | Unchanged by the repair. hostcapacity 20 tests and `TestHeartbeatJobSlotsFollowFreeMemoryAndCPUs` pass. |
+| P2-REQ-02 | implemented | Unchanged. `TestHeartbeatCountsRunningJobsByTheirUnusedReservation` passes. |
+| P2-REQ-03 | implemented | Unchanged. Config, remoteconfig and cmd tests pass. |
+| P2-REQ-04 | implemented | Unchanged. `TestLoginCapFollowsTheClaudeLoginAtTheNextHeartbeat` passes. |
+| P2-REQ-05 | implemented | `startJob` still refuses with `runner_busy` before any lease or journal work. The only repair change there is `goJob`. |
+| P2-REQ-06 | implemented | R2-F1 and R2-F5 are resolved (see above). |
+| P2-REQ-07 | implemented | lease 11 tests pass under `-race`. |
+| P2-REQ-08 | implemented | journal 74 tests and the startup recovery tests pass. The downgrade line is in `docs/operations.md`. |
+| P2-REQ-09 | implemented | The orphan and recovery tests pass. |
+| P2-REQ-10 | implemented | Every mirror writer and every consistent-ref clone takes the flock. Mirror lock, path and push tests pass. |
+| P2-REQ-11 | implemented | The cancel, job control and drain tests pass. The two-job cancel case reaches only `a1`. |
+| P2-REQ-12 | implemented | Unchanged. `TestCheckContainersGetTheJobMemoryReservation` passes. |
+| P2-REQ-13 | implemented | Unchanged. `TestJobResourcePeakIsLoggedAtJobEnd` passes. |
+| P2-REQ-14 | implemented (runner half) | The vector tests pass. The app schema half is app work, and release order D9 still applies. |
+| P2-REQ-15 to 18 | out of scope | App only. |
+
+### Follow-ups (not blocking)
+
+- Close the `readLoop` and shutdown window described under R2-F3.
+- Delete or lock the unused `CreateWorktree` and `RemoveWorktree`.
+- Holding the mirror lock across a network push makes other jobs on the same repository wait for that push. This is bounded by their contexts and accepted as the cost of correctness.

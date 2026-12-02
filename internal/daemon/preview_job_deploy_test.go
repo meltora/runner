@@ -360,7 +360,7 @@ func TestPreviewJobDeployEndsOnJobRelease(t *testing.T) {
 func TestPreviewJobDeployEndsAtLeaseExpiry(t *testing.T) {
 	jr, _ := testJobRunner(t)
 	w, _ := registerTestPreviewJobDeploy(t, jr, 1)
-	clock := newFakePreviewJobDeployClock(jr.d.leases.Current().ExpiresAt.Add(-time.Minute))
+	clock := newFakePreviewJobDeployClock(jr.d.soleLease().ExpiresAt.Add(-time.Minute))
 	result := startTestPreviewJobDeployAwait(t, jr, jr.ctx, w, clock)
 	clock.advance(time.Minute)
 	assertPreviewJobDeployOutcome(t, receivePreviewJobDeployOutcome(t, result),
@@ -371,7 +371,7 @@ func TestPreviewJobDeployEndsAtLeaseExpiry(t *testing.T) {
 func TestPreviewJobDeployRearmsAfterLeaseRenewal(t *testing.T) {
 	jr, _ := testJobRunner(t)
 	w, _ := registerTestPreviewJobDeploy(t, jr, 1)
-	current := jr.d.leases.Current()
+	current := jr.d.soleLease()
 	clock := newFakePreviewJobDeployClock(current.ExpiresAt.Add(-time.Minute))
 	result := startTestPreviewJobDeployAwait(t, jr, jr.ctx, w, clock)
 	if err := jr.d.leases.RenewUntil(current.AttemptID, current.FencingToken, current.ExpiresAt.Add(time.Hour)); err != nil {
@@ -587,7 +587,7 @@ func TestPreviewJobDeployEndsWhenLeaseIdentityChanges(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			jr, _ := testJobRunner(t)
 			w, _ := registerTestPreviewJobDeploy(t, jr, 1)
-			current := *jr.d.leases.Current()
+			current := *jr.d.soleLease()
 			clock := newFakePreviewJobDeployClock(current.ExpiresAt.Add(-time.Minute))
 			result := startTestPreviewJobDeployAwait(t, jr, jr.ctx, w, clock)
 			replace(t, jr, current)

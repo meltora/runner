@@ -232,21 +232,21 @@ func TestCancelRecoveredLeaseDetachesJobNetwork(t *testing.T) {
 	d := jr.d
 	controller := newFakeJobNetworkController()
 	d.previewHostController = controller
-	current := *d.leases.Current()
+	current := *d.soleLease()
 	if err := d.journal.SaveLease(context.Background(), current); err != nil {
 		t.Fatal(err)
 	}
-	d.recoveredLease.Store(true)
+	d.markLeaseRecovered(current.AttemptID)
 	if err := d.cancelJob(context.Background(), current.AttemptID, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if got := controller.detachCalls(); !slices.Equal(got, []string{current.AttemptID}) {
 		t.Fatalf("detaches = %v", got)
 	}
-	if lease, err := d.journal.LoadLease(context.Background()); err != nil || lease != nil {
+	if lease, err := loadSoleLease(context.Background(), d.journal); err != nil || lease != nil {
 		t.Fatalf("lease after cancel = %+v err = %v", lease, err)
 	}
-	if d.recoveredLease.Load() {
+	if d.anyLeaseRecovered() {
 		t.Fatal("recovered lease flag survived the cancel")
 	}
 }
@@ -259,21 +259,21 @@ func TestCancelRecoveredLeaseReleasesLeaseWhenDetachFails(t *testing.T) {
 	controller := newFakeJobNetworkController()
 	controller.detachErr = errors.New("docker unavailable")
 	d.previewHostController = controller
-	current := *d.leases.Current()
+	current := *d.soleLease()
 	if err := d.journal.SaveLease(context.Background(), current); err != nil {
 		t.Fatal(err)
 	}
-	d.recoveredLease.Store(true)
+	d.markLeaseRecovered(current.AttemptID)
 	if err := d.cancelJob(context.Background(), current.AttemptID, "test"); err != nil {
 		t.Fatalf("cancel failed although only the job network detach failed: %v", err)
 	}
 	if got := controller.detachCalls(); !slices.Equal(got, []string{current.AttemptID}) {
 		t.Fatalf("detaches = %v", got)
 	}
-	if lease, err := d.journal.LoadLease(context.Background()); err != nil || lease != nil {
+	if lease, err := loadSoleLease(context.Background(), d.journal); err != nil || lease != nil {
 		t.Fatalf("lease after failed detach = %+v err = %v", lease, err)
 	}
-	if d.leases.Current() != nil || d.recoveredLease.Load() {
+	if d.soleLease() != nil || d.anyLeaseRecovered() {
 		t.Fatal("failed detach kept the recovered lease")
 	}
 	network := previewhost.JobNetworkName(d.runnerID, current.AttemptID)
@@ -406,7 +406,7 @@ func TestStartupSweepKeepsTheJournalLiveAttempt(t *testing.T) {
 	controller := newFakeJobNetworkController()
 	controller.sweepCandidates = []string{jr.job.AttemptID, "stale-attempt"}
 	d.previewHostController = controller
-	if err := d.journal.SaveLease(context.Background(), *d.leases.Current()); err != nil {
+	if err := d.journal.SaveLease(context.Background(), *d.soleLease()); err != nil {
 		t.Fatal(err)
 	}
 	d.sweepJobPreviewNetworksAtStartup(context.Background())
@@ -430,7 +430,7 @@ func TestStartupSweepWithoutLiveAttemptRemovesAll(t *testing.T) {
 func TestStartupSweepSkipsWithoutJobNetworkSupport(t *testing.T) {
 	jr, _ := testJobRunner(t)
 	d := jr.d
-	if err := d.journal.SaveLease(context.Background(), *d.leases.Current()); err != nil {
+	if err := d.journal.SaveLease(context.Background(), *d.soleLease()); err != nil {
 		t.Fatal(err)
 	}
 	d.previewHostController = nil

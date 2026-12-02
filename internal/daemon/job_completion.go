@@ -64,10 +64,12 @@ func (jr *jobRunner) cleanupCompletionIsolation(
 	outcome jobOutcome,
 	capacityEvent *v1.ProviderCapacityExhaustedEvent,
 ) (jobOutcome, *v1.ProviderCapacityExhaustedEvent) {
+	jr.sampleJobResourcesOnce(ctx)
+	jr.logJobResourcePeak()
 	if jr.d.cfg.Isolation != "docker" {
 		return outcome, capacityEvent
 	}
-	if err := isolation.RemoveRunnerContainers(ctx, jr.d.runnerID); err != nil {
+	if err := isolation.RemoveAttemptContainers(ctx, jr.d.runnerID, jr.job.AttemptID); err != nil {
 		jr.logger.Error("remove job container", "err", err)
 		return jobOutcome{
 			State: v1.JobFinishedQuarantined, FailureCode: v1.JobFailureCleanup,
@@ -96,7 +98,7 @@ func (jr *jobRunner) recordCompletionEvidence(
 		err = jr.d.sendEvent(ctx, evidence)
 	}
 	if err != nil {
-		jr.d.recoveredLease.Store(true)
+		jr.d.markLeaseRecovered(jr.job.AttemptID)
 		jr.logger.Error("record terminal evidence; lease retained for reconciliation", "err", err)
 		return false
 	}
@@ -105,17 +107,17 @@ func (jr *jobRunner) recordCompletionEvidence(
 
 func (jr *jobRunner) releaseCompletedLocalLease(ctx context.Context) {
 	if err := jr.d.journal.ClearLease(ctx, jr.job.AttemptID); err != nil {
-		jr.d.recoveredLease.Store(true)
+		jr.d.markLeaseRecovered(jr.job.AttemptID)
 		jr.logger.Error("clear durable lease; lease retained for reconciliation", "err", err)
 		return
 	}
 	jr.d.leases.Release(jr.job.AttemptID)
-	jr.d.recoveredLease.Store(false)
+	jr.d.clearLeaseRecovered(jr.job.AttemptID)
 }
 
 func (jr *jobRunner) retireCompletedJob() {
 	jr.d.jobMu.Lock()
-	jr.d.activeJob = nil
+	jr.d.removeActiveJobLocked(jr)
 	jr.d.signalUpdateLocked()
 	jr.d.jobMu.Unlock()
 	if err := safeio.MakeTreeRemovable(jr.workDir); err != nil {

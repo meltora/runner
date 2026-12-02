@@ -48,9 +48,7 @@ func validateJobControlCommandBoundary(command v1.CommandPayload, now time.Time)
 }
 
 func (d *Daemon) executeJobControl(ctx context.Context, commandMessageID string, operation v1.JobControlOperation) error {
-	d.jobMu.Lock()
-	jr := d.activeJob
-	d.jobMu.Unlock()
+	jr := d.activeJobFor(operation.AttemptID)
 	if jr == nil {
 		return rejectCommand(v1.CommandAckReasonLeaseRejected, nil)
 	}

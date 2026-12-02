@@ -65,6 +65,8 @@ type Config struct {
 	RunnerConfigurationDigest      string                                         `yaml:"-"`
 	RevokedAgentPackDigests        []string                                       `yaml:"-"`
 	AgentPackTrustedKeySet         *v1.AgentPackTrustedKeySet                     `yaml:"-"`
+
+	JobAdmissionConfig `yaml:",inline"`
 }
 
 type WorkIntakeProposalConfig struct {
@@ -169,6 +171,7 @@ func Normalize(in Config) Config {
 			out.ProviderBinaries[key] = value
 		}
 	}
+	out.JobAdmissionConfig = in.JobAdmissionConfig.clone()
 	out.ProviderEnvironment = normalizeProviderEnvironment(in.ProviderEnvironment)
 	out.ProviderAPIKeys = normalizeProviderAPIKeys(in.ProviderAPIKeys)
 	if in.Labels != nil {
@@ -342,6 +345,9 @@ func (c Config) Validate() error {
 	}
 	if c.JobMemoryMB < 128 || c.JobCPUs <= 0 || c.JobPIDs < 16 {
 		return fmt.Errorf("job resource limits are invalid")
+	}
+	if err := c.JobAdmissionConfig.Validate(); err != nil {
+		return err
 	}
 	if c.ArtifactSpoolMB < 256 || c.ArtifactSpoolMB > 10240 {
 		return fmt.Errorf("artifact_spool_mb must be between 256 and 10240")

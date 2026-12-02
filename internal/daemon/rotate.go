@@ -89,7 +89,7 @@ func (d *Daemon) renewCertificate(ctx context.Context, immediate bool) error {
 	if err != nil {
 		return fmt.Errorf("read current certificate expiry: %w", err)
 	}
-	if !rotationSwitchDue(now, notAfter, d.leases.Current() != nil, immediate) {
+	if !rotationSwitchDue(now, notAfter, d.leases.Count() != 0, immediate) {
 		d.logger.Info("renewed certificate is ready; switching when no lease is active", "runner_id", d.runnerID)
 		return nil
 	}

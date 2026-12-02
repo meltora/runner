@@ -1,0 +1,87 @@
+package daemon
+
+import (
+	"github.com/example/app-runner/internal/hostcapacity"
+	"github.com/example/app-runner/internal/isolation"
+)
+
+var readSystemJobHost = func() (hostcapacity.Host, error) {
+	return hostcapacity.SystemReader().ReadHost()
+}
+
+func (d *Daemon) readJobHost() (hostcapacity.Host, error) {
+	if d.jobHostReader != nil {
+		return d.jobHostReader()
+	}
+	return readSystemJobHost()
+}
+
+func (d *Daemon) jobLoginCapped() bool {
+	if d.jobLoginCapProbe != nil {
+		return d.jobLoginCapProbe()
+	}
+	d.hotMu.RLock()
+	provider := d.cfg.Provider
+	d.hotMu.RUnlock()
+	if !d.providerSubscriptionConfigured(provider) {
+		return false
+	}
+	if provider != "claude" {
+		return true
+	}
+	status, err := isolation.HostClaudeLogin(d.agentEnvironment(provider))
+	return err != nil || status.Source == isolation.ClaudeLoginKeychain ||
+		(status.Source == isolation.ClaudeLoginFile && status.HasRefresh)
+}
+
+func (d *Daemon) jobAdmissionPolicy() hostcapacity.Policy {
+	d.hotMu.RLock()
+	admission := d.cfg.JobAdmissionConfig
+	d.hotMu.RUnlock()
+	policy := hostcapacity.Policy{
+		MemoryPerJobBytes:        admission.JobMemoryReservationBytes(),
+		CPUMilliPerJob:           admission.JobCPUReservationMilli(),
+		HostReserveOverrideBytes: admission.HostMemoryReserveBytes(),
+		OwnerCap:                 admission.OwnerCap(),
+		LoginCapped:              d.jobLoginCapped(),
+	}
+	if d.previewHostController != nil {
+		policy.PreviewBudgetBytes = int64(d.previewHostMemoryBudgetMB()) << 20
+	}
+	return policy
+}
+
+func (d *Daemon) jobMemoryReservationMB() int {
+	d.hotMu.RLock()
+	defer d.hotMu.RUnlock()
+	return int(d.cfg.JobMemoryReservationBytes() >> 20)
+}
+
+func (d *Daemon) jobOccupancyLocked() []int64 {
+	usage := make([]int64, 0, len(d.activeJobs)+2)
+	for _, jr := range d.activeJobs {
+		usage = append(usage, jr.resources.memoryCurrent())
+	}
+	if d.agentConfigScanCancel != nil {
+		usage = append(usage, 0)
+	}
+	if d.workIntakeProposalActive {
+		usage = append(usage, 0)
+	}
+	return usage
+}
+
+func (d *Daemon) jobCapacityLocked() (hostcapacity.Capacity, int) {
+	host, err := d.readJobHost()
+	if err != nil {
+		d.logger.Debug("read host capacity; advertising one job", "err", err)
+		host = hostcapacity.Host{CPUs: 1}
+	}
+	usage := d.jobOccupancyLocked()
+	return hostcapacity.Compute(host, d.jobAdmissionPolicy(), usage), len(usage)
+}
+
+func (d *Daemon) admitsJobLocked() bool {
+	capacity, occupied := d.jobCapacityLocked()
+	return capacity.Admits(occupied)
+}

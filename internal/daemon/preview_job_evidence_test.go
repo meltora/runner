@@ -511,7 +511,7 @@ func TestBuildJobInterruptedDuringFinalRedeployFinishesWithCompletionOutcome(t *
 	}{
 		{
 			name:      "cancel",
-			interrupt: func(jr *jobRunner) { jr.d.cancelActiveJob("test cancel") },
+			interrupt: func(jr *jobRunner) { jr.d.cancelActiveJob(jr.job.AttemptID, "test cancel") },
 			state:     v1.JobFinishedCancelled, code: v1.JobFailureCancelled,
 			log: "build finalization interrupted by cancellation",
 		},
@@ -532,7 +532,7 @@ func TestBuildJobInterruptedDuringFinalRedeployFinishesWithCompletionOutcome(t *
 			logs := &bytes.Buffer{}
 			jr.logger = slog.New(slog.NewTextHandler(&lockedWriter{buffer: logs}, nil))
 			jr.d.jobMu.Lock()
-			jr.d.activeJob = jr
+			jr.d.setSoleActiveJob(jr)
 			jr.d.jobMu.Unlock()
 			requests := 0
 			respondToPreviewDeployRequests(jr, captured, func(event map[string]any) {

@@ -203,16 +203,16 @@ func TestStartJobCarriesProviderCredentialInMemoryOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.jobMu.Lock()
-	active := d.activeJob
+	active := d.soleActiveJob()
 	d.jobMu.Unlock()
 	if active == nil || active.providerCredential != credential {
 		t.Fatal("start_job did not carry the provider credential to the job runner")
 	}
-	d.cancelActiveJob("test complete")
+	d.cancelSoleActiveJob("test complete")
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		d.jobMu.Lock()
-		running := d.activeJob != nil
+		running := d.soleActiveJob() != nil
 		d.jobMu.Unlock()
 		if !running {
 			break

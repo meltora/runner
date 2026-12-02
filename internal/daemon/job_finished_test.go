@@ -52,8 +52,8 @@ func TestRecordCompletionEvidenceFailsClosedBeforeQueueingInvalidOutcome(t *test
 	recorded := jr.recordCompletionEvidence(context.Background(), jobOutcome{
 		State: v1.JobFinishedSucceeded, FailureCode: v1.JobFailureAgentExit,
 	}, nil)
-	if recorded || called || !d.recoveredLease.Load() {
-		t.Fatalf("invalid terminal recorded=%v called=%v recovered=%v", recorded, called, d.recoveredLease.Load())
+	if recorded || called || !d.leaseRecovered(job.AttemptID) {
+		t.Fatalf("invalid terminal recorded=%v called=%v recovered=%v", recorded, called, d.leaseRecovered(job.AttemptID))
 	}
 }
 

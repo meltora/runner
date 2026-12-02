@@ -90,6 +90,11 @@ func (m *Manager) ImportPreviewCommit(ctx context.Context, url, bundlePath, sha 
 	}
 	m.previewImportMu.Lock()
 	defer m.previewImportMu.Unlock()
+	unlock, err := m.lockMirror(ctx, mirror)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := m.protectPreviewRefs(ctx, mirror); err != nil {
 		return err
 	}

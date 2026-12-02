@@ -100,6 +100,32 @@ func TestDockerWrap(t *testing.T) {
 	if users := userArguments(args); len(users) != 1 || users[0] != testJobUser {
 		t.Fatalf("--user values = %v", users)
 	}
+	if strings.Contains(joined, "--memory-reservation") || strings.Contains(joined, "--memory-swap") {
+		t.Fatalf("helper containers gained job admission limits: %s", joined)
+	}
+}
+
+func TestDockerWrapAddsJobMemoryReservationAndNoSwap(t *testing.T) {
+	d := Docker{LookPath: func(string) (string, error) { return "/usr/bin/docker", nil }}
+	for _, tc := range []struct {
+		memory, reservation int
+		want                string
+	}{
+		{4096, 2048, "--memory 4096m --memory-reservation 2048m --memory-swap 4096m --cpus 2 --pids-limit 512"},
+		{1024, 2048, "--memory 1024m --memory-reservation 1024m --memory-swap 1024m --cpus 2 --pids-limit 512"},
+	} {
+		_, args, err := d.Wrap("claude", nil, Policy{
+			MemoryMB: tc.memory, MemoryReservationMB: tc.reservation, CPUs: 2, PIDs: 512, NetworkNone: true,
+			WorkDir: "/workspace", WorkspaceRoot: "/workspace", JobHome: "/job-home",
+			RunnerID: "runner-1", AttemptID: "attempt-1", User: testJobUser,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if joined := strings.Join(args, " "); !strings.Contains(joined, tc.want) {
+			t.Fatalf("args %q missing %q", joined, tc.want)
+		}
+	}
 }
 
 func TestDockerWrapForwardsStdinAndAddsNoPromptArgument(t *testing.T) {

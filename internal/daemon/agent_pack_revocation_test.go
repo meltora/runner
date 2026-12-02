@@ -91,7 +91,7 @@ func TestStartJobRefusesARevokedAgentPackBeforeDownloading(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(revoked.cfg.StateDir, "agent-pack-cache")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the Agent Pack cache was touched: %v", err)
 	}
-	if revoked.activeJob != nil {
+	if revoked.soleActiveJob() != nil {
 		t.Fatal("a job with a revoked Agent Pack became active")
 	}
 

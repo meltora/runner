@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -53,6 +54,73 @@ func RemoveRunnerContainers(ctx context.Context, runnerID string) error {
 		}
 	}
 	return removeContainers(ctx, ids)
+}
+
+func ContainerPID(ctx context.Context, name string) (int, error) {
+	if name == "" || strings.ContainsAny(name, " \t\r\n\x00") || strings.HasPrefix(name, "-") {
+		return 0, fmt.Errorf("container name is invalid")
+	}
+	// #nosec G204 -- executable/flags are fixed and name is a runner-derived container name passed as one argv item.
+	cmd := exec.CommandContext(ctx, "docker", "inspect", "--format", "{{.State.Pid}}", name)
+	cmd.Env = dockerEnvironment()
+	out, err := cmd.Output()
+	if err != nil {
+		return 0, fmt.Errorf("inspect job container: %w", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid <= 0 {
+		return 0, fmt.Errorf("job container is not running")
+	}
+	return pid, nil
+}
+
+func RemoveAttemptContainers(ctx context.Context, runnerID, attemptID string) error {
+	if attemptID == "" {
+		return fmt.Errorf("attempt ID is required for container cleanup")
+	}
+	return removeLabelledContainers(ctx, runnerID, attemptOwns(attemptID))
+}
+
+func attemptOwns(attemptID string) func(string) bool {
+	return func(label string) bool {
+		return label == attemptID || strings.HasPrefix(label, attemptID+"-task-")
+	}
+}
+
+func removeLabelledContainers(ctx context.Context, runnerID string, remove func(string) bool) error {
+	if runnerID == "" {
+		return fmt.Errorf("runner ID is required for container cleanup")
+	}
+	// #nosec G204 -- executable/flags are fixed and runnerID is a validated label value.
+	cmd := exec.CommandContext(ctx, "docker", "ps", "-a", "--no-trunc", "--filter", "label=com.ourplatform.runner-id="+runnerID,
+		"--format", `{{.ID}}	{{.Label "com.ourplatform.attempt-id"}}`)
+	cmd.Env = dockerEnvironment()
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("list runner containers: %w", err)
+	}
+	ids, err := selectContainers(string(out), remove)
+	if err != nil {
+		return err
+	}
+	return removeContainers(ctx, ids)
+}
+
+func selectContainers(listing string, remove func(string) bool) ([]string, error) {
+	var ids []string
+	for _, line := range strings.Split(listing, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		id, label, ok := strings.Cut(line, "\t")
+		if !ok || len(id) < 12 || len(id) > 64 || strings.Trim(id, "0123456789abcdef") != "" {
+			return nil, fmt.Errorf("docker returned an invalid container listing")
+		}
+		if remove(strings.TrimSpace(label)) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
 }
 
 func VerifyDockerNetwork(ctx context.Context, networkName, policyID string) error {

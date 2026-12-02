@@ -303,7 +303,7 @@ func TestUpdateDrainingRejectsNewJobsAndWaitsForActiveJob(t *testing.T) {
 	fake := &fakeUpdateIPC{prepareOK: true, activateOK: true}
 	d.updateIPC = fake
 	d.jobMu.Lock()
-	d.activeJob = jr
+	d.setSoleActiveJob(jr)
 	d.jobMu.Unlock()
 	if err := d.beginUpdateDrain("command-1", updateCommand("update-1"), time.Now()); err != nil {
 		t.Fatal(err)
@@ -321,7 +321,7 @@ func TestUpdateDrainingRejectsNewJobsAndWaitsForActiveJob(t *testing.T) {
 		t.Fatalf("new job was not rejected by update drain: %v", err)
 	}
 	d.jobMu.Lock()
-	d.activeJob = nil
+	d.setSoleActiveJob(nil)
 	d.jobMu.Unlock()
 	if err := d.processPendingUpdate(context.Background()); err != nil {
 		t.Fatal(err)

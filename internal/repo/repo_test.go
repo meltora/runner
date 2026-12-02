@@ -336,16 +336,24 @@ func TestRepositoryOperationValidation(t *testing.T) {
 	if err := m.CreateWorkspace(ctx, "https://example.test/repo.git", "../bad", "main", filepath.Join(t.TempDir(), "new")); err == nil {
 		t.Fatal("unsafe branch accepted")
 	}
-	if err := m.PushMirrorBranch(ctx, "file:///tmp/repo", "main"); err == nil {
+	sha := strings.Repeat("a", 40)
+	if err := m.pushCommit(ctx, "file:///tmp/repo", "main", sha); err == nil {
 		t.Fatal("unsafe push URL accepted")
 	}
-	if err := m.PushMirrorBranch(ctx, "https://example.test/repo.git", "../bad"); err == nil {
+	if err := m.pushCommit(ctx, "https://example.test/repo.git", "../bad", sha); err == nil {
 		t.Fatal("unsafe push branch accepted")
 	}
-	if err := m.ImportBundle(ctx, "https://example.test/repo.git", "missing", "main", "bad"); err == nil {
+	if err := m.pushCommit(ctx, "https://example.test/repo.git", "main", "main"); err == nil {
+		t.Fatal("symbolic pushed commit accepted")
+	}
+	pushed := func() (*PushCredential, error) {
+		t.Fatal("push reached after an invalid import")
+		return nil, nil
+	}
+	if err := m.ImportAndPushBundle(ctx, "https://example.test/repo.git", "missing", "main", "bad", pushed); err == nil {
 		t.Fatal("invalid expected SHA accepted")
 	}
-	if err := m.ImportBundle(ctx, "https://example.test/repo.git", "missing", "main", strings.Repeat("a", 40)); err == nil {
+	if err := m.ImportAndPushBundle(ctx, "https://example.test/repo.git", "missing", "main", sha, pushed); err == nil {
 		t.Fatal("missing bundle accepted")
 	}
 }

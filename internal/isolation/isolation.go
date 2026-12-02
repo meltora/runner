@@ -18,6 +18,7 @@ type Policy struct {
 	Mode                 string
 	User                 string
 	MemoryMB             int
+	MemoryReservationMB  int
 	CPUs                 float64
 	PIDs                 int
 	NetworkNone          bool
@@ -135,6 +136,11 @@ func (d Docker) Wrap(command string, args []string, p Policy) (string, []string,
 	}
 	if p.MemoryMB > 0 {
 		dockerArgs = append(dockerArgs, "--memory", strconv.Itoa(p.MemoryMB)+"m")
+		if p.MemoryReservationMB > 0 {
+			dockerArgs = append(dockerArgs,
+				"--memory-reservation", strconv.Itoa(min(p.MemoryReservationMB, p.MemoryMB))+"m",
+				"--memory-swap", strconv.Itoa(p.MemoryMB)+"m")
+		}
 	}
 	if p.CPUs > 0 {
 		dockerArgs = append(dockerArgs, "--cpus", strconv.FormatFloat(p.CPUs, 'f', -1, 64))

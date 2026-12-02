@@ -61,7 +61,7 @@ func waitForNoActiveJob(t *testing.T, d *Daemon) {
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		d.jobMu.Lock()
-		active := d.activeJob
+		active := d.soleActiveJob()
 		d.jobMu.Unlock()
 		if active == nil {
 			return
@@ -124,7 +124,7 @@ func TestJobsStartedDuringHotSwapsKeepOneWholeConfiguration(t *testing.T) {
 		}
 		<-entered
 		d.jobMu.Lock()
-		jr := d.activeJob
+		jr := d.soleActiveJob()
 		d.jobMu.Unlock()
 		started := *jr.configuration
 		if !reflect.DeepEqual(started, wholes[0]) && !reflect.DeepEqual(started, wholes[1]) {

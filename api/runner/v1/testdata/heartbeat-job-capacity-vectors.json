@@ -1,0 +1,521 @@
+{
+  "description": "Heartbeat job_capacity vectors shared by the Go runner and the app. Each valid heartbeat decodes with unknown keys refused, and json.Marshal of the decoded Go HeartbeatPayload equals encoded byte for byte. Each invalid heartbeat must be refused by both sides. Copy byte for byte.",
+  "valid": [
+    {
+      "name": "memory limited on an idle 8 GiB host",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      },
+      "encoded": "{\"state\":\"idle\",\"active_jobs\":0,\"unacked_count\":0,\"job_slots\":3,\"job_capacity\":{\"limited_by\":\"memory\",\"memory_available_bytes\":7516192768,\"memory_per_job_bytes\":2147483648,\"host_reserve_bytes\":1073741824,\"cpus\":4,\"cpus_per_job_milli\":1000,\"owner_cap\":null}}"
+    },
+    {
+      "name": "cpu limited on a 64 GiB host",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 16,
+        "job_capacity": {
+          "limited_by": "cpu",
+          "memory_available_bytes": 64424509440,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 6871947673,
+          "cpus": 16,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      },
+      "encoded": "{\"state\":\"idle\",\"active_jobs\":0,\"unacked_count\":0,\"job_slots\":16,\"job_capacity\":{\"limited_by\":\"cpu\",\"memory_available_bytes\":64424509440,\"memory_per_job_bytes\":2147483648,\"host_reserve_bytes\":6871947673,\"cpus\":16,\"cpus_per_job_milli\":1000,\"owner_cap\":null}}"
+    },
+    {
+      "name": "owner cap of two",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 2,
+        "job_capacity": {
+          "limited_by": "owner_cap",
+          "memory_available_bytes": 64424509440,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 6871947673,
+          "cpus": 16,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": 2
+        }
+      },
+      "encoded": "{\"state\":\"idle\",\"active_jobs\":0,\"unacked_count\":0,\"job_slots\":2,\"job_capacity\":{\"limited_by\":\"owner_cap\",\"memory_available_bytes\":64424509440,\"memory_per_job_bytes\":2147483648,\"host_reserve_bytes\":6871947673,\"cpus\":16,\"cpus_per_job_milli\":1000,\"owner_cap\":2}}"
+    },
+    {
+      "name": "one job for a refreshing Claude login",
+      "heartbeat": {
+        "state": "busy",
+        "active_jobs": 1,
+        "unacked_count": 0,
+        "job_slots": 1,
+        "job_capacity": {
+          "limited_by": "login",
+          "memory_available_bytes": 32212254720,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 3435973836,
+          "cpus": 8,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      },
+      "encoded": "{\"state\":\"busy\",\"active_jobs\":1,\"unacked_count\":0,\"job_slots\":1,\"job_capacity\":{\"limited_by\":\"login\",\"memory_available_bytes\":32212254720,\"memory_per_job_bytes\":2147483648,\"host_reserve_bytes\":3435973836,\"cpus\":8,\"cpus_per_job_milli\":1000,\"owner_cap\":null}}"
+    },
+    {
+      "name": "minimum of one on a full host",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 1,
+        "job_capacity": {
+          "limited_by": "minimum",
+          "memory_available_bytes": 536870912,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 2,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      },
+      "encoded": "{\"state\":\"idle\",\"active_jobs\":0,\"unacked_count\":0,\"job_slots\":1,\"job_capacity\":{\"limited_by\":\"minimum\",\"memory_available_bytes\":536870912,\"memory_per_job_bytes\":2147483648,\"host_reserve_bytes\":1073741824,\"cpus\":2,\"cpus_per_job_milli\":1000,\"owner_cap\":null}}"
+    },
+    {
+      "name": "two running jobs hold their slots",
+      "heartbeat": {
+        "state": "busy",
+        "active_jobs": 2,
+        "unacked_count": 3,
+        "job_slots": 2,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 5368709120,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      },
+      "encoded": "{\"state\":\"busy\",\"active_jobs\":2,\"unacked_count\":3,\"job_slots\":2,\"job_capacity\":{\"limited_by\":\"memory\",\"memory_available_bytes\":5368709120,\"memory_per_job_bytes\":2147483648,\"host_reserve_bytes\":1073741824,\"cpus\":4,\"cpus_per_job_milli\":1000,\"owner_cap\":null}}"
+    },
+    {
+      "name": "draining with capacity",
+      "heartbeat": {
+        "state": "draining_for_update",
+        "active_jobs": 1,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 500,
+          "owner_cap": 8
+        }
+      },
+      "encoded": "{\"state\":\"draining_for_update\",\"active_jobs\":1,\"unacked_count\":0,\"job_slots\":3,\"job_capacity\":{\"limited_by\":\"memory\",\"memory_available_bytes\":7516192768,\"memory_per_job_bytes\":2147483648,\"host_reserve_bytes\":1073741824,\"cpus\":4,\"cpus_per_job_milli\":500,\"owner_cap\":8}}"
+    },
+    {
+      "name": "largest values",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 1024,
+        "job_capacity": {
+          "limited_by": "owner_cap",
+          "memory_available_bytes": 9007199254740992,
+          "memory_per_job_bytes": 9007199254740992,
+          "host_reserve_bytes": 9007199254740992,
+          "cpus": 4096,
+          "cpus_per_job_milli": 64000,
+          "owner_cap": 1024
+        }
+      },
+      "encoded": "{\"state\":\"idle\",\"active_jobs\":0,\"unacked_count\":0,\"job_slots\":1024,\"job_capacity\":{\"limited_by\":\"owner_cap\",\"memory_available_bytes\":9007199254740992,\"memory_per_job_bytes\":9007199254740992,\"host_reserve_bytes\":9007199254740992,\"cpus\":4096,\"cpus_per_job_milli\":64000,\"owner_cap\":1024}}"
+    },
+    {
+      "name": "smallest values",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 1,
+        "job_capacity": {
+          "limited_by": "minimum",
+          "memory_available_bytes": 0,
+          "memory_per_job_bytes": 0,
+          "host_reserve_bytes": 0,
+          "cpus": 1,
+          "cpus_per_job_milli": 100,
+          "owner_cap": 1
+        }
+      },
+      "encoded": "{\"state\":\"idle\",\"active_jobs\":0,\"unacked_count\":0,\"job_slots\":1,\"job_capacity\":{\"limited_by\":\"minimum\",\"memory_available_bytes\":0,\"memory_per_job_bytes\":0,\"host_reserve_bytes\":0,\"cpus\":1,\"cpus_per_job_milli\":100,\"owner_cap\":1}}"
+    },
+    {
+      "name": "old runner without slots or capacity",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0
+      },
+      "encoded": "{\"state\":\"idle\",\"active_jobs\":0,\"unacked_count\":0}"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unknown key inside job_capacity",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null,
+          "memory_total_bytes": 8589934592
+        }
+      }
+    },
+    {
+      "name": "unknown limited_by",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "disk",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      }
+    },
+    {
+      "name": "limited_by in upper case",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "MEMORY",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      }
+    },
+    {
+      "name": "missing limited_by",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      }
+    },
+    {
+      "name": "missing owner_cap",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000
+        }
+      }
+    },
+    {
+      "name": "missing cpus",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      }
+    },
+    {
+      "name": "negative memory_available_bytes",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": -1,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      }
+    },
+    {
+      "name": "memory_per_job_bytes above 2^53",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 9007199254740994,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      }
+    },
+    {
+      "name": "fractional host_reserve_bytes",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1.5,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      }
+    },
+    {
+      "name": "memory_available_bytes as a string",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": "7516192768",
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      }
+    },
+    {
+      "name": "zero cpus",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 0,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      }
+    },
+    {
+      "name": "cpus above 4096",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4097,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      }
+    },
+    {
+      "name": "fractional cpus",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 1.5,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": null
+        }
+      }
+    },
+    {
+      "name": "cpus_per_job_milli below 100",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 99,
+          "owner_cap": null
+        }
+      }
+    },
+    {
+      "name": "cpus_per_job_milli above 64000",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 64001,
+          "owner_cap": null
+        }
+      }
+    },
+    {
+      "name": "owner_cap zero",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": 0
+        }
+      }
+    },
+    {
+      "name": "owner_cap above 1024",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": 1025
+        }
+      }
+    },
+    {
+      "name": "owner_cap as a string",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": {
+          "limited_by": "memory",
+          "memory_available_bytes": 7516192768,
+          "memory_per_job_bytes": 2147483648,
+          "host_reserve_bytes": 1073741824,
+          "cpus": 4,
+          "cpus_per_job_milli": 1000,
+          "owner_cap": "2"
+        }
+      }
+    },
+    {
+      "name": "job_capacity is not an object",
+      "heartbeat": {
+        "state": "idle",
+        "active_jobs": 0,
+        "unacked_count": 0,
+        "job_slots": 3,
+        "job_capacity": [
+          1
+        ]
+      }
+    }
+  ]
+}

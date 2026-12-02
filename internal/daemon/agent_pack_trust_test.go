@@ -148,7 +148,7 @@ func assertTrustRejection(t *testing.T, d *Daemon, job v1.JobSpec, want v1.Comma
 	if reason := commandRejectionReason(err); reason != want {
 		t.Fatalf("rejection = %q (%v), want %q", reason, err, want)
 	}
-	if current := d.leases.Current(); current != nil {
+	if current := d.soleLease(); current != nil {
 		t.Fatalf("a lease was acquired before trust verification: %+v", current)
 	}
 	entries, readErr := os.ReadDir(d.cfg.StateDir)

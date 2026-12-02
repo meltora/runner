@@ -194,15 +194,15 @@ func TestReviewFeedbackContinuationRecoveryReplaysAcceptedCommandWithoutStarting
 	}); err != nil {
 		t.Fatal(err)
 	}
-	d.recoveredLease.Store(true)
+	d.markLeaseRecovered(job.AttemptID)
 	envelope := commandEnvelope("review-feedback-continuation-command-1", command)
 	persistUnexecutedCommand(t, d, envelope, "process-old")
 	if err := d.OnCommand(context.Background(), envelope); err != nil {
 		t.Fatal(err)
 	}
 	first := commandReceipt(t, d, envelope)
-	if first.State != journal.CommandAccepted || d.activeJob != nil || !d.recoveredLease.Load() {
-		t.Fatalf("recovery outcome=%+v active=%v", first, d.activeJob)
+	if first.State != journal.CommandAccepted || d.soleActiveJob() != nil || !d.leaseRecovered(job.AttemptID) {
+		t.Fatalf("recovery outcome=%+v active=%v", first, d.soleActiveJob())
 	}
 	if err := d.OnCommand(context.Background(), envelope); err != nil {
 		t.Fatal(err)

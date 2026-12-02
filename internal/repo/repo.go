@@ -115,8 +115,7 @@ func (m *Manager) CreateWorkspace(ctx context.Context, url, branch, baseRef, des
 	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 		return err
 	}
-	mirror := m.mirrorDir(url)
-	if _, err := m.runGitWithProtocols(ctx, "", true, "clone", "--no-hardlinks", "--no-checkout", mirror, dest); err != nil {
+	if err := m.cloneMirror(ctx, url, dest); err != nil {
 		return err
 	}
 	resolvedBase, err := m.resolveWorkspaceBase(ctx, dest, baseRef)
@@ -150,7 +149,42 @@ func (m *Manager) CreateDetachedWorkspaceWithCredential(ctx context.Context, url
 	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 		return err
 	}
+	if err := m.fetchObservedCommit(ctx, url, baseSHA, credential); err != nil {
+		return err
+	}
+	if err := m.cloneMirror(ctx, url, dest); err != nil {
+		return err
+	}
+	if _, err := m.runGitWithProtocols(ctx, dest, true, "checkout", "--detach", baseSHA); err != nil {
+		_ = os.RemoveAll(dest)
+		return err
+	}
+	got, err := m.runGitWithProtocols(ctx, dest, false, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil || got != baseSHA {
+		_ = os.RemoveAll(dest)
+		return fmt.Errorf("detached planning checkout mismatch: got %q want %q", got, baseSHA)
+	}
+	return nil
+}
+
+func (m *Manager) cloneMirror(ctx context.Context, url, dest string) error {
 	mirror := m.mirrorDir(url)
+	unlock, err := m.lockMirror(ctx, mirror)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	_, err = m.runGitWithProtocols(ctx, "", true, "clone", "--no-hardlinks", "--no-checkout", mirror, dest)
+	return err
+}
+
+func (m *Manager) fetchObservedCommit(ctx context.Context, url, baseSHA string, credential *GitHTTPSCredential) error {
+	mirror := m.mirrorDir(url)
+	unlock, err := m.lockMirror(ctx, mirror)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	resolved, resolveErr := m.runGitWithProtocols(ctx, mirror, false, "rev-parse", "--verify", baseSHA+"^{commit}")
 	if resolveErr != nil || resolved != baseSHA {
 		fetch := []string{"fetch", "--no-tags", "origin", baseSHA}
@@ -163,18 +197,6 @@ func (m *Manager) CreateDetachedWorkspaceWithCredential(ctx context.Context, url
 		if resolveErr != nil || resolved != baseSHA {
 			return fmt.Errorf("observed planning commit does not resolve exactly")
 		}
-	}
-	if _, err := m.runGitWithProtocols(ctx, "", true, "clone", "--no-hardlinks", "--no-checkout", mirror, dest); err != nil {
-		return err
-	}
-	if _, err := m.runGitWithProtocols(ctx, dest, true, "checkout", "--detach", baseSHA); err != nil {
-		_ = os.RemoveAll(dest)
-		return err
-	}
-	got, err := m.runGitWithProtocols(ctx, dest, false, "rev-parse", "--verify", "HEAD^{commit}")
-	if err != nil || got != baseSHA {
-		_ = os.RemoveAll(dest)
-		return fmt.Errorf("detached planning checkout mismatch: got %q want %q", got, baseSHA)
 	}
 	return nil
 }
@@ -207,10 +229,31 @@ func (m *Manager) RemoveWorkspace(dest string) error {
 	return os.RemoveAll(dest)
 }
 
-// ImportBundle imports a bundle produced inside the untrusted job container
-// into the runner-owned mirror, then verifies the exact commit selected.
-func (m *Manager) ImportBundle(ctx context.Context, url, bundlePath, branch, expectedSHA string) error {
-	if err := validateURL(url, m.AllowLocal); err != nil {
+func (m *Manager) ImportAndPushBundle(ctx context.Context, url, bundlePath, branch, expectedSHA string, beforePush func() (*PushCredential, error)) error {
+	if err := validateBundleImport(url, m.AllowLocal, bundlePath, branch, expectedSHA); err != nil {
+		return err
+	}
+	mirror := m.mirrorDir(url)
+	unlock, err := m.lockMirror(ctx, mirror)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := m.importBundle(ctx, mirror, bundlePath, branch, expectedSHA); err != nil {
+		return fmt.Errorf("import isolated Git bundle: %w", err)
+	}
+	credential, err := beforePush()
+	if err != nil {
+		return err
+	}
+	if credential != nil {
+		return m.pushCommitWithCredential(ctx, url, branch, expectedSHA, *credential)
+	}
+	return m.pushCommit(ctx, url, branch, expectedSHA)
+}
+
+func validateBundleImport(url string, allowLocal bool, bundlePath, branch, expectedSHA string) error {
+	if err := validateURL(url, allowLocal); err != nil {
 		return err
 	}
 	if err := validation.GitRef("branch", branch); err != nil {
@@ -226,7 +269,10 @@ func (m *Manager) ImportBundle(ctx context.Context, url, bundlePath, branch, exp
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() <= 0 || info.Size() > 512<<20 {
 		return fmt.Errorf("git bundle must be a regular file between 1 byte and 512 MiB")
 	}
-	mirror := m.mirrorDir(url)
+	return nil
+}
+
+func (m *Manager) importBundle(ctx context.Context, mirror, bundlePath, branch, expectedSHA string) error {
 	refspec := "refs/heads/" + branch + ":refs/heads/" + branch
 	if _, err := m.runGitWithProtocols(ctx, mirror, true, "fetch", "--no-tags", "--force", bundlePath, refspec); err != nil {
 		return err
@@ -241,15 +287,25 @@ func (m *Manager) ImportBundle(ctx context.Context, url, bundlePath, branch, exp
 	return nil
 }
 
-func (m *Manager) PushMirrorBranch(ctx context.Context, url, branch string) error {
+func commitPushRefspec(branch, sha string) (string, error) {
+	if err := validation.GitRef("branch", branch); err != nil {
+		return "", err
+	}
+	if !validObjectID(sha) {
+		return "", fmt.Errorf("pushed commit is not a Git object ID")
+	}
+	return sha + ":refs/heads/" + branch, nil
+}
+
+func (m *Manager) pushCommit(ctx context.Context, url, branch, sha string) error {
 	if err := validateURL(url, m.AllowLocal); err != nil {
 		return err
 	}
-	if err := validation.GitRef("branch", branch); err != nil {
+	refspec, err := commitPushRefspec(branch, sha)
+	if err != nil {
 		return err
 	}
-	refspec := "refs/heads/" + branch + ":refs/heads/" + branch
-	_, err := m.runGitWithProtocols(ctx, m.mirrorDir(url), m.AllowLocal,
+	_, err = m.runGitWithProtocols(ctx, m.mirrorDir(url), m.AllowLocal,
 		"-c", "core.hooksPath=/dev/null", "-c", "remote.origin.mirror=false", "push", "origin", refspec)
 	return err
 }
@@ -318,7 +374,7 @@ func RunAskPass(args []string, getenv func(string) string, stdout io.Writer) int
 	return 0
 }
 
-func (m *Manager) PushMirrorBranchWithCredential(ctx context.Context, remoteURL, branch string, credential PushCredential) error {
+func (m *Manager) pushCommitWithCredential(ctx context.Context, remoteURL, branch, sha string, credential PushCredential) error {
 	if err := validateURL(remoteURL, false); err != nil {
 		return err
 	}
@@ -326,7 +382,8 @@ func (m *Manager) PushMirrorBranchWithCredential(ctx context.Context, remoteURL,
 	if err != nil || parsed.Scheme != "https" || parsed.User != nil {
 		return fmt.Errorf("credential push requires an HTTPS origin without user information")
 	}
-	if err := validation.GitRef("branch", branch); err != nil {
+	refspec, err := commitPushRefspec(branch, sha)
+	if err != nil {
 		return err
 	}
 	if credential.Username == "" || credential.Password == "" {
@@ -339,7 +396,7 @@ func (m *Manager) PushMirrorBranchWithCredential(ctx context.Context, remoteURL,
 	if err != nil {
 		return fmt.Errorf("credential push askpass helper unavailable")
 	}
-	cmd := m.credentialPushCommand(ctx, remoteURL, branch, helper, credential)
+	cmd := m.credentialPushCommand(ctx, remoteURL, refspec, helper, credential)
 	var out limitedOutput
 	cmd.Stdout = &out
 	cmd.Stderr = &out
@@ -396,11 +453,10 @@ func sanitizedConfigKey(name string) string {
 func (m *Manager) credentialPushCommand(
 	ctx context.Context,
 	remoteURL string,
-	branch string,
+	refspec string,
 	helperPath string,
 	credential PushCredential,
 ) *exec.Cmd {
-	refspec := "refs/heads/" + branch + ":refs/heads/" + branch
 	host := ""
 	if parsed, err := url.Parse(remoteURL); err == nil {
 		host = parsed.Host
@@ -451,6 +507,11 @@ func (m *Manager) RegisterWithCredential(ctx context.Context, url string, creden
 		return "", err
 	}
 	dir := m.mirrorDir(url)
+	unlock, err := m.lockMirror(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	if _, err := os.Stat(dir); err == nil {
 		origin, err := m.Git(ctx, dir, "remote", "get-url", "origin")
 		if err != nil {

@@ -112,7 +112,7 @@ func TestExecuteCommandPolicyAndLeaseBranches(t *testing.T) {
 		if err := d.executeCommand(context.Background(), v1.Envelope{}, v1.CommandPayload{Command: v1.CmdRenewLease, AttemptID: "a1", FencingToken: 99, LeaseExpiresAt: time.Now().Add(time.Hour)}); err == nil {
 			t.Fatal("wrong fencing token accepted")
 		}
-		current := d.leases.Current()
+		current := d.soleLease()
 		if current == nil {
 			t.Fatal("expected active lease")
 		}
@@ -120,7 +120,7 @@ func TestExecuteCommandPolicyAndLeaseBranches(t *testing.T) {
 		if err := d.executeCommand(context.Background(), v1.Envelope{}, v1.CommandPayload{Command: v1.CmdRenewLease, AttemptID: "a1", FencingToken: 7, LeaseExpiresAt: expires}); err != nil {
 			t.Fatalf("valid renewal: %v", err)
 		}
-		persisted, err := d.journal.LoadLease(context.Background())
+		persisted, err := loadSoleLease(context.Background(), d.journal)
 		if err != nil || persisted == nil || persisted.FencingToken != 7 {
 			t.Fatalf("persisted lease=%+v err=%v", persisted, err)
 		}
@@ -198,18 +198,18 @@ func TestHeartbeatAndConnectionLifecycleStates(t *testing.T) {
 		t.Fatalf("paused heartbeat=%+v", got)
 	}
 	d.jobMu.Lock()
-	d.activeJob = &jobRunner{}
+	d.setSoleActiveJob(&jobRunner{job: v1.JobSpec{AttemptID: "attempt-busy"}})
 	d.jobMu.Unlock()
 	if got := d.heartbeatPayload(context.Background()); got.State != "busy" || got.ActiveJobs != 1 || got.JobSlots != 1 {
 		t.Fatalf("busy heartbeat=%+v", got)
 	}
 	d.jobMu.Lock()
-	d.activeJob = nil
+	d.setSoleActiveJob(nil)
 	d.jobMu.Unlock()
-	d.recoveredLease.Store(true)
 	if err := d.leases.Acquire(authoritativeTestLease("job-1", "attempt-1", 2, time.Now().Add(time.Hour))); err != nil {
 		t.Fatal(err)
 	}
+	d.markLeaseRecovered("attempt-1")
 	if got := d.heartbeatPayload(context.Background()); got.State != "reconciliation_required" {
 		t.Fatalf("recovered heartbeat=%+v", got)
 	}
@@ -289,7 +289,7 @@ func TestRecoveredLeaseIsRestoredByNew(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = j.Close() }()
-	got, err := j.LoadLease(context.Background())
+	got, err := loadSoleLease(context.Background(), j)
 	if err != nil || got == nil || got.AttemptID != want.AttemptID {
 		t.Fatalf("restored=%+v err=%v", got, err)
 	}

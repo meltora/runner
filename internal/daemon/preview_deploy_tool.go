@@ -11,6 +11,7 @@ import (
 
 	v1 "github.com/example/app-runner/api/runner/v1"
 	"github.com/example/app-runner/internal/isolation"
+	"github.com/example/app-runner/internal/lease"
 	"github.com/example/app-runner/internal/mcpbridge"
 	"github.com/example/app-runner/internal/previewhost"
 	"github.com/example/app-runner/internal/repo"
@@ -314,12 +315,14 @@ func (d *Daemon) sweepJobPreviewNetworksAtStartup(ctx context.Context) {
 	if !ok {
 		return
 	}
-	live, err := d.journal.LoadLease(ctx)
+	live, err := d.journal.LoadLeases(ctx)
 	if err != nil {
 		d.logger.Warn("preview job network sweep skipped: durable lease unavailable", "err", err)
 		return
 	}
-	keep := func(attemptID string) bool { return live != nil && live.AttemptID == attemptID }
+	keep := func(attemptID string) bool {
+		return slices.ContainsFunc(live, func(l lease.Lease) bool { return l.AttemptID == attemptID })
+	}
 	sweepCtx, cancel := context.WithTimeout(ctx, previewJobNetworkSweepTimeout)
 	defer cancel()
 	if err := attacher.SweepJobNetworks(sweepCtx, keep); err != nil && ctx.Err() == nil {

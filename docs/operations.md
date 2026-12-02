@@ -499,6 +499,14 @@ curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_VERSION=<older tag> s
 The host stays on that release while updates are off. Turning them on again
 moves it forward to the current release of its channel.
 
+Going back below `v0.5.3`, by hand or through the updater's automatic
+rollback, drops the job leases the runner saved: 0.5.3 moves them to a new
+journal table that older releases do not read. The platform then waits for
+those leases to expire, and startup removes the runner's containers, so no job
+runs twice. Before upgrading to 0.5.3 or later, and before going back by hand,
+drain the recovered leases: let the platform reconcile every lease the runner
+recovered after a restart, so none is left for an older release to drop.
+
 `meltora-runner doctor` reports three rows:
 
 - `auto-update`: on or off, the channel and the manifest origin.

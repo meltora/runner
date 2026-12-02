@@ -88,7 +88,7 @@ func prepareControlJob(t *testing.T) (*jobRunner, *capturedEvents, *recordingPro
 	process := &recordingProcess{}
 	jr.proc = process
 	jr.d.jobMu.Lock()
-	jr.d.activeJob = jr
+	jr.d.setSoleActiveJob(jr)
 	jr.d.jobMu.Unlock()
 	return jr, events, process
 }
@@ -158,7 +158,7 @@ func TestJobControlResultDurablyConvergesCommandRecovery(t *testing.T) {
 	persistUnexecutedCommand(t, jr.d, envelope, "process-old")
 	jr.d.commandOwner = "process-new"
 	jr.d.jobMu.Lock()
-	jr.d.activeJob = nil // The old process retired the attempt after applying control.
+	jr.d.setSoleActiveJob(nil)
 	jr.d.jobMu.Unlock()
 	if err := jr.d.OnCommand(context.Background(), envelope); err != nil {
 		t.Fatal(err)
@@ -282,7 +282,7 @@ func TestPauseRefusesToStopWithoutTrustedCheckpoint(t *testing.T) {
 	process := &recordingProcess{}
 	jr.proc = process
 	jr.d.jobMu.Lock()
-	jr.d.activeJob = jr
+	jr.d.setSoleActiveJob(jr)
 	jr.d.jobMu.Unlock()
 	command := controlCommandForJob(jr.job, v1.JobControlPause, time.Now().UTC())
 	if err := jr.d.executeCommand(context.Background(), commandEnvelope("control-no-checkpoint", command), command); err != nil {

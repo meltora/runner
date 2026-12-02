@@ -128,7 +128,7 @@ func TestRenewalRecoveryAcceptsAlreadyPersistedExactExpiry(t *testing.T) {
 	jr, _ := testJobRunner(t)
 	d := jr.d
 	d.commandOwner = "process-new"
-	current := d.leases.Current()
+	current := d.soleLease()
 	if current == nil {
 		t.Fatal("expected lease")
 	}
@@ -136,7 +136,7 @@ func TestRenewalRecoveryAcceptsAlreadyPersistedExactExpiry(t *testing.T) {
 	if err := d.leases.RenewUntil(current.AttemptID, current.FencingToken, expiresAt); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.journal.SaveLease(context.Background(), *d.leases.Current()); err != nil {
+	if err := d.journal.SaveLease(context.Background(), *d.soleLease()); err != nil {
 		t.Fatal(err)
 	}
 	envelope := commandEnvelope("renew-after-effect", v1.CommandPayload{
@@ -157,14 +157,14 @@ func TestStartRecoveryRetainsReconciliationInsteadOfRejectingAppliedCommand(t *t
 	jr, _ := testJobRunner(t)
 	d := jr.d
 	d.commandOwner = "process-new"
-	current := d.leases.Current()
+	current := d.soleLease()
 	if current == nil {
 		t.Fatal("expected lease")
 	}
 	if err := d.journal.SaveLease(context.Background(), *current); err != nil {
 		t.Fatal(err)
 	}
-	d.recoveredLease.Store(true)
+	d.markLeaseRecovered(current.AttemptID)
 	job := jr.job
 	job.LeaseExpiresAt = current.ExpiresAt
 	job.Repositories = []v1.JobRepository{{RepositoryID: "repo-1", Primary: true}}
@@ -178,7 +178,7 @@ func TestStartRecoveryRetainsReconciliationInsteadOfRejectingAppliedCommand(t *t
 	if receipt := commandReceipt(t, d, envelope); receipt.State != journal.CommandAccepted {
 		t.Fatalf("start recovery = %+v", receipt)
 	}
-	if d.activeJob != nil || !d.recoveredLease.Load() {
+	if d.soleActiveJob() != nil || !d.leaseRecovered(current.AttemptID) {
 		t.Fatal("recovered start incorrectly launched work or cleared reconciliation")
 	}
 }
@@ -187,8 +187,8 @@ func TestStartRecoveryRejectsMismatchedImmutableAuthority(t *testing.T) {
 	jr, _ := testJobRunner(t)
 	d := jr.d
 	d.commandOwner = "process-new"
-	d.recoveredLease.Store(true)
-	current := d.leases.Current()
+	d.markLeaseRecovered(jr.job.AttemptID)
+	current := d.soleLease()
 	if current == nil {
 		t.Fatal("expected lease")
 	}

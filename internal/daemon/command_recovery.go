@@ -39,14 +39,12 @@ func (d *Daemon) commandEffectAlreadyApplied(command v1.CommandPayload) bool {
 		return false
 	}
 
-	d.jobMu.Lock()
-	active := d.activeJob != nil && d.activeJob.job.JobID == command.Job.JobID &&
-		d.activeJob.job.AttemptID == command.Job.AttemptID
-	d.jobMu.Unlock()
-	if !active && !d.recoveredLease.Load() {
+	jr := d.activeJobFor(command.Job.AttemptID)
+	active := jr != nil && jr.job.JobID == command.Job.JobID
+	if !active && !d.leaseRecovered(command.Job.AttemptID) {
 		return false
 	}
-	return leaseMatchesJobAuthority(d.leases.Current(), *command.Job)
+	return leaseMatchesJobAuthority(d.leases.Get(command.Job.AttemptID), *command.Job)
 }
 
 func leaseMatchesJobAuthority(current *lease.Lease, job v1.JobSpec) bool {

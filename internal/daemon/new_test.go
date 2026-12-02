@@ -80,8 +80,8 @@ func TestNewRestoresDurableLeaseAndPersistentPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeConstructedDaemon(d)
-	if !d.recoveredLease.Load() || d.leases.Current() == nil || !d.Paused() {
-		t.Fatalf("recovered=%v lease=%+v paused=%v", d.recoveredLease.Load(), d.leases.Current(), d.Paused())
+	if !d.anyLeaseRecovered() || d.soleLease() == nil || !d.Paused() {
+		t.Fatalf("recovered=%v lease=%+v paused=%v", d.anyLeaseRecovered(), d.soleLease(), d.Paused())
 	}
 }
 
@@ -145,8 +145,8 @@ func TestNewClearsExpiredLeaseAndOrphanedRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeConstructedDaemon(d)
-	if d.recoveredLease.Load() || d.leases.Current() != nil {
-		t.Fatalf("expired lease restored: %+v", d.leases.Current())
+	if d.anyLeaseRecovered() || d.soleLease() != nil {
+		t.Fatalf("expired lease restored: %+v", d.soleLease())
 	}
 	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
 		t.Fatalf("orphan remains: %v", err)

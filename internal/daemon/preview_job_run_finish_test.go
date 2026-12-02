@@ -55,7 +55,7 @@ func TestBuildJobRunCancelledDuringFinalRedeployRunsTheWholeFinish(t *testing.T)
 		t.Fatal(err)
 	}
 	jr.d.jobMu.Lock()
-	jr.d.activeJob = jr
+	jr.d.setSoleActiveJob(jr)
 	jr.d.jobMu.Unlock()
 	requests := 0
 	respondToPreviewDeployRequests(jr, run.events, func(event map[string]any) {
@@ -64,7 +64,7 @@ func TestBuildJobRunCancelledDuringFinalRedeployRunsTheWholeFinish(t *testing.T)
 			deployPreviewResultAt(jr, event, previewDeployToolEdgeHost, time.Now().Add(time.Hour).Truncate(time.Millisecond))
 			return
 		}
-		jr.d.cancelActiveJob("test cancel")
+		jr.d.cancelActiveJob(jr.job.AttemptID, "test cancel")
 	})
 	var firstReply previewDeployToolReply
 	agent := &agentDuringWaitSupervisor{ownershipTestSupervisor: run.sup, work: func() {

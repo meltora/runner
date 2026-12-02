@@ -107,7 +107,7 @@ func (d *Daemon) beginAgentConfigScan(ctx context.Context, a v1.AgentConfigScanA
 	if d.updateDrain != nil {
 		return nil, nil, rejectCommand(v1.CommandAckReasonRunnerDraining, nil)
 	}
-	if d.activeJob != nil || d.workIntakeProposalActive || d.agentConfigScanCancel != nil || d.recoveredLease.Load() || d.leases.Current() != nil {
+	if d.workIntakeProposalActive || d.agentConfigScanCancel != nil || !d.admitsJobLocked() {
 		return nil, nil, rejectCommand(v1.CommandAckReasonRunnerBusy, nil)
 	}
 	bounded, deadlineCancel := context.WithDeadline(ctx, deadline)

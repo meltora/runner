@@ -28,7 +28,7 @@ func scanDaemon(t *testing.T) *Daemon {
 	d := jr.d
 	d.runnerID = "runner-1"
 	d.leases.Release("a1")
-	d.activeJob = nil
+	d.setSoleActiveJob(nil)
 	d.cfg.Repositories = map[string]config.RepositoryConfig{"repository-1": {URL: "https://example.invalid/repository.git"}}
 	return d
 }
@@ -201,11 +201,12 @@ func TestAgentConfigScanFailureCodesAndNoPartialInventory(t *testing.T) {
 }
 func TestAgentConfigScanAdmissionAndReservation(t *testing.T) {
 	cases := map[string]func(*Daemon, *v1.AgentConfigScanAuthority){
-		"paused":    func(d *Daemon, _ *v1.AgentConfigScanAuthority) { d.paused.Store(true) },
-		"draining":  func(d *Daemon, _ *v1.AgentConfigScanAuthority) { d.updateDrain = &pendingUpdate{} },
-		"job":       func(d *Daemon, _ *v1.AgentConfigScanAuthority) { d.activeJob = &jobRunner{} },
-		"proposal":  func(d *Daemon, _ *v1.AgentConfigScanAuthority) { d.workIntakeProposalActive = true },
-		"recovered": func(d *Daemon, _ *v1.AgentConfigScanAuthority) { d.recoveredLease.Store(true) },
+		"paused":   func(d *Daemon, _ *v1.AgentConfigScanAuthority) { d.paused.Store(true) },
+		"draining": func(d *Daemon, _ *v1.AgentConfigScanAuthority) { d.updateDrain = &pendingUpdate{} },
+		"job": func(d *Daemon, _ *v1.AgentConfigScanAuthority) {
+			d.setSoleActiveJob(&jobRunner{job: v1.JobSpec{AttemptID: "attempt-busy"}})
+		},
+		"proposal": func(d *Daemon, _ *v1.AgentConfigScanAuthority) { d.workIntakeProposalActive = true },
 		"expired": func(_ *Daemon, a *v1.AgentConfigScanAuthority) {
 			a.LeaseExpiresAt = time.Now().Add(-time.Second).UTC().Format(time.RFC3339)
 		},

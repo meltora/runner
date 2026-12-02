@@ -25,14 +25,15 @@ const (
 var ErrNotConfigured = errors.New("this runner has no saved configuration; run meltora-runner configure first")
 
 type Local struct {
-	ControlPlaneURL     string                        `yaml:"control_plane_url"`
-	StateDir            string                        `yaml:"state_dir"`
-	ProviderEnvironment map[string]map[string]string  `yaml:"provider_environment,omitempty"`
-	ProviderAPIKeys     map[string]apikey.Source      `yaml:"provider_api_keys,omitempty"`
-	ProviderBinaries    map[string]string             `yaml:"provider_binaries,omitempty"`
-	AcknowledgeDirect   bool                          `yaml:"acknowledge_direct,omitempty"`
-	Checks              map[string]config.CheckConfig `yaml:"checks,omitempty"`
-	PreviewHosting      config.PreviewHostingConfig   `yaml:"preview_hosting,omitempty"`
+	ControlPlaneURL           string                        `yaml:"control_plane_url"`
+	StateDir                  string                        `yaml:"state_dir"`
+	ProviderEnvironment       map[string]map[string]string  `yaml:"provider_environment,omitempty"`
+	ProviderAPIKeys           map[string]apikey.Source      `yaml:"provider_api_keys,omitempty"`
+	ProviderBinaries          map[string]string             `yaml:"provider_binaries,omitempty"`
+	AcknowledgeDirect         bool                          `yaml:"acknowledge_direct,omitempty"`
+	Checks                    map[string]config.CheckConfig `yaml:"checks,omitempty"`
+	PreviewHosting            config.PreviewHostingConfig   `yaml:"preview_hosting,omitempty"`
+	config.JobAdmissionConfig `yaml:",inline"`
 }
 
 type localDocument struct {
@@ -52,7 +53,7 @@ func (l Local) Validate() error {
 			return fmt.Errorf("provider binary for %s must be an absolute path", provider)
 		}
 	}
-	return nil
+	return l.JobAdmissionConfig.Validate()
 }
 
 func ConfigurationURL(gatewayURL string) (string, error) {

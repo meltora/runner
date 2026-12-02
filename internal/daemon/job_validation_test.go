@@ -434,7 +434,7 @@ func TestStartJobRefusesBusyExpiredAndOversizedLeases(t *testing.T) {
 	})
 
 	d := newDaemon(t)
-	d.activeJob = &jobRunner{job: job}
+	d.setSoleActiveJob(&jobRunner{job: job})
 	if err := d.startJob(context.Background(), job); err == nil || !strings.Contains(err.Error(), "busy") {
 		t.Fatalf("busy start=%v", err)
 	}

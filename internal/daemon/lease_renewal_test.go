@@ -27,7 +27,7 @@ func TestLeaseRenewalDueUsesTheLatterThirdOfTheCurrentWindow(t *testing.T) {
 
 func TestLeaseRenewalRequestIsEmittedOncePerAuthorityWindow(t *testing.T) {
 	jr, events := testJobRunner(t)
-	current := jr.d.leases.Current()
+	current := jr.d.soleLease()
 	if current == nil {
 		t.Fatal("expected active lease")
 	}
@@ -49,7 +49,7 @@ func TestLeaseRenewalRequestIsEmittedOncePerAuthorityWindow(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	next := jr.d.leases.Current()
+	next := jr.d.soleLease()
 	if next == nil {
 		t.Fatal("expected renewed lease")
 	}
