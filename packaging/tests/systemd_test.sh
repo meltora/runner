@@ -60,6 +60,10 @@ expect_only "$RUNNER" ReadOnlyPaths '/opt/meltora-runner /etc/meltora-runner'
 expect_line "$RUNNER" 'Wants=network-online.target meltora-runner-updater.socket'
 expect_line "$RUNNER" 'ProtectSystem=strict'
 expect_only "$RUNNER" ProtectHome tmpfs
+expect_only "$RUNNER" ProtectProc invisible
+if grep -Eq '^ProcSubset=' "$RUNNER"; then
+    fail 'the runner unit sets ProcSubset=, which hides /proc/meminfo; live job admission then cannot read free memory'
+fi
 for file in "$RUNNER" "$UPDATER" "$SOCKET"; do
     if grep -q '%U' "$file"; then
         fail "$(basename "$file") uses %U, which is the UID of the system manager (0) in a system unit"

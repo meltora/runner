@@ -22,7 +22,6 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectHostname=true
 ProtectProc=invisible
-ProcSubset=pid
 MemoryDenyWriteExecute=true
 StateDirectory=meltora-runner
 ReadWritePaths=/var/lib/meltora-runner
