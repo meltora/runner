@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -351,12 +352,19 @@ func cmdStart(args []string) error {
 	}
 	d, err := newStartDaemon(ctx, cfg, slog.Default())
 	if err != nil {
-		return err
+		return stoppedBySignal(ctx, err)
 	}
 	if reloader != nil {
 		d.SetConfigurationReloader(reloader)
 	}
-	return d.Run(ctx)
+	return stoppedBySignal(ctx, d.Run(ctx))
+}
+
+func stoppedBySignal(ctx context.Context, err error) error {
+	if err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return err
 }
 
 func cmdStatus(args []string) error {

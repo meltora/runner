@@ -2453,3 +2453,12 @@ Found in step 0 of the live sitting: the owner ran `sudo sh packaging/install.sh
 - Fix in `packaging/install.sh`: `check_shipped_updater_config` runs before any change (next to `check_rootless_prerequisites`). It refuses a missing or symlinked `updater.yaml`, a file with a `__MELTORA_RUNNER_UPDATE_` placeholder or no `channel`, and an `enabled` other than `true` or `false`, and says nothing was changed. `install_updater_config` renders into a variable, fails when `sed` fails or the result is empty, and only then writes.
 - Docs: `docs/operations.md` explains how to render `updater.yaml` for a source-checkout install. CHANGELOG has a Fixed entry with the host repair.
 - Checks: every `packaging/tests/*_test.sh` passes, except `release_artifacts_test.sh`, which needs a built release archive in `dist/` and does not run in a worktree.
+- Follow-up `0a79eb9`: `.gitignore` lists `/packaging/updater.yaml`. Releases render into `.release/updater.yaml`.
+
+## RUNNER-SIGTERM-EXIT-STATUS (3 December 2026)
+
+Seen live: stopping 0.5.0 with `systemctl stop` logged `error: context canceled` and exit status 1/FAILURE. rc.3 had the same path: `cmdStart` cancels its context on SIGTERM or SIGINT, `transport.Client.Run` returns `ctx.Err()`, and `main` reports it as an error. The bug predates this branch. Master decision: fix it in the final v0.5.3 build, with no rc.4 for the sitting. The clean stop is checked when the host updates to v0.5.3.
+
+- Test first: `TestStartCommandCancelsTheDaemonStartOnSIGTERM` now expects `nil`; it returned `context.Canceled` before. `TestStoppedBySignalOnlyClearsACancellationThatTheSignalCaused` covers a wrapped cancellation, another error after the signal, a cancellation without a signal, and a deadline.
+- Fix: `stoppedBySignal` in `cmd/meltora-runner/main.go` returns `nil` only when the signal context is done and the error is `context.Canceled`. It wraps both `newStartDaemon` and `Daemon.Run`.
+- Checks: `go test -race ./cmd/meltora-runner/` 376 passed; `go vet` for linux and darwin/arm64 OK; gofmt clean.

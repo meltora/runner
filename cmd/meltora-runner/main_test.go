@@ -490,8 +490,33 @@ provider: codex
 		}
 	}
 	t.Cleanup(func() { newStartDaemon = daemon.NewContext })
-	if err := cmdStart([]string{"--config", configPath}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cmdStart = %v, want the start cancelled by SIGTERM", err)
+	if err := cmdStart([]string{"--config", configPath}); err != nil {
+		t.Fatalf("cmdStart = %v, want a clean stop on SIGTERM", err)
+	}
+}
+
+func TestStoppedBySignalOnlyClearsACancellationThatTheSignalCaused(t *testing.T) {
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	running := context.Background()
+	failure := errors.New("control plane refused the runner")
+	cases := []struct {
+		name string
+		ctx  context.Context
+		err  error
+		want error
+	}{
+		{"no error", running, nil, nil},
+		{"cancelled by the signal", stopped, context.Canceled, nil},
+		{"wrapped cancellation after the signal", stopped, fmt.Errorf("connect: %w", context.Canceled), nil},
+		{"another error after the signal", stopped, failure, failure},
+		{"cancellation without a signal", running, context.Canceled, context.Canceled},
+		{"deadline after the signal", stopped, context.DeadlineExceeded, context.DeadlineExceeded},
+	}
+	for _, tc := range cases {
+		if got := stoppedBySignal(tc.ctx, tc.err); !errors.Is(got, tc.want) || (tc.want == nil && got != nil) {
+			t.Errorf("%s: stoppedBySignal = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

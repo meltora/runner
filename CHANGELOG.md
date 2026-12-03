@@ -24,6 +24,9 @@
 
 ### Fixed
 
+- `meltora-runner start` exited with status 1 and logged
+  `error: context canceled` on a normal `systemctl stop`. A stop by SIGTERM or
+  SIGINT now exits 0; any other error still exits non-zero.
 - `install.sh` run from a source checkout, which has only
   `packaging/updater.yaml.tmpl`, replaced `/etc/meltora-runner/updater.yaml`
   with an empty file: the failed `sed` was hidden inside a pipeline. The
