@@ -639,6 +639,118 @@ version output containing a configured value that is path-like or at least 8
 characters long is omitted. `meltora-runner doctor
 --config` lists the configured names for each provider and never shows values.
 
+### Supervisor
+
+The supervisor decides where the agent's terminal lives, so a person can watch
+a job live. It does not change isolation: under `isolation: docker` the job
+still runs in its container, and the terminal only runs the Docker client.
+
+```yaml
+supervisor: auto
+```
+
+- `auto` (the default) uses herdr when its socket exists, then tmux when `tmux`
+  is on `PATH`, then `direct`.
+- `herdr` runs each job in a herdr pane. If the herdr socket is missing, the
+  runner does not start: `herdr supervisor configured but its Unix socket is
+  unavailable`.
+- `tmux` runs each job in a tmux session. If `tmux` is not on `PATH`, the
+  runner does not start: `tmux supervisor configured but tmux is unavailable`.
+- `direct` runs the agent as a child process of the runner, with no terminal
+  to watch.
+
+The runner finds the herdr socket through `HERDR_SOCKET_PATH`. Without it, the
+socket is `~/.config/herdr/herdr.sock` in the runner user's home. The runner
+chooses the supervisor when it starts, so a change needs a restart.
+
+herdr and tmux are refused in API-key mode: a configuration with
+`provider_api_keys` and `supervisor: herdr` or `tmux` does not load, and under
+`auto` a job that needs the API key fails when herdr or tmux was chosen. The key
+must never appear in a command line or a script.
+
+With `isolation: direct` under herdr, the agent runs inside the herdr server's
+process tree, not inside the runner's own process. On a packaged install that
+is `meltora-runner-herdr.service`, not `meltora-runner.service`.
+
+**Warning:** whoever can open the herdr socket can type into a job's terminal,
+not only watch it. That is the same as running commands as the runner user,
+which can start Docker containers.
+
+#### Watching jobs on a packaged install
+
+`sudo meltora-runner configure` asks `Watch jobs live with herdr? [y/N]` on a
+terminal. The default is no. `--non-interactive`, `--no-herdr` and
+`--supervisor` skip the question. On yes it:
+
+1. finds `herdr` on the `PATH` that sudo uses (it never downloads herdr) and
+   refuses a binary, or a folder above it, that root does not own or that a
+   group or everyone can write. It also refuses a binary under `/home`,
+   `/root` or `/run/user`, because the service cannot see those folders;
+2. creates the `meltora-runner-viewers` group if it is missing;
+3. writes `/etc/systemd/system/meltora-runner-herdr.service`, which runs
+   `herdr server` as `meltora-runner` with the group `meltora-runner-viewers`,
+   the drop-in `/etc/systemd/system/meltora-runner.service.d/herdr.conf`,
+   which points the runner at the socket, and the herdr settings file
+   `/etc/meltora-runner-herdr.toml`;
+4. runs `systemctl daemon-reload` and `systemctl enable --now
+   meltora-runner-herdr.service`;
+5. saves `supervisor: herdr` in `runner.local.yaml`.
+
+If a file cannot be written or the service does not start, configure disables
+the service, removes the three files and stops. The supervisor is not saved.
+The group stays.
+
+herdr makes two sockets: `/run/meltora-runner-herdr/herdr.sock` and
+`herdr-client.sock` beside it. herdr names the second after the first and
+ignores `HERDR_CLIENT_SOCKET_PATH`. It creates both with mode 0600, whatever
+the umask. The service counts as started only once both sockets exist and
+herdr has set them to 0600; it then sets them to 0660. If herdr exits first, or the sockets do not appear within
+about 10 seconds, the start fails. So the sockets belong to `meltora-runner`
+and the group `meltora-runner-viewers`, with mode 0660, in a folder with mode
+0770. Restart the runner afterwards with
+`sudo systemctl restart meltora-runner.service`.
+
+At boot the runner starts after the herdr service has started, so its sockets
+already exist when the runner chooses a supervisor. If the herdr service fails
+to start, the runner still starts: under `auto` it then uses tmux or `direct`
+until its next restart, and under `herdr` it stops with the error above.
+
+The settings file turns off herdr's update check and its agent-manifest
+download, so the service makes no network requests of its own. Without it,
+herdr checks herdr.dev for a newer version and fetches agent detection
+manifests when it starts. It never installs an update by itself.
+
+Let a person watch jobs, then have them sign in again:
+
+```sh
+sudo usermod -aG meltora-runner-viewers <user>
+```
+
+They attach with the classic herdr client:
+
+```sh
+HERDR_SOCKET_PATH=/run/meltora-runner-herdr/herdr.sock herdr
+```
+
+herdr-app is not supported: it shows herdr-core terminals and has no option to
+attach to another herdr socket.
+
+Once herdr is set up, `configure` does not ask again. `sudo meltora-runner
+configure --remove-herdr` stops and disables the service, removes the unit,
+the drop-in and the settings file, and sets the supervisor back to `auto`. It
+keeps the `meltora-runner-viewers` group, because the group may still hold
+people; remove it with `sudo groupdel meltora-runner-viewers` when nobody needs
+it. `--remove-herdr` cannot be combined with a `--state-dir` other than the
+packaged one; it then stops and changes nothing.
+
+`meltora-runner doctor` reports `herdr-service`, `herdr-socket` and
+`herdr-viewers-group` when the service is installed or the supervisor is
+`herdr`, and `herdr-client-socket` when the service is installed. A socket row
+fails when that socket is not open to the `meltora-runner-viewers` group for
+reading and writing, or belongs to another group, because viewers then cannot
+attach. A `herdr-api-key` warning appears
+when the runner uses a provider API key while its supervisor resolves to herdr.
+
 ### Configuration from the Project runner setup guide
 
 The app's Project runner setup guide can prepare a local `runner-config.json`;
@@ -720,8 +832,11 @@ host-owned. A delivered `agent_pack_public_keys` map and envelope
 Agent Pack trust comes only from the platform trusted key set. A delivered
 document with any other key is rejected as a whole. The host keeps
 `control_plane_url` (the gateway address), `state_dir`, `provider_environment`,
-`provider_binaries`, the direct-isolation acknowledgement, `checks` and
-`preview_hosting` in `<state-dir>/runner.local.yaml`. The last valid delivered document is cached in
+`provider_binaries`, the direct-isolation acknowledgement, `checks`,
+`preview_hosting` and `supervisor` in `<state-dir>/runner.local.yaml`. `configure
+--supervisor auto|herdr|tmux|direct` sets the supervisor; without the flag,
+`configure` keeps the saved one, and a missing key means `auto` (see
+[Supervisor](#supervisor)). The last valid delivered document is cached in
 `<state-dir>/runner.remote.json`. Both files are written with mode 0600 only after
 the merged configuration passes the same validation as `config.yaml`.
 

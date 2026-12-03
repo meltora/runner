@@ -42,6 +42,10 @@
 - Going back below v0.5.3 drops the job leases the runner saved. Drain the
   recovered leases before upgrading and before going back by hand; see
   `docs/operations.md`.
+- A runner older than v0.5.3 does not start when `runner.local.yaml` holds a
+  `supervisor:` key, because it does not know that key. Before going back by
+  hand, run `sudo meltora-runner configure --supervisor auto`, which saves it
+  empty, or remove the key.
 
 ## v0.5.2
 

@@ -6,16 +6,16 @@
 |---|---|
 | ID | `runner-setup-token-parallel` |
 | Kind | slice in three parts, one reviewed commit per part |
-| Status | D19 change (P2-REQ-20, runner): `verified (D19 runner); live checks on a production host pending` after "D19 repair 1"; see "Re-review (D19, repair 1)", which confirms that D19-F1, D19-N1 and D19-N2 are resolved (D19-N3 accepted as a known CI caveat; D19-RR-N1 is a non-blocking follow-up in `safeio`), plus "Review (D19, P2-REQ-20)" and "D19 implementation record (runner side, P2-REQ-20)". D18 change (P2-REQ-19, runner): `verified (D18 runner)` after "D18 repair 1"; see "Re-review (D18, P2-REQ-19)", which confirms that D18-F1, D18-F2 and D18-N1 are resolved, plus "Review (D18, P2-REQ-19)" and "D18 implementation record (runner side, P2-REQ-19)". Part 2 runner before D18: `verified (Part 2 runner); live check L6 pending`: see "Re-review after repair 1 (Part 2 runner)", which confirms that R2-F1 to R2-F5 from "Review (Part 2 runner)" are resolved. Implementation record: "Part 2 implementation record (runner side)". Part 2 app side (step 11) is with another implementer. Part 1: `verified (Part 1 runner); live checks L1 to L7 pending`: see "Re-review after repair 1 (Part 1 runner)". The app side (P1-REQ-11 app schema, P1-REQ-12) and live checks L1 to L7 are not done. Q1 to Q7 were answered on 2026-12-02 (see Decisions D11 to D17). Q7 (D17 follow-up, work intake with a long-lived login): `done` (runner, 2026-12-03, uncommitted; L-Q7 live check pending) after `planner_takeover`; see "Review (Q7 planner takeover)" and "Q7: work intake with a subscription login (D17 follow-up)". |
+| Status | Part 3 (P3-REQ-01 to P3-REQ-07, runner): `done` (code side, 2026-12-03, uncommitted; live checks H1 to H3 pending) after repair 1; see "Re-review (Part 3, repair 1)", which confirms that P3-F1 and P3-F2 are resolved and lists non-blocking P3-RR-N1 to P3-RR-N5 (P3-RR-N1, a rare chmod race against herdr's own 0600 chmod, is recommended before the commit), plus "Part 3 repair 1", "Review (Part 3)" and "Part 3 implementation record". D19 change (P2-REQ-20, runner): `verified (D19 runner); live checks on a production host pending` after "D19 repair 1"; see "Re-review (D19, repair 1)", which confirms that D19-F1, D19-N1 and D19-N2 are resolved (D19-N3 accepted as a known CI caveat; D19-RR-N1 is a non-blocking follow-up in `safeio`), plus "Review (D19, P2-REQ-20)" and "D19 implementation record (runner side, P2-REQ-20)". D18 change (P2-REQ-19, runner): `verified (D18 runner)` after "D18 repair 1"; see "Re-review (D18, P2-REQ-19)", which confirms that D18-F1, D18-F2 and D18-N1 are resolved, plus "Review (D18, P2-REQ-19)" and "D18 implementation record (runner side, P2-REQ-19)". Part 2 runner before D18: `verified (Part 2 runner); live check L6 pending`: see "Re-review after repair 1 (Part 2 runner)", which confirms that R2-F1 to R2-F5 from "Review (Part 2 runner)" are resolved. Implementation record: "Part 2 implementation record (runner side)". Part 2 app side (step 11) is with another implementer. Part 1: `verified (Part 1 runner); live checks L1 to L7 pending`: see "Re-review after repair 1 (Part 1 runner)". The app side (P1-REQ-11 app schema, P1-REQ-12) and live checks L1 to L7 are not done. Q1 to Q7 were answered on 2026-12-02 (see Decisions D11 to D17). Q7 (D17 follow-up, work intake with a long-lived login): `done` (runner, 2026-12-03, uncommitted; L-Q7 live check pending) after `planner_takeover`; see "Review (Q7 planner takeover)" and "Q7: work intake with a subscription login (D17 follow-up)". |
 | Order | Part 1, then Part 2, then Part 3. Release v0.5.3 after Parts 1 and 2. |
 | Risk | critical. Part 1 handles the owner's model login (a secret) and changes how it is captured and stored. Part 2 changes execution authority: leases, the journal, container cleanup and the app's dispatch gate. A defect could leak the token, kill one job when another ends, or run two jobs on one lease. Part 3 gives a Unix group control of the herdr socket, and that socket can type into job panes. |
 | Complexity | complex. Part 1 adds a pty capture inside a container. Part 2 removes four single-job structures in the runner and changes the strict wire contract, a Prisma column and the runner page in the app. Part 3 adds a systemd unit and installer changes. |
 | Product sources | App `PRODUCT.md`: `## Capability manifest` (line 3212, "CPU, memory, disk, and configured concurrency", "Boolean authentication readiness per agent runtime"); readiness "spare configured concurrency" (3301); RUN-01 (1765, runner capacity); lines 85-93 (Claude subscriptions on self-hosted runners, expired sign-in); line 22 and 159 (Herdr preferred supervisor, "persistence, local observation, and human attachment, not workflow authority"). No PRODUCT.md requirement ID covers `job_slots`, setup-token or live terminal watching. |
 | Parent records | [runner-oauth-writeback.md](runner-oauth-writeback.md) (approach A, Q1 spike, approach B), [runner-api-key-credentials.md](runner-api-key-credentials.md) |
 | Planner | Opus 5.5 (`claude-opus-5-5`), develop-planner, 2026-12-02 |
-| Implementer | Part 1 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Part 2 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Both uncommitted in this worktree. D18 (P2-REQ-19): Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02, uncommitted on top of `58e3b41`. D19 (P2-REQ-20): Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02, uncommitted on top of `90e6e6f`. |
-| Reviewer | Part 1 runner: fresh `develop-reviewer` (changes_requested, P1-REQ-05), then a second fresh `develop-reviewer` after repair 1 (verified), both Opus 5.5, 2026-12-02. Parts 2 and 3: pending. D18 (P2-REQ-19): fresh `develop-reviewer`, Opus 5.5, 2026-12-02, changes_requested, then a second fresh `develop-reviewer` after repair 1 (verified), Opus 5.5, 2026-12-02. D19 (P2-REQ-20): fresh `develop-reviewer`, Opus 5.5, 2026-12-02, changes_requested (D19-F1), then a second fresh `develop-reviewer` after repair 1 (verified), Opus 5.5, 2026-12-02. |
-| Repair attempt | 1 (Part 1 runner, 2026-12-02); 1 (Part 2 runner, 2026-12-02) |
+| Implementer | Part 1 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Part 2 runner side: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02. Both uncommitted in this worktree. D18 (P2-REQ-19): Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02, uncommitted on top of `58e3b41`. D19 (P2-REQ-20): Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-02, uncommitted on top of `90e6e6f`. Part 3: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-03, uncommitted on top of `effeb02`. |
+| Reviewer | Part 1 runner: fresh `develop-reviewer` (changes_requested, P1-REQ-05), then a second fresh `develop-reviewer` after repair 1 (verified), both Opus 5.5, 2026-12-02. Parts 2 and 3: pending. Part 3 runner: fresh `develop-reviewer`, Opus 5.5, 2026-12-03, changes_requested (P3-F1, P3-F2), then a second fresh `develop-reviewer` after repair 1, Opus 5.5, 2026-12-03 (done on the code side; H1 to H3 pending). D18 (P2-REQ-19): fresh `develop-reviewer`, Opus 5.5, 2026-12-02, changes_requested, then a second fresh `develop-reviewer` after repair 1 (verified), Opus 5.5, 2026-12-02. D19 (P2-REQ-20): fresh `develop-reviewer`, Opus 5.5, 2026-12-02, changes_requested (D19-F1), then a second fresh `develop-reviewer` after repair 1 (verified), Opus 5.5, 2026-12-02. |
+| Repair attempt | 1 (Part 1 runner, 2026-12-02); 1 (Part 2 runner, 2026-12-02); 1 (Part 3 runner, 2026-12-03) |
 | Baseline | app-runner `origin/main` at `9b00457` (v0.5.2), branch `feat/setup-token-parallel`, clean. App: main checkout at `c2535cf61` (read only while planning). |
 | Updated | 2026-12-02 |
 
@@ -147,7 +147,7 @@ Evidence. Claude Code 2.1.330 is the installed version closest to the pinned 2.1
 - Supervisors in API-key mode: tmux and herdr are refused (`internal/config/provider_api_keys.go:48`).
 - Provider environment applies to the direct, herdr and tmux supervisors only under `isolation: direct` (`docs/configuration.md:575-610`). There is no section about `supervisor` itself.
 - systemd: `meltora-runner.service` runs as `meltora-runner` with `ProtectHome=tmpfs`, `ProtectSystem=strict`, `PrivateTmp=true`, `ReadWritePaths=/var/lib/meltora-runner`, and `AF_UNIX` allowed (`packaging/systemd/meltora-runner.service`). The user's home is `/var/lib/meltora-runner`, with shell `nologin` (`packaging/install.sh:1398`, `packaging/scripts/postinstall.sh:79`). So the default herdr socket would be `/var/lib/meltora-runner/.config/herdr/herdr.sock`, inside a 0700 tree that viewers cannot reach.
-- herdr on this workstation is `herdr 0.9.0`, at `~/.local/bin/herdr`. Its binary contains `HERDR_SOCKET_PATH` and `HERDR_CLIENT_SOCKET_PATH`. It has `herdr server` (headless) and named sessions (`--session`).
+- herdr on this workstation is `herdr 0.9.0`, at `~/.local/bin/herdr`. Its binary contains `HERDR_SOCKET_PATH` and `HERDR_CLIENT_SOCKET_PATH`, but `herdr server` ignores `HERDR_CLIENT_SOCKET_PATH` and names the client socket after the API socket (`herdr.sock` gives `herdr-client.sock`); both are created 0600 whatever the umask (Part 3 review probe and repair 1, 2026-12-03). It has `herdr server` (headless) and named sessions (`--session`).
 - `herdr-app` is a separate desktop app. Its help says "The terminals run in herdr-core (`hc`)". The hc manual says "It is not `herdr`, the older ...". herdr-app has no socket option, only `HERDR_APP_HOME`. hc reaches other places with `hc machine add --via <command>` and `hc connect` (API over stdin/stdout).
 
 ## Findings that decide the design
@@ -378,7 +378,7 @@ Evidence. Claude Code 2.1.330 is the installed version closest to the pinned 2.1
 - Packaging: a new unit `meltora-runner-herdr.service`:
   - `User=meltora-runner`, `Group=meltora-runner-viewers`;
   - `RuntimeDirectory=meltora-runner-herdr`, `RuntimeDirectoryMode=0770`;
-  - `Environment=HERDR_SOCKET_PATH=/run/meltora-runner-herdr/herdr.sock` and `HERDR_CLIENT_SOCKET_PATH=/run/meltora-runner-herdr/herdr-client.sock`;
+  - `Environment=HERDR_SOCKET_PATH=/run/meltora-runner-herdr/herdr.sock` (repair 1: `HERDR_CLIENT_SOCKET_PATH` dropped, herdr ignores it; the client socket is `herdr-client.sock` beside it);
   - `ExecStart=<herdr path> server`;
   - `UMask=0007`;
   - the same hardening as the runner unit where herdr allows it, with `ReadWritePaths=/var/lib/meltora-runner` so that panes can reach job FIFOs and launch scripts.
@@ -2129,3 +2129,305 @@ Q7-N2 to N5 from the first review still stand as recorded (non-blocking).
 - L-Q7 live check with the owner (image 2.1.326): real sign-in through the copied login without `.claude.json`, structured output with `--safe-mode` and `--json-schema`, `--setting-sources ""` without `--restricted`, the hook, CLAUDE.md and skill canaries, the two `CLAUDE_CODE_DISABLE_*` switches on 2.1.326, no `sk-ant-` in `journalctl` or `docker logs`, doctor OK.
 - Runtime on darwin, including the Keychain path (vet only).
 - `fallow audit` before the commit (nothing committed).
+
+## Part 3 implementation record
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-03. Uncommitted on top of `effeb02`. Status: `review_ready`. The reviewer decides each requirement.
+
+### Execution notes and decisions
+
+- P3-D1. Go renders both systemd files from templates embedded in `internal/herdrservice`. A test checks that the embedded copies equal `packaging/systemd/meltora-runner-herdr.service` and `packaging/systemd/meltora-runner.service.d/herdr.conf` byte for byte. The unit has two placeholders, `{{HERDR_BINARY}}` and `{{RUNNER_UID}}`. Neither file is added to the release archive, because configure writes them.
+- P3-D2. The offer runs in the packaged root wrapper (`runPackagedRootCommand`), as root, before it drops to the service user. On yes it adds `--supervisor herdr` to the configure arguments, and configure saves `supervisor: herdr` in `runner.local.yaml`.
+- P3-D3. `supervisor` is a new key in `runner.local.yaml` (`omitempty`), and the merge step applies it. `configure --supervisor auto|herdr|tmux|direct` sets it. `auto` is stored as an empty value. A later configure keeps it.
+- P3-D4. New flag `--remove-herdr`. It disables and removes the unit and the drop-in, runs `daemon-reload`, and resets a saved `supervisor: herdr` to auto. It keeps the group and prints the `groupdel` command. It conflicts with `--supervisor` and `--no-herdr`. This is how P3-REQ-07 (uninstall) is met for a configured runner. README Uninstall also removes the herdr unit and keeps the group.
+- P3-D5. The offer is skipped when:
+  - `--non-interactive`, `--no-herdr` or `--supervisor` is given;
+  - stdin is not a terminal;
+  - the OS is not Linux, or a non-default `--state-dir` is given;
+  - the runner is not enrolled.
+
+  When the runner uses an API key, configure explains that herdr is refused in API-key mode and does not ask. When the unit is already installed, it does not ask again and points to `--remove-herdr`.
+- P3-D6. Binary checks. The path is resolved with `LookPath` and `EvalSymlinks`. The file must be regular, owned by root, executable by others, and have no group or world write. Every folder above it must be a directory owned by root, with no group or world write and with `o+x`. So a binary under `/home` is refused. A missing or unsafe binary ends configure with an error that ends in "; nothing was changed".
+- P3-D7. Install order: create the group if it is missing (`groupadd --system`), write the unit, write the drop-in, `daemon-reload`, `enable --now meltora-runner-herdr`. Files are written atomically (temp file and rename, mode 0644), and a target that is not a regular file is refused. If a write or the start fails, both files are removed and `daemon-reload` runs again. The group stays.
+- P3-D8. The answer is read one byte at a time (at most 256 bytes), so the rest of stdin is left for configure. Only `y` or `yes` (any case) installs.
+- P3-D9. Unit content beyond the contract:
+  - `SHELL=/bin/sh`, so panes do not need a login shell.
+  - `BindPaths=-/run/user/<uid>` and `Wants=`/`After=user@<uid>.service`, so a rootless Docker socket stays reachable from panes. This matches the runner unit's Docker drop-in.
+  - No `StateDirectory=`, because the runner unit owns `/var/lib/meltora-runner`.
+
+  The same hardening as the runner unit, checked line by line in `systemd_test.sh`.
+- P3-D10. Doctor rows `herdr-service`, `herdr-socket` and `herdr-viewers-group` are shown only when the unit is installed or `supervisor: herdr` is set.
+  - A missing or inactive service fails under `supervisor: herdr` and warns under `auto`.
+  - A path that is not a socket fails.
+  - A socket that every user can reach fails.
+  - Otherwise the socket row is OK, shows the mode, uid and gid, and repeats the warning that viewers can type into job terminals.
+- P3-D11. `install.sh` is unchanged. A new install test proves that a re-install and an upgrade (including a failed one) keep the herdr unit and drop-in, and do not create them.
+- P3-D12. `TestSelectSupervisorModes` now asserts the exact existing error text "herdr supervisor configured but its Unix socket is unavailable" (P3-REQ-04). The runtime code did not change.
+- P3-D13. Accepted: if configure fails after the herdr install, `auto` still picks herdr through the drop-in's socket. The doctor shows it, and `--remove-herdr` undoes it.
+- P3-D14. `UMask=0007` also applies to direct-isolation agents that run inside herdr panes, so their new files can be read by the viewers group. Viewers can already type into those panes, so their access is already equal to the runner user's (P3-REQ-06). This does not change the security model.
+
+### Changed paths
+
+- New:
+  - `internal/herdrservice/`, which has `unit.go`, `binary.go` and `state.go`, the embedded templates, and tests;
+  - `cmd/meltora-runner/herdr_offer.go` and `herdr_offer_test.go`;
+  - `cmd/meltora-runner/configure_supervisor_test.go`;
+  - `internal/doctor/herdr_check.go` and `herdr_check_test.go`;
+  - `internal/remoteconfig/supervisor_test.go`;
+  - `packaging/systemd/meltora-runner-herdr.service`;
+  - `packaging/systemd/meltora-runner.service.d/herdr.conf`.
+- Changed:
+  - `cmd/meltora-runner/configure_command.go`, `main.go`, `packaged_root.go` and `doctor_command.go`;
+  - `internal/remoteconfig/local.go` and `merge.go`;
+  - `internal/doctor/doctor.go` and `setup.go`;
+  - `internal/daemon/new_test.go`;
+  - `packaging/tests/systemd_test.sh` and `install_test.sh`;
+  - `docs/configuration.md` (the `### Supervisor` section and the host-kept `supervisor` key);
+  - `README.md` (Uninstall).
+- Not touched: Q7 work-intake files and `install.sh`.
+
+### Test evidence (2026-12-03, linux/amd64)
+
+| Command | Result |
+|---|---|
+| `gofmt -l .` | no output |
+| `go build ./...` | OK |
+| `go vet ./...` | OK |
+| `GOOS=darwin GOARCH=arm64 go vet ./...` | OK |
+| `go test -race -count=1 ./cmd/meltora-runner/ ./internal/herdrservice/ ./internal/remoteconfig/ ./internal/doctor/` | 676 passed |
+| `go test -race -count=1 -timeout 25m -run 'Supervisor\|Herdr\|NewFailureGates' ./internal/daemon/ ./internal/supervisor/ ./internal/config/` | 60 passed |
+| `sh scripts/check.sh format vet names` | format and vet OK. names fails only on `internal/isolation/runner_helper_test.go:32` ("our-runner"). That line predates this part (last change `c09e505`), and the file is not touched. |
+| `sh packaging/tests/systemd_test.sh` | "systemd boundary tests passed", including `systemd-analyze verify` on the rendered herdr unit |
+| `sh packaging/tests/install_test.sh` | "service installation tests passed", including the new `herdr-kept` case |
+
+Not run: the full `./...` race suite (memory limit, as instructed), `postinstall_test.sh` (not touched), `fallow audit` (nothing committed). No `sudo`, `systemctl`, `groupadd`, `usermod` or real configure was run on this host.
+
+### Candidate status (Part 3; the reviewer decides)
+
+| ID | Candidate | Evidence |
+|---|---|---|
+| P3-REQ-01 | met | `docs/configuration.md` `### Supervisor` and "Watching jobs on a packaged install"; error texts are copied from `selectSupervisor` |
+| P3-REQ-02 | met | `systemd_test.sh` (lines, hardening parity, no `/home`, `systemd-analyze verify`), `herdrservice` unit tests |
+| P3-REQ-03 | met in unit tests | `herdr_offer_test.go`, `configure_supervisor_test.go`; on a real host, not run |
+| P3-REQ-04 | met | `TestSelectSupervisorModes`, `TestNewFailureGatesCloseResources`, the drop-in's `HERDR_SOCKET_PATH` |
+| P3-REQ-05 | partly; needs a live check | unit `RuntimeDirectoryMode=0770`, `UMask=0007`, `Group=`; the doctor fails a socket that every user can reach. That herdr creates the socket with these bits, and that a user outside the group cannot connect, is not verified (H1). |
+| P3-REQ-06 | met | `herdrViewerWarning` in the offer and in the doctor row, docs |
+| P3-REQ-07 | met by `--remove-herdr` and README | removal tests in `herdr_offer_test.go`, `install_test.sh` `herdr-kept` |
+
+### Open risks and live checks
+
+- H1: a viewer in the group attaches with `HERDR_SOCKET_PATH=/run/meltora-runner-herdr/herdr.sock herdr` and sees a running job. This also checks the socket mode and that a user outside the group is refused.
+- H2: the runner, under `ProtectSystem=strict`, connects to the socket.
+- H3: a Docker-isolated job under herdr finishes as it does under `direct`.
+- Not verified on a real host:
+  - that `herdr server` honours `HERDR_SOCKET_PATH` and `HERDR_CLIENT_SOCKET_PATH`;
+  - that herdr runs under `PrivateDevices=true` and `MemoryDenyWriteExecute=true`. If it does not, relax only those lines in the herdr unit.
+- After an updater rollback to a runner without Part 3, the older runner rejects a `supervisor:` key in `runner.local.yaml`, because it reads with known fields only. The fix is to run `configure --supervisor auto` before the rollback, or to remove the key.
+- Pre-existing problem, not changed here: `startingLocal` in `configure_command.go` does not keep `ProviderAPIKeys`, so configure may drop saved API keys. This is a follow-up.
+
+### Review (Part 3)
+
+Reviewer: fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-03. Reviewed the uncommitted diff and untracked files on top of `effeb02` against "Part 3: supervisor docs and the herdr offer (P3)", F3 to F5, D10, D16, the Exclusions and P3-D1 to P3-D14. The code, tests and checks were read and run again; the implementer's summary was not taken as evidence. No sudo, systemctl, groupadd, usermod or real configure was run, and nothing under /etc, /run, /var/lib or /opt was touched. PRODUCT.md (lines 22 and 159: herdr for "persistence, local observation, and human attachment, not workflow authority") is consistent with the contract; the planner left nothing out.
+
+Verdict: `changes_requested`. Two blocking findings (P3-F1, P3-F2).
+
+#### Checks run again (2026-12-03, linux/amd64)
+
+| Command | Result |
+|---|---|
+| `gofmt -l .` | no output |
+| `go build ./...` | OK |
+| `go vet ./...`; `GOOS=darwin GOARCH=arm64 go vet ./...` | OK; OK |
+| `go test -race -count=1` for `./cmd/meltora-runner/`, `./internal/herdrservice/`, `./internal/remoteconfig/`, `./internal/doctor/` (one package at a time) | all ok |
+| `go test -race -count=1 -timeout 25m -run 'Supervisor\|Herdr\|NewFailureGates'` for `./internal/daemon/`, `./internal/supervisor/`, `./internal/config/` | ok, ok, ok (config: no tests match) |
+| `sh scripts/check.sh format vet` | OK |
+| `sh packaging/tests/systemd_test.sh` | passed. `systemd-analyze` 255 is present, so the verify step ran. A scratch run showed that verify loads the drop-in and that the test's grep catches an unknown key in the unit or in a drop-in. |
+| `sh packaging/tests/install_test.sh` | passed, including `herdr-kept` |
+| Mutation run on a scratch copy (deleted afterwards), 29 mutants | 28 killed. Killed: root owner of the file, `go-w` on the file, the parent walk, `o+x` on parents, the path regex, uid 0, not-regular, skipping `EvalSymlinks`, the terminal gate, the API-key gate, default answer, `--no-herdr`, `--non-interactive`, not-enrolled, rollback file removal, `Lstat` symlink refusal, file mode 0644, idempotent group creation, `--remove-herdr` keeping tmux, keeping the saved supervisor, `--supervisor` value check, `--remove-herdr` conflicts, `Local.Validate`, a remote `supervisor` key, `Merge` ignoring the key, doctor `required`, removal `disable`, warning text. Survived: the doctor socket check `&0o007` changed to `&0o002` (harmless, connect needs write). |
+| herdr probe (local herdr 0.9.0, as the reviewer's user, `HOME` and the socket folder in the scratchpad, `umask 0007`, 4 s) | `herdr server` created `run/h.sock` and `run/h-client.sock` with mode `srw-------` (0600). It ignored `HERDR_CLIENT_SOCKET_PATH=run/c.sock` and derived the client socket from the API socket name. It checked for updates over the network and fetched agent manifests from herdr.dev. See P3-F1 and P3-N5. |
+
+#### Per requirement
+
+| ID | Status | Evidence |
+|---|---|---|
+| P3-REQ-01 | implemented | `docs/configuration.md` `### Supervisor`: the order herdr, tmux, direct and both error texts match `selectSupervisor` (`internal/daemon/daemon.go:483-521`); "socket exists" matches `HerdrSupervisor.Available` (Lstat plus `ModeSocket`, `internal/supervisor/herdr.go:119-125`); the API-key text matches `config/provider_api_keys.go:48` and the runtime refusal in `daemon/job_provider_api_key.go:26`; `HERDR_SOCKET_PATH` and the home fallback match `herdr.go:52-61`; isolation and the direct-under-herdr note match F5. The packaged-install subsection will need one more sentence once P3-F1 is fixed. |
+| P3-REQ-02 | implemented | `packaging/systemd/meltora-runner-herdr.service` and `meltora-runner.service.d/herdr.conf`, byte-equal to the embedded copies (`TestEmbeddedTemplatesMatchThePackagingFiles`). User, Group, RuntimeDirectory, RuntimeDirectoryMode 0770, UMask 0007, both socket variables, `ReadWritePaths=/var/lib/meltora-runner` and every hardening line of the runner unit are asserted line by line in `systemd_test.sh`; no `/home` in either file; `systemd-analyze verify` runs on the rendered unit with the drop-in. |
+| P3-REQ-03 | partial | Prompt conditions, default no, `--no-herdr`, `--non-interactive`, no terminal, not enrolled, other state dir, API key, missing binary, unsafe binary, group created once, idempotent re-install and `--supervisor herdr` are implemented and covered (`herdr_offer_test.go`, mutants killed). The start-failure rollback that P3-D7 claims does not work for the failures that matter (P3-F2). |
+| P3-REQ-04 | implemented | The drop-in sets `HERDR_SOCKET_PATH`; `TestSelectSupervisorModes` now asserts the exact message; `auto` falls back through `selectSupervisor` unchanged. |
+| P3-REQ-05 | partial (blocking) | Unit side: `RuntimeDirectoryMode=0770`, `Group=meltora-runner-viewers`, `UMask=0007`. A user outside the group cannot pass the 0770 folder. But herdr 0.9.0 makes its sockets 0600 whatever the umask (probe above), so a viewer in the group cannot connect either, and the Outcome "viewers get access through a group" fails (P3-F1). Owner and group on a real host remain `unverified` until H1; that alone would not block a code-side verification, P3-F1 does. |
+| P3-REQ-06 | implemented | `herdrViewerWarning` (`cmd/meltora-runner/herdr_offer.go:59`) is printed before the question and after install; the doctor socket row and the docs **Warning** say the same; mutant on the text killed. |
+| P3-REQ-07 | implemented | `--remove-herdr` disables and removes both files, reloads, keeps the group and prints `groupdel` (`herdr_offer.go:190-214`, `TestRemoveHerdr...`); README Uninstall removes the unit and the drop-in folder and keeps the group; `install_test.sh` `herdr-kept` proves re-install, failed and good upgrade keep the herdr files and do not recreate removed ones. |
+
+Security review points with no finding:
+
+- Binary check: `LookPath` on root's PATH, `EvalSymlinks`, then `Lstat` on the resolved file and every real parent up to `/`: root owner, no `go-w`, `o+x`, regular file. The unit's `ExecStart` takes the resolved path, so between the check and any later start only root can swap the file or a parent. No TOCTOU an unprivileged user can use.
+- Unit injection: the path must match `^/[A-Za-z0-9._/+-]+$` (Go `$` is end of text, so no newline), be clean and not `/`; `%` specifiers, spaces and `..` are refused; the uid is an int above 0. The drop-in is static.
+- File writes: temp file in the target folder, mode 0644, fsync, rename; a non-regular target is refused. Only root writes `/etc/systemd/system`.
+- `supervisor` cannot be set remotely: `remoteFields` (`internal/remoteconfig/delivery.go:63`) rejects the key; `Merge` takes it from `runner.local.yaml` only; `Local.Validate` accepts only the five values.
+- D10 holds: nothing downloads herdr.
+- P3-D9 `SHELL=/bin/sh`: acceptable; panes run the runner's launch script, and a viewer's own pane would run as the runner user anyway.
+- P3-D9 `BindPaths=-/run/user/<uid>`: not a widening of what viewers can reach. Under `ProtectSystem=strict` the folder is already visible read-only, and connecting to the rootless Docker socket works on a read-only mount. Viewers who can type into a pane already drive that Docker daemon, which can write anywhere the runner user can. See P3-N2 for the unconditional `Wants=user@<uid>.service`.
+- P3-D14 `UMask=0007`: files created by panes in `/var/lib/meltora-runner` get group `meltora-runner-viewers` read and write, but that tree is 0700 (`StateDirectoryMode=0700` in the runner unit), so viewers cannot reach them except through the socket they already control. Agreed.
+
+#### Blocking findings
+
+- **P3-F1 (P3-REQ-05, Outcome, H1). Viewers in the group cannot connect: herdr makes its sockets 0600.**
+  - Evidence: local `herdr 0.9.0` run with `umask 0007` and a 0770 socket folder created `h.sock` and `h-client.sock` as `srw-------`. Under the unit, the sockets would be `meltora-runner:meltora-runner-viewers 0600`, so only the runner user can connect. The doctor socket row (`internal/doctor/herdr_check.go`) reports that as OK, and the printed instructions and docs promise an attach that cannot work. The probe ran outside systemd, but `UMask=` only sets the same umask that the probe set.
+  - Correction: make both herdr sockets group read-write after herdr creates them, and prove it. For example, `ExecStartPost=` with a bounded wait for `/run/meltora-runner-herdr/herdr.sock` and `herdr-client.sock` (herdr names the client socket after the API socket and ignores `HERDR_CLIENT_SOCKET_PATH`), then `chmod 0660` on both. If herdr has a setting for the socket mode, use that instead. Make the doctor socket row fail or warn when the group bits lack `rw` (`mode & 0o060 != 0o060`) or the gid is not `meltora-runner-viewers`, and say that viewers cannot attach. Correct the record's F3/H1 note on `HERDR_CLIENT_SOCKET_PATH` (herdr 0.9.0 ignores it), and keep the drop-in and docs naming only `HERDR_SOCKET_PATH`.
+  - Verification: `systemd_test.sh` asserts the new `ExecStartPost` line or lines and `systemd-analyze verify` still passes; doctor tests for a 0600 socket (not OK) and a 0660 socket with the viewers gid (OK); then H1 on a host: a group member attaches, and a user outside the group gets permission denied.
+
+- **P3-F2 (P3-REQ-03, P3-D7). A herdr that fails to start is not rolled back, and `supervisor: herdr` is saved anyway.**
+  - Evidence: the unit is `Type=simple`, so `systemctl enable --now` returns success once systemd forks, before herdr runs. A failed exec, or herdr exiting at once (a binary hidden by `ProtectHome=tmpfs`, such as a root-owned folder under `/home` that `CheckBinary` accepts; or herdr refusing `PrivateDevices`/`MemoryDenyWriteExecute`, which the record lists as unverified), is not seen. `writeHerdrUnits` returns nil, configure saves `supervisor: herdr`, and after the printed restart the runner stops with "herdr supervisor configured but its Unix socket is unavailable". The same gap allows a boot race: the drop-in's `After=` waits only for the fork, so the runner can call `selectSupervisor` before the socket exists. Under `supervisor: herdr` it restarts until the socket is there; under `auto` it quietly picks tmux or direct until the next restart. The rollback also does not run `systemctl disable`, so an `enable` that succeeded and a start that failed leave the `multi-user.target.wants` link behind.
+  - Correction: let start succeed only once the socket exists. The bounded `ExecStartPost=` wait from P3-F1 does this, or use `Type=exec` plus that wait. Run `systemctl disable` (errors ignored) in the rollback before the files are removed. Refuse a resolved herdr path under `/home`, `/root` or `/run/user` with a clear message, because `ProtectHome=tmpfs` hides them from the unit.
+  - Verification: an offer test where `enable --now` fails asserts `disable` in the rollback calls and no `--supervisor herdr`; a `CheckBinary` test for a root-owned `/home/shared/herdr`; `systemd_test.sh` asserts the start-wait line; on a host (H2), point the unit at a binary that exits 1 and check that configure removes the files and does not save `herdr`.
+
+#### Non-blocking findings
+
+- P3-N1. The herdr step runs before configure checks its flags (`packaged_root.go:63-69`). `configure --remove-herdr --supervisor herdr` removes the service and then fails on the conflict, and an interactive `configure --tpyo` can install herdr and then fail on the unknown flag. Call `parseConfigureFlags(args)` at the top of `herdrConfigureStep` and return its error first.
+- P3-N2. The herdr unit always has `Wants=`/`After=user@<uid>.service` and the `/run/user/<uid>` bind, also on hosts installed with `--no-rootless-docker`, where the runner unit has no such drop-in. On those hosts starting herdr also starts a user manager for `meltora-runner`. That is no new power for viewers (rootful Docker access is already root-equivalent), but it is a process the runner does not otherwise run. Render these lines only when `meltora-runner.service.d/docker-host.conf` exists, or say in the docs why they are unconditional.
+- P3-N3. API-key mode with `auto` and the herdr service: the drop-in makes `auto` pick herdr, and every job that needs the key fails with "provider API key is not available on the runner host". The docs say this in general terms. Add a doctor warning when `provider_api_keys` is set and the herdr service is installed, pointing to `configure --supervisor direct` or `--remove-herdr`.
+- P3-N4. Rollback risk (implementer's note): an older runner rejects `supervisor:` because `LoadLocal` uses `KnownFields(true)` (`internal/remoteconfig/local.go:95`). An automatic updater rollback right after the update to this version comes before any configure that writes the key, so the realistic risk is a manual downgrade after the owner set a supervisor. The runner then fails to start with a clear unknown-field error. Acceptable, but put it in the release notes or `docs/operations.md`, not only in this record.
+- P3-N5. herdr 0.9.0 checks for updates and fetches agent detection manifests over the network at start (probe log: "update available ... waiting for explicit install", fetches from herdr.dev). It does not install, so D10 holds, but the herdr service makes outbound requests as the runner user. Document it, and turn the check off if herdr has a setting for that.
+- P3-N6. The pre-existing `startingLocal` problem (configure drops `ProviderAPIKeys`) is real: `cmd/meltora-runner` never copies `ProviderAPIKeys` outside the herdr offer. Part 3 does not make it worse. The offer reads the saved file before configure runs, so it refuses correctly on the first run. A later run may offer herdr because the keys were already dropped, but the runner is then no longer in API-key mode. Keep it as a separate follow-up.
+
+#### Required before `done`
+
+P3-F1 and P3-F2 fixed and covered as described, the checks above run again, and a fresh review. H1 to H3 stay pending live checks after that and do not block a code-side `verified (Part 3 runner)` status once P3-F1 has its doctor and unit evidence.
+
+### Part 3 repair 1
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-03, one directed repair pass, uncommitted on top of `effeb02`. Scope: P3-F1, P3-F2, P3-N1, P3-N3, P3-N4, P3-N5. P3-N2 and P3-N6 left as they are, as directed. No sudo, systemctl, groupadd, usermod or real configure was run, and nothing under /etc, /run, /var/lib or /opt was touched. The Q7 work-intake files were not touched.
+
+#### Probe (local herdr 0.9.0, scratch HOME, relative socket path because of the 108-byte `sun_path` limit)
+
+- `herdr server` creates `<sock>` and `<stem>-client.sock` as 0600 whatever the umask; `HERDR_CLIENT_SOCKET_PATH` is ignored. herdr has no setting for the socket mode.
+- `chmod 0660` on both sockets after creation sticks while herdr runs.
+- `HERDR_CONFIG_PATH` is honoured. With `[update] version_check = false` and `manifest_check = false` the log shows no update check and no manifest is fetched; without them the log showed "update available 0.9.5" and manifests were fetched into `~/.local/state/herdr`.
+- herdr writes `$HOME/.config/herdr/herdr-server.log` and a plugins lock; for the service, HOME is `/var/lib/meltora-runner`, which the unit can write.
+
+#### Changes per finding
+
+- **P3-F1.**
+  - Both unit copies (`packaging/systemd/meltora-runner-herdr.service`, `internal/herdrservice/meltora-runner-herdr.service`) drop `HERDR_CLIENT_SOCKET_PATH` and gain an `ExecStartPost=/bin/sh -c '...'` that waits for `herdr.sock` and `herdr-client.sock` to be sockets (up to 100 tries of `sleep 0.1`, failing at once when `$MAINPID` is gone), then `chmod 0660` on both. `TimeoutStartSec=30` bounds the whole start.
+  - `herdrservice.ClientSocketPath` names the client socket.
+  - Doctor socket row (`internal/doctor/herdr_check.go`) fails when the group bits lack rw (`mode&0o060 != 0o060`), and when the group `meltora-runner-viewers` is missing or its gid differs from the socket's gid; both say viewers cannot attach. `herdrservice.State` gains `GroupID`, and `Probe.Group` returns the gid.
+  - Tests: `start_wait_test.go` runs the exact `ExecStartPost` script from the embedded unit against a scratch folder (waits for both sockets, then both are 0660; fails fast when `MAINPID` has exited; the bound is present). `unit_test.go` asserts the new lines and the absence of `HERDR_CLIENT_SOCKET_PATH`. Doctor cases: 0600, 0640, wrong gid, group gone, and the healthy 0660 case. `systemd_test.sh` asserts the exact `ExecStartPost` line, `TimeoutStartSec=30`, `Type=simple`, `HERDR_CONFIG_PATH` and no `HERDR_CLIENT_SOCKET_PATH`; `systemd-analyze verify` still passes.
+- **P3-F2.**
+  - With `Type=simple`, systemd reports the unit active only after `ExecStartPost` succeeds, so `systemctl enable --now` fails when herdr exits or the sockets never appear.
+  - `writeHerdrUnits` treats any failure after the first write as failure and rolls back: `systemctl disable --now meltora-runner-herdr.service` (errors ignored), remove the unit, the drop-in and the settings file, then `daemon-reload`. The group stays and `supervisor: herdr` is not saved.
+  - `CheckBinary` refuses a resolved path under `/home`, `/root` or `/run/user` (prefix with a `/` boundary, so `/homebrew` and `/opt/root` pass), naming `ProtectHome` hiding and `/usr/local/bin`.
+  - Tests: start-failure rollback expects `[daemon-reload, enable --now X, disable --now X, daemon-reload]`, all three files gone, the group kept and no `--supervisor herdr`; a write failure expects `[disable --now X, daemon-reload]`; `TestCheckBinaryRefusesFoldersTheServiceCannotSee` covers root-owned `/home/shared/herdr`, `/home/herdr`, `/root/bin/herdr`, `/run/user/0/herdr`, `/run/user/1000/bin/herdr`, and accepts `/homebrew/bin/herdr`, `/opt/root/herdr`, `/run/herdr/herdr`, `/usr/local/bin/herdr`; offer-level cases for a root-owned home folder, root's home and a user runtime folder.
+  - Boot race: closed for ordering. The drop-in's `After=meltora-runner-herdr.service` now waits until `ExecStartPost` has seen both sockets, so on a normal boot the runner starts after the sockets exist. Not closed for a herdr that fails to start: the runner still starts; under `auto` it picks tmux or direct until the next restart, under `herdr` it stops with the existing socket error. `docs/configuration.md` says this.
+- **P3-N1.** `herdrConfigureStep` calls `parseConfigureFlags(args)` first and returns its error before anything changes; it then reads the parsed options instead of scanning args. Test `TestHerdrStepChecksTheConfigureFlagsBeforeChangingAnything`: `--remove-herdr --supervisor herdr`, `--remove-herdr --no-herdr`, `--tpyo`, `--supervisor screen`; nothing changed, no systemctl call, no argv.
+- **P3-N3.** `doctor.Options.ProviderAPIKeys` (set from `len(cfg.ProviderAPIKeys) > 0` in `doctor_command.go`). Check `herdr-api-key` warns when keys are set and the supervisor resolves to herdr: `herdr`, or `auto`/empty with the herdr socket present as a socket. The text names `configure --supervisor direct` and `configure --remove-herdr`. Tests cover explicit herdr, auto and empty with the service, empty with a manual herdr socket, empty without a socket, direct, tmux, and no keys; `configure_supervisor_test.go` asserts the option is passed.
+- **P3-N4.** `CHANGELOG.md` Unreleased / v0.5.3 Upgrade notes and `docs/operations.md` "Updates and the updater": an older runner refuses `supervisor:`; before a manual downgrade run `configure --supervisor auto` (saves it empty) or remove the key; the automatic rollback right after an update comes before any configure that writes the key.
+- **P3-N5.** New embedded `internal/herdrservice/herdr.toml` (`version_check = false`, `manifest_check = false`) is written to `/etc/meltora-runner-herdr.toml` (root, 0644) and set with `Environment=HERDR_CONFIG_PATH=`. `TestConfigTurnsOffHerdrNetworkChecks` covers it. `docs/configuration.md` says what herdr does without the file and that it installs nothing. `--remove-herdr` and the rollback remove the file; README Uninstall lists it.
+
+#### Decisions
+
+- Settings file at `/etc/meltora-runner-herdr.toml`, not in `/etc/meltora-runner/`: that folder is 0750 `root:meltora-runner`, and the herdr unit runs with `Group=meltora-runner-viewers`, so it may not be able to read it.
+- `ExecStartPost` bound: 100 × 0.1 s (about 10 s), inside `TimeoutStartSec=30`. `kill -0 $MAINPID` makes an exiting herdr fail the start at once.
+- Rollback uses `disable --now`, so a unit that started and then failed is also stopped.
+- The doctor socket rule checks group rw and gid; the old `&0o007` other-bits rule stays.
+
+#### Commands and results (2026-12-03, linux/amd64)
+
+| Command | Result |
+|---|---|
+| `gofmt -l .` | no output |
+| `go build ./...` | OK |
+| `go vet ./...`; `GOOS=darwin GOARCH=arm64 go vet ./...` | OK; OK |
+| `go test -race -count=1` for `./cmd/meltora-runner/`, `./internal/herdrservice/`, `./internal/remoteconfig/`, `./internal/doctor/` (one package at a time) | ok, ok, ok, ok |
+| `go test -race -count=1 -timeout 25m -run 'Supervisor\|Herdr\|NewFailureGates'` for `./internal/daemon/`, `./internal/supervisor/`, `./internal/config/` | 60 passed in 3 packages |
+| `sh scripts/check.sh format vet` | OK |
+| `sh packaging/tests/systemd_test.sh` | systemd boundary tests passed |
+| `sh packaging/tests/install_test.sh` | service installation tests passed |
+
+#### Not verified here
+
+- H1 to H3 on a real host: `ExecStartPost` under the unit's hardening, a group member attaching, a user outside the group refused, herdr under `PrivateDevices`/`MemoryDenyWriteExecute`, and a binary that exits 1 being rolled back (H2).
+- That `/bin/sh` `sleep` accepts `0.1` on the target host (GNU coreutils and busybox do; strict POSIX `sleep` takes integers only).
+
+### Re-review (Part 3, repair 1)
+
+Reviewer: a second fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-03. Reviewed the whole uncommitted diff plus the untracked files on top of `effeb02` against the full Part 3 contract (design, P3-REQ-01 to P3-REQ-07, H1 to H3), F3 to F5, D10, D16, P3-D1 to P3-D14, "Review (Part 3)" and "Part 3 repair 1". The code was read; the record was not taken as evidence. No sudo, systemctl, systemd-run, groupadd, usermod or real configure was run, and nothing under /etc, /run, /var/lib or /opt was touched. PRODUCT.md lines 22 and 159 (herdr for persistence, local observation and human attachment, not workflow authority) still match the contract.
+
+#### Verdict
+
+`done` on the code side. P3-F1 and P3-F2 are resolved. No blocking finding remains. H1 to H3 stay pending live checks; the parts that need them are marked `unverified` below and do not block the code-side status, as agreed in "Review (Part 3)". P3-RR-N1 is a real but rare, fail-closed race; fixing it in the same commit is recommended (a two-condition change to the start wait).
+
+#### Commands and results (2026-12-03, linux/amd64)
+
+| Command | Result |
+|---|---|
+| `go test -race -count=1` for `./cmd/meltora-runner/`, `./internal/herdrservice/`, `./internal/remoteconfig/`, `./internal/doctor/` (one at a time) | ok, ok, ok, ok |
+| `go test -race -count=1 -timeout 25m -run 'Supervisor\|Herdr\|NewFailureGates'` for `./internal/daemon/`, `./internal/supervisor/`, `./internal/config/` | ok, ok, ok (config: no tests match) |
+| `go vet ./...`; `GOOS=darwin GOARCH=arm64 go vet ./...` | OK; OK |
+| `gofmt -l .`; `go build ./...` | no output; OK |
+| `sh scripts/check.sh format vet` | OK |
+| `sh packaging/tests/systemd_test.sh` | passed (includes `systemd-analyze verify` on the rendered unit with the drop-in) |
+| `sh packaging/tests/install_test.sh` | passed |
+| `/bin/sh -c 'sleep 0.1'` (`/bin/sh` is dash, `sleep` is GNU coreutils) | OK |
+| herdr 0.9.0 probe 1, own user, scratch HOME and a 0770 socket folder, `umask 0007`, `HERDR_CONFIG_PATH` set to the shipped settings, `strace` on socket calls, 6 s, process gone afterwards | Syscall order per socket: `bind`, `listen`, then `chmod(path, 0600)`: API socket bind at .386158, chmod at .387963; client socket bind at .548512, chmod at .548614. Both sockets 0600; after `chmod 0660` both stayed `srw-rw----` while herdr ran. No `update`/`manifest` lines in the log, no `~/.local/state/herdr`, and zero `AF_INET`/`AF_INET6` sockets in the trace. |
+| herdr 0.9.0 probe 2, no settings file, plus the classic TUI client under a pty with `strace -e connect` | Without the settings file the log shows `update.check.start`, "update available 0.9.5 ... waiting for explicit install" and a manifest fetch; so the two keys are honoured through `HERDR_CONFIG_PATH`. The TUI client connects to `herdr-client.sock` first, then `herdr.sock`: a viewer needs both sockets. |
+| Mutation run on a scratch copy (deleted afterwards), 26 mutants | 23 killed: start wait without `kill -0`, without the 100-try bound, without waiting for the client socket (killed by `systemd_test.sh` only), without chmod of the client socket, chmod 0640, no `TimeoutStartSec`, `HERDR_CLIENT_SOCKET_PATH` re-added, `HERDR_CONFIG_PATH` dropped, `version_check = true`, no `/home` refusal, no `/run/user` refusal, prefix without the `/` boundary, rollback without `disable`, rollback without `daemon-reload`, settings file not in the removal list, settings file not written, enable failure not rolled back, flags not checked first, `--remove-herdr` keeping the settings file, doctor gid check off, doctor `herdr-api-key` ignoring `auto`, doctor command not passing API keys, probe not reading the gid. 3 survived: doctor `&0o060 != 0o060` changed to `&0o020 == 0` (equivalent: connecting needs only write); doctor `!GroupExists ||` dropped (equivalent: a missing group leaves `GroupID` at -1, which never equals a socket gid); `resolvesToHerdr` dropping `IsSocket` (test gap, P3-RR-N3). |
+
+#### Per requirement
+
+| ID | Status | Evidence |
+|---|---|---|
+| P3-REQ-01 | implemented | `docs/configuration.md` `### Supervisor`: order herdr, tmux, direct and both error texts match `selectSupervisor`; `HERDR_SOCKET_PATH` and the home fallback match `internal/supervisor/herdr.go`; API-key refusal matches `config/provider_api_keys.go` and `remoteconfig` `Merge` (`TestMergeRefusesHerdrWithAProviderAPIKey`). The packaged-install part now names both sockets, the 0600-then-0660 step, that herdr ignores `HERDR_CLIENT_SOCKET_PATH`, the boot order and the settings file. Boot-order claim checked: the drop-in's `After=` waits for the herdr start job, which includes `ExecStartPost`, and the drop-in has no `Requires=`, so a failed herdr does not keep the runner down. Network claim checked by probe 1 (no INET socket with the settings file) and probe 2 (checks without it). |
+| P3-REQ-02 | implemented | Both unit copies byte-equal (`TestEmbeddedTemplatesMatchThePackagingFiles`). `systemd_test.sh` asserts User, Group, RuntimeDirectory, mode 0770, UMask, `HERDR_SOCKET_PATH`, `HERDR_CONFIG_PATH`, the exact `ExecStartPost` line, `TimeoutStartSec=30`, `Type=simple`, no `HERDR_CLIENT_SOCKET_PATH`, hardening parity with the runner unit line by line, no `/home`, a 4-line drop-in, and `systemd-analyze verify`. |
+| P3-REQ-03 | implemented (code); live start failure `unverified` (H2) | Flags parsed first (`herdr_offer.go:64`, `TestHerdrStepChecksTheConfigureFlagsBeforeChangingAnything`, mutant killed). Yes path: group once, three files written atomically (temp, 0644, fsync, rename; non-regular target refused), `daemon-reload`, `enable --now`, then `--supervisor herdr`. Any failure after the first write runs `disable --now` (errors ignored), removes unit, drop-in and settings file, `daemon-reload`, keeps the group and returns no `--supervisor` (`TestHerdrOfferRollsBackWhenTheServiceDoesNotStart`, `...WhenAFileCannotBeWritten`). `enable --now` now reflects herdr's real start because `Type=simple` stays activating until `ExecStartPost` exits 0. `CheckBinary` refuses `/home`, `/root`, `/run/user` with a `/` boundary (`binary.go:36-40`; `/homebrew`, `/opt/root` accepted; mutants killed). Missing and unsafe binaries end with "nothing was changed". |
+| P3-REQ-04 | implemented | The drop-in sets `HERDR_SOCKET_PATH`; `TestSelectSupervisorModes` asserts the exact message; `auto` fallback unchanged; daemon and supervisor tests pass. |
+| P3-REQ-05 | implemented (code); host ownership and refusal of outsiders `unverified` (H1) | `ExecStartPost` waits for both sockets (100 × 0.1 s, `kill -0 "$MAINPID"` fails at once when herdr is gone; `TimeoutStartSec=30` bounds the whole start), then `chmod 0660` both. It runs inside the unit's sandbox as `meltora-runner`, the socket owner, in the unit's own writable `RuntimeDirectory`; `/bin/sh`, `sleep`, `chmod` and `/dev/null` are all reachable under the hardening; `$$` escaping and the single-quoted body are correct (`systemd-analyze verify` passes, and `start_wait_test.go` runs the exact embedded script). Owner `meltora-runner` and gid `meltora-runner-viewers` follow from `User=`/`Group=`. Doctor fails a socket without group rw, with another gid, or whose group is missing (`herdr_check.go:70-75`, tests for 0600, 0640, wrong gid, group gone, healthy 0660). See P3-RR-N1 and P3-RR-N2 for the remaining race and the client-socket blind spot. |
+| P3-REQ-06 | implemented | `herdrViewerWarning` printed before the question and after install; doctor OK row and docs Warning say the same. |
+| P3-REQ-07 | implemented | `--remove-herdr`: `disable --now` when the unit exists, removes unit, drop-in and `/etc/meltora-runner-herdr.toml`, `daemon-reload`, keeps the group, prints `groupdel`, and the service-user configure resets a saved `herdr` to auto (`TestRemoveHerdr...`, `TestConfigureSupervisorFlagSavesKeepsAndResetsTheSupervisor`). README Uninstall disables the herdr unit and removes all three files and keeps the group. `install_test.sh` `herdr-kept` covers re-install and upgrade. |
+
+#### Checks the master asked for
+
+- `ExecStartPost` script: bounded (about 10 s of sleeps plus `TimeoutStartSec=30`), fails at once when herdr exits (`kill -0` as the same user; `ProtectProc=invisible` does not affect `kill`; systemd also stops the start itself when the main process dies in `start-post`). `$MAINPID` is set by systemd for control processes such as `ExecStartPost` once the main PID is known, which is right after fork under `Type=simple`; if it were ever empty, `kill -0 ""` fails and the start fails closed (H2 confirms). Quoting is safe: no nested single quote (the test checks), every `$` doubled, no `%` specifier. `sleep 0.1` works with dash plus GNU coreutils (Debian and Ubuntu) and busybox. Race: see P3-RR-N1.
+- `HERDR_CLIENT_SOCKET_PATH` is gone from both unit copies, the drop-in and the docs; the record's F3 note is corrected.
+- `/etc/meltora-runner-herdr.toml`: written by root through `writeSystemdFile` (temp file in `/etc`, 0644, fsync, rename; a symlink or other non-regular target is refused), readable by the service (`ProtectSystem=strict` keeps `/etc` readable; 0644 needs no group). Removed by `--remove-herdr`, by the rollback and by README Uninstall. Placing it at the top of `/etc` adds no risk I can find: only root can create files there, the name is specific to this product, and the stated reason (the 0750 `root:meltora-runner` folder is unreadable to a process whose primary group is `meltora-runner-viewers`, and `meltora-runner` is not given supplementary groups by systemd beyond its own memberships) holds.
+- Rollback sequence: `disable --now`, file removal, `daemon-reload`, group kept, supervisor not saved; all asserted by tests and mutants.
+- Flags are validated before the herdr step; `--remove-herdr` conflicts are refused before anything changes.
+- Doctor: socket group and gid checks and the `herdr-api-key` warning are present and tested (one test gap, P3-RR-N3).
+- CHANGELOG `Unreleased / v0.5.3` and `docs/operations.md` carry the downgrade note; it matches `LoadLocal`'s known-fields read.
+
+#### Non-blocking findings
+
+- **P3-RR-N1. The start wait can lose a race with herdr's own `chmod 0600` (P3-REQ-05).** Probe 1 shows herdr does `bind`, `listen`, then `chmod 0600` on each socket. Between `bind` and herdr's chmod the socket already exists (mode 0770 under `UMask=0007`), so `[ -S ]` can pass, and if the script's `chmod 0660` lands before herdr's chmod, herdr's 0600 wins. The unit is then active with a 0600 socket. The window is about 0.1 ms for the client socket (the API socket is safe because the script also waits for the client socket, created about 160 ms later), and the script must fork `chmod` inside it, so it needs herdr's thread to stall; rare, and it fails closed (stricter, not wider). Fix (deterministic, recommended in the same commit): wait until both sockets exist and already have mode 0600, then chmod, for example `until [ -S A ] && [ -S B ] && [ "$$(stat -c %a A)" = 600 ] && [ "$$(stat -c %a B)" = 600 ]; do ...`. Update `start_wait_test.go` to create a socket with mode 0770, check the wait keeps waiting, then chmod it to 0600 and check it finishes with 0660; update the exact line in `systemd_test.sh`.
+- **P3-RR-N2. Doctor checks only `herdr.sock`, not `herdr-client.sock`.** Probe 2 shows the classic TUI client connects to `herdr-client.sock` first, so a 0600 client socket (P3-RR-N1, or a later herdr change) blocks every viewer while doctor reports the socket row OK. Read `herdrservice.ClientSocketPath` in `Probe.Read` when the unit is installed and apply the same mode and gid rules to it (one more row or one combined row), with a test for a 0600 client socket next to a 0660 API socket.
+- **P3-RR-N3. Test gap in `resolvesToHerdr`.** A path that exists but is not a socket would still raise `herdr-api-key` if `IsSocket` were dropped (mutant survived). Add one case: `auto`, API keys, `Socket{Present: true, IsSocket: false}` gives no warning.
+- **P3-RR-N4. On older systemd the failed-start rollback may wait.** With `Restart=always`, systemd before v254 (for example Ubuntu 22.04, v249) keeps the start job running through automatic restarts until `StartLimitBurst=5` within 300 s is hit, so `systemctl enable --now` returns only after about five tries (each up to about 10 s of waiting plus `RestartSec=5`), roughly a minute; newer systemd fails the job at the first failure. I am not certain of the exact version boundary; H2 on the target distribution shows it. Either way the call returns an error and the rollback runs. If it is slow, mention the wait in the configure message or the docs.
+- **P3-RR-N5. `--remove-herdr` with `--state-dir` does not touch the service.** `herdrConfigureStep` returns before the removal when `--state-dir` is given, but the service-user configure still resets the saved supervisor in that folder. Edge case (a non-default state dir is not the packaged runner); either refuse the combination in `parseConfigureFlags` or document it.
+- P3-N2 (unconditional `user@<uid>.service`) and P3-N6 (`startingLocal` drops `ProviderAPIKeys`) stay open as directed in repair 1.
+
+#### Still needs live checks (owner approval)
+
+- H1: a group member attaches with `HERDR_SOCKET_PATH=/run/meltora-runner-herdr/herdr.sock herdr`; a user outside the group gets permission denied; `ls -l /run/meltora-runner-herdr` shows `meltora-runner meltora-runner-viewers` and 0660 on both sockets.
+- H2: the runner connects under `ProtectSystem=strict`; `ExecStartPost` succeeds under the unit's hardening (`$MAINPID` set, `PrivateDevices`, `MemoryDenyWriteExecute`); a unit pointed at a binary that exits 1 makes configure roll back (and how long that takes, P3-RR-N4).
+- H3: a Docker-isolated job under herdr finishes as under `direct`.
+
+### Part 3 pre-commit fixes
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-03, uncommitted on top of `effeb02`. Scope: P3-RR-N1, P3-RR-N2, P3-RR-N3, P3-RR-N5. P3-RR-N4, P3-N2 and P3-N6 left as directed. The Part 3 status is unchanged. No sudo or systemctl was run and nothing under /etc, /run, /var/lib or /opt was touched.
+
+- **P3-RR-N1.** Both unit copies: the `ExecStartPost` loop now also waits until `stat -c %%a` reports `600` for `herdr.sock` and `herdr-client.sock`, so the script's `chmod 0660` runs only after herdr's own chmod. It keeps the 100 × 0.1 s bound and the `kill -0 $MAINPID` exit. `%` is doubled because `%a` is a systemd specifier; `systemd-analyze verify` passes. `start_wait_test.go` turns `%%` back into `%`, creates both sockets with mode 0770 and checks that the wait keeps going, sets `herdr.sock` to 0600 and checks that it still waits, sets `herdr-client.sock` to 0600 and expects both at 0660. The script tests skip on non-Linux hosts, because `stat -c` is GNU. `systemd_test.sh` asserts the new exact line.
+- **P3-RR-N2.** `herdrservice.State.ClientSocket`, which `Probe.Read` fills from `ClientSocketPath` when the unit is installed. A new doctor row, `herdr-client-socket`, shown when the unit is installed, uses the same rules as `herdr-socket` through the shared `socketAccessCheck`: not a socket, open to other users, no group read and write, wrong or missing group. A missing client socket gives a Warn that says viewers cannot attach. Tests: the healthy case, a missing client socket, not a socket, mode 0666, mode 0600 under `auto` with the API socket at 0660, a wrong gid, the group gone, and no row without the unit. `state_test.go` covers the probe with and without the unit.
+- **P3-RR-N3.** New case in `TestHerdrChecksWarnWhenAnAPIKeyRunnerWouldUseHerdr`: `auto`, API keys, and `Socket{Present: true, IsSocket: false}` give no `herdr-api-key` warning.
+- **P3-RR-N5.** `herdrConfigureStep` refuses `--remove-herdr` with a `--state-dir` other than `/var/lib/meltora-runner/state`. The error names both folders, says nothing changed, and gives the command without `--state-dir`. Nothing changes: no systemctl, no file removed, no service-user configure. `--remove-herdr --state-dir /var/lib/meltora-runner/state` now removes the service, where it used to skip it. Tests `TestRemoveHerdrRefusesAnotherStateDirectory` and `TestRemoveHerdrAcceptsThePackagedStateDirectory`. `docs/configuration.md` states the refusal, the new doctor row and the wait for herdr's 0600.
+
+Test-first evidence: the state test failed to build without `State.ClientSocket`. Both `RemoveHerdr` state-dir tests failed: the error was nil, and nothing was removed. The new start-wait test asserts a wait at mode 0770, which the old script, finishing on `[ -S ]` alone, does not do.
+
+| Command | Result |
+|---|---|
+| `go test -race -count=1 ./internal/herdrservice/` | ok (the `StartWait` tests ran, not skipped, `-v` checked) |
+| `go test -race -count=1 ./internal/doctor/` | ok |
+| `go test -race -count=1 ./cmd/meltora-runner/` | ok |
+| `gofmt -l .` | no output |
+| `go build ./...` | OK |
+| `go vet ./...`; `GOOS=darwin GOARCH=arm64 go vet ./...` | OK; OK |
+| `sh scripts/check.sh format vet` | OK |
+| `sh packaging/tests/systemd_test.sh` | systemd boundary tests passed |
+| `sh packaging/tests/install_test.sh` | service installation tests passed |

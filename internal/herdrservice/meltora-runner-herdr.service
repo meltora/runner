@@ -1,0 +1,51 @@
+[Unit]
+Description=herdr terminal server for the Meltora runner
+Documentation=https://github.com/example/app-runner/blob/main/docs/configuration.md#supervisor
+After=network-online.target user@{{RUNNER_UID}}.service
+Wants=user@{{RUNNER_UID}}.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=meltora-runner
+Group=meltora-runner-viewers
+ExecStart={{HERDR_BINARY}} server
+ExecStartPost=/bin/sh -c 'i=0; until [ -S /run/meltora-runner-herdr/herdr.sock ] && [ -S /run/meltora-runner-herdr/herdr-client.sock ] && [ "$$(stat -c %%a /run/meltora-runner-herdr/herdr.sock)" = 600 ] && [ "$$(stat -c %%a /run/meltora-runner-herdr/herdr-client.sock)" = 600 ]; do kill -0 "$$MAINPID" 2>/dev/null || exit 1; i=$$((i + 1)); [ "$$i" -le 100 ] || exit 1; sleep 0.1; done; chmod 0660 /run/meltora-runner-herdr/herdr.sock /run/meltora-runner-herdr/herdr-client.sock'
+TimeoutStartSec=30
+Restart=always
+RestartSec=5
+UMask=0007
+RuntimeDirectory=meltora-runner-herdr
+RuntimeDirectoryMode=0770
+Environment=HERDR_SOCKET_PATH=/run/meltora-runner-herdr/herdr.sock
+Environment=HERDR_CONFIG_PATH=/etc/meltora-runner-herdr.toml
+Environment=SHELL=/bin/sh
+BindPaths=-/run/user/{{RUNNER_UID}}
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=true
+PrivateDevices=true
+ProtectHostname=true
+ProtectProc=invisible
+MemoryDenyWriteExecute=true
+ReadWritePaths=/var/lib/meltora-runner
+ReadOnlyPaths=/opt/meltora-runner /etc/meltora-runner
+
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

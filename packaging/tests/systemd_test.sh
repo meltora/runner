@@ -10,6 +10,8 @@ SOCKET="$SYSTEMD_DIR/meltora-runner-updater.socket"
 TMPFILES="$PACKAGING_DIR/tmpfiles/meltora-runner-updater.conf"
 LAUNCHD="$PACKAGING_DIR/launchd/dev.meltora.runner.plist"
 UPDATER_CONFIG="$PACKAGING_DIR/updater.yaml.tmpl"
+HERDR="$SYSTEMD_DIR/meltora-runner-herdr.service"
+HERDR_DROPIN="$SYSTEMD_DIR/meltora-runner.service.d/herdr.conf"
 
 fail() {
     printf 'systemd boundary test failed: %s\n' "$*" >&2
@@ -79,6 +81,58 @@ if grep -Eq '^ConfigurationDirectory=' "$RUNNER"; then
 fi
 if grep -Eq '^ReadWritePaths=.*(/opt/meltora-runner|/etc/meltora-runner|/usr/bin)' "$RUNNER"; then
     fail 'unprivileged runner can write an installation or configuration boundary'
+fi
+
+expect_only "$HERDR" User meltora-runner
+expect_only "$HERDR" Group meltora-runner-viewers
+expect_only "$HERDR" ExecStart '{{HERDR_BINARY}} server'
+expect_only "$HERDR" UMask 0007
+expect_only "$HERDR" RuntimeDirectory meltora-runner-herdr
+expect_only "$HERDR" RuntimeDirectoryMode 0770
+expect_only "$HERDR" BindPaths '-/run/user/{{RUNNER_UID}}'
+expect_line "$HERDR" 'Environment=HERDR_SOCKET_PATH=/run/meltora-runner-herdr/herdr.sock'
+expect_line "$HERDR" 'Environment=HERDR_CONFIG_PATH=/etc/meltora-runner-herdr.toml'
+expect_line "$HERDR" 'Environment=SHELL=/bin/sh'
+expect_only "$HERDR" ExecStartPost "/bin/sh -c 'i=0; until [ -S /run/meltora-runner-herdr/herdr.sock ] && [ -S /run/meltora-runner-herdr/herdr-client.sock ] && [ \"\$\$(stat -c %%a /run/meltora-runner-herdr/herdr.sock)\" = 600 ] && [ \"\$\$(stat -c %%a /run/meltora-runner-herdr/herdr-client.sock)\" = 600 ]; do kill -0 \"\$\$MAINPID\" 2>/dev/null || exit 1; i=\$\$((i + 1)); [ \"\$\$i\" -le 100 ] || exit 1; sleep 0.1; done; chmod 0660 /run/meltora-runner-herdr/herdr.sock /run/meltora-runner-herdr/herdr-client.sock'"
+expect_only "$HERDR" TimeoutStartSec 30
+expect_only "$HERDR" Type simple
+if grep -q 'HERDR_CLIENT_SOCKET_PATH' "$HERDR"; then
+    fail 'herdr ignores HERDR_CLIENT_SOCKET_PATH and names the client socket after HERDR_SOCKET_PATH'
+fi
+expect_line "$HERDR" 'Wants=user@{{RUNNER_UID}}.service'
+for key in NoNewPrivileges ProtectSystem ProtectHome PrivateTmp PrivateDevices ProtectHostname ProtectProc \
+    MemoryDenyWriteExecute ReadWritePaths ReadOnlyPaths LockPersonality CapabilityBoundingSet AmbientCapabilities \
+    ProtectKernelTunables ProtectKernelModules ProtectKernelLogs ProtectControlGroups RestrictRealtime \
+    RestrictSUIDSGID RestrictNamespaces SystemCallArchitectures RestrictAddressFamilies; do
+    runner_line=$(grep -E "^$key=" "$RUNNER" || true)
+    [ -n "$runner_line" ] || fail "the runner unit no longer sets $key; update the herdr hardening check"
+    expect_line "$HERDR" "$runner_line"
+done
+if grep -Eq '^(StateDirectory|StateDirectoryMode|ConfigurationDirectory|ProcSubset)=' "$HERDR"; then
+    fail 'the herdr unit must not set StateDirectory= (it would hand the runner home to the viewers group) or ProcSubset='
+fi
+if grep -Eq '^Environment=.*(DOCKER_HOST|XDG_RUNTIME_DIR)' "$HERDR"; then
+    fail 'the herdr unit sets DOCKER_HOST or XDG_RUNTIME_DIR; job panes take them from the runner launch script'
+fi
+expect_line "$HERDR_DROPIN" '[Unit]'
+expect_line "$HERDR_DROPIN" 'After=meltora-runner-herdr.service'
+expect_line "$HERDR_DROPIN" '[Service]'
+expect_only "$HERDR_DROPIN" Environment 'HERDR_SOCKET_PATH=/run/meltora-runner-herdr/herdr.sock'
+[ "$(grep -cv '^$' "$HERDR_DROPIN")" = 4 ] || fail 'the herdr drop-in sets more than the socket path and the order'
+for file in "$HERDR" "$HERDR_DROPIN"; do
+    if grep -q '/home' "$file"; then
+        fail "$(basename "$file") names a path under /home"
+    fi
+done
+if command -v systemd-analyze >/dev/null 2>&1; then
+    mkdir -p "$EXEC_ROOT/units/meltora-runner.service.d"
+    sed -e 's#{{HERDR_BINARY}}#/bin/true#' -e 's#{{RUNNER_UID}}#991#g' "$HERDR" > "$EXEC_ROOT/units/meltora-runner-herdr.service"
+    cp "$RUNNER" "$EXEC_ROOT/units/meltora-runner.service"
+    cp "$HERDR_DROPIN" "$EXEC_ROOT/units/meltora-runner.service.d/herdr.conf"
+    systemd-analyze verify --man=no "$EXEC_ROOT/units/meltora-runner-herdr.service" "$EXEC_ROOT/units/meltora-runner.service" > "$EXEC_ROOT/verify-herdr" 2>&1 || true
+    if grep -E 'meltora-runner-herdr\.service|meltora-runner\.service|herdr\.conf' "$EXEC_ROOT/verify-herdr" | grep -q .; then
+        fail "systemd-analyze reports a problem in the herdr unit or drop-in: $(cat "$EXEC_ROOT/verify-herdr")"
+    fi
 fi
 
 expect_only "$SOCKET" ListenStream /run/meltora-runner-updater/control.sock

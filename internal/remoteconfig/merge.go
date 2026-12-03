@@ -59,6 +59,9 @@ func Merge(local Local, delivery Delivery) (Merged, error) {
 	cfg.ProviderBinaries = local.ProviderBinaries
 	cfg.PreviewHosting = local.PreviewHosting
 	cfg.JobAdmissionConfig = local.JobAdmissionConfig
+	if local.Supervisor != "" {
+		cfg.Supervisor = local.Supervisor
+	}
 	checks, omitted, err := registrableChecks(local.Checks, remote.Repositories)
 	if err != nil {
 		return out, fmt.Errorf("merged runner configuration is invalid: %w", err)

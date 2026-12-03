@@ -33,6 +33,7 @@ type Local struct {
 	AcknowledgeDirect         bool                          `yaml:"acknowledge_direct,omitempty"`
 	Checks                    map[string]config.CheckConfig `yaml:"checks,omitempty"`
 	PreviewHosting            config.PreviewHostingConfig   `yaml:"preview_hosting,omitempty"`
+	Supervisor                string                        `yaml:"supervisor,omitempty"`
 	config.JobAdmissionConfig `yaml:",inline"`
 }
 
@@ -52,6 +53,11 @@ func (l Local) Validate() error {
 		if binary != "" && !filepath.IsAbs(binary) {
 			return fmt.Errorf("provider binary for %s must be an absolute path", provider)
 		}
+	}
+	switch l.Supervisor {
+	case "", "auto", "direct", "herdr", "tmux":
+	default:
+		return fmt.Errorf("supervisor must be auto, direct, herdr, or tmux")
 	}
 	return l.JobAdmissionConfig.Validate()
 }

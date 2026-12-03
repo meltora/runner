@@ -81,6 +81,8 @@ type Options struct {
 	AutoUpdate                  *AutoUpdateProbe
 	ConfigPath                  string
 	Progress                    io.Writer
+	Supervisor                  string
+	ProviderAPIKeys             bool
 }
 
 func runSystemChecks(ctx context.Context, opts Options) Report {

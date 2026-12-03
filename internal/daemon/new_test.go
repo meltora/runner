@@ -208,8 +208,8 @@ func TestSelectSupervisorModes(t *testing.T) {
 	t.Setenv("HERDR_SOCKET_PATH", filepath.Join(dir, "missing.sock"))
 	t.Setenv("PATH", t.TempDir())
 	cfg.Supervisor = "herdr"
-	if _, err := selectSupervisor(cfg, slog.Default()); err == nil {
-		t.Fatal("unavailable Herdr accepted")
+	if _, err := selectSupervisor(cfg, slog.Default()); err == nil || err.Error() != "herdr supervisor configured but its Unix socket is unavailable" {
+		t.Fatalf("unavailable Herdr: %v", err)
 	}
 	cfg.Supervisor = "tmux"
 	if _, err := selectSupervisor(cfg, slog.Default()); err == nil {

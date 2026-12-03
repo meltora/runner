@@ -55,6 +55,9 @@ type configureOptions struct {
 	previewHosting    string
 	signIn            bool
 	noDoctor          bool
+	supervisor        string
+	noHerdr           bool
+	removeHerdr       bool
 }
 
 func cmdConfigure(args []string) error {
@@ -96,7 +99,13 @@ func parseConfigureFlags(args []string) (configureOptions, error) {
 		case "--no-doctor":
 			opts.noDoctor = true
 			continue
-		case "--gateway", "--state-dir", "--provider-env", "--provider-binary", "--preview-hosting":
+		case "--no-herdr":
+			opts.noHerdr = true
+			continue
+		case "--remove-herdr":
+			opts.removeHerdr = true
+			continue
+		case "--gateway", "--state-dir", "--provider-env", "--provider-binary", "--preview-hosting", "--supervisor":
 		default:
 			return opts, fmt.Errorf("unknown flag %s", name)
 		}
@@ -120,6 +129,11 @@ func parseConfigureFlags(args []string) (configureOptions, error) {
 				return opts, fmt.Errorf("--preview-hosting must be on or off")
 			}
 			opts.previewHosting = value
+		case "--supervisor":
+			if value != "auto" && value != "herdr" && value != "tmux" && value != "direct" {
+				return opts, fmt.Errorf("--supervisor must be auto, herdr, tmux or direct")
+			}
+			opts.supervisor = value
 		case "--provider-binary":
 			if !filepath.IsAbs(value) {
 				return opts, fmt.Errorf("--provider-binary must be an absolute path")
@@ -138,6 +152,9 @@ func parseConfigureFlags(args []string) (configureOptions, error) {
 	}
 	if opts.signIn && opts.nonInteractive {
 		return opts, fmt.Errorf("--sign-in needs a terminal and cannot be combined with --non-interactive")
+	}
+	if opts.removeHerdr && (opts.supervisor != "" || opts.noHerdr) {
+		return opts, fmt.Errorf("--remove-herdr cannot be combined with --supervisor or --no-herdr")
 	}
 	if opts.gateway != "" {
 		if _, err := remoteconfig.ConfigurationURL(opts.gateway); err != nil {
@@ -260,6 +277,14 @@ func cmdConfigureWithDependencies(args []string, deps configureDependencies) err
 		local.PreviewHosting.Enabled = true
 	case "off":
 		local.PreviewHosting = config.PreviewHostingConfig{}
+	}
+	switch {
+	case opts.supervisor == "auto":
+		local.Supervisor = ""
+	case opts.supervisor != "":
+		local.Supervisor = opts.supervisor
+	case opts.removeHerdr && local.Supervisor == "herdr":
+		local.Supervisor = ""
 	}
 	if delivery.Remote.Isolation != "direct" {
 		local.AcknowledgeDirect = false
@@ -442,6 +467,7 @@ func startingLocal(opts configureOptions) (remoteconfig.Local, error) {
 		local.Checks = existing.Checks
 		local.PreviewHosting = existing.PreviewHosting
 		local.JobAdmissionConfig = existing.JobAdmissionConfig
+		local.Supervisor = existing.Supervisor
 	}
 	local.ControlPlaneURL = opts.gateway
 	local.StateDir = opts.stateDir

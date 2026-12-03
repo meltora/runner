@@ -507,6 +507,13 @@ runs twice. Before upgrading to 0.5.3 or later, and before going back by hand,
 drain the recovered leases: let the platform reconcile every lease the runner
 recovered after a restart, so none is left for an older release to drop.
 
+A runner older than `v0.5.3` also refuses a `runner.local.yaml` that holds a
+`supervisor:` key, which `configure --supervisor` or the herdr offer saves, and
+does not start. Before going back by hand, run
+`sudo meltora-runner configure --supervisor auto`, which saves it empty, or
+remove the key. The updater's automatic rollback right after an update comes
+before any configure on the new release, so it does not meet the key.
+
 `meltora-runner doctor` reports three rows:
 
 - `auto-update`: on or off, the channel and the manifest origin.

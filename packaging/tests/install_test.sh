@@ -667,4 +667,30 @@ for victim in victim-dir victim-file; do
     assert_victims_unchanged "state swapped for a link to $victim just before root changed its owner"
 done
 
+new_host herdr-kept
+run_installer --version 1.2.3 >/dev/null
+HERDR_UNIT="$TARGET/etc/systemd/system/meltora-runner-herdr.service"
+HERDR_DROPIN="$TARGET/etc/systemd/system/meltora-runner.service.d/herdr.conf"
+sed -e 's#{{HERDR_BINARY}}#/usr/local/bin/herdr#' -e 's#{{RUNNER_UID}}#991#g' \
+    "$REPO_ROOT/packaging/systemd/meltora-runner-herdr.service" > "$HERDR_UNIT"
+cp "$REPO_ROOT/packaging/systemd/meltora-runner.service.d/herdr.conf" "$HERDR_DROPIN"
+HERDR_UNIT_BEFORE=$(cat "$HERDR_UNIT")
+HERDR_DROPIN_BEFORE=$(cat "$HERDR_DROPIN")
+BEFORE=$(fake_snapshot "$TARGET")
+run_installer --version 1.2.3 >/dev/null
+[ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail 'reinstalling changed a host that runs herdr'
+if FAKE_FAIL='systemctl+daemon-reload' run_installer --version 2.0.0 >/dev/null 2>&1; then
+    fail 'injected systemd failure was ignored on a host that runs herdr'
+fi
+[ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail 'a failed upgrade did not restore a host that runs herdr'
+run_installer --version 2.0.0 >/dev/null
+[ "$(cat "$HERDR_UNIT")" = "$HERDR_UNIT_BEFORE" ] || fail 'an upgrade changed meltora-runner-herdr.service'
+[ "$(cat "$HERDR_DROPIN")" = "$HERDR_DROPIN_BEFORE" ] || fail 'an upgrade changed the herdr drop-in'
+assert_dropin 'upgrade with herdr'
+rm -f "$HERDR_UNIT" "$HERDR_DROPIN"
+BEFORE=$(fake_snapshot "$TARGET")
+run_installer --version 2.0.0 >/dev/null
+[ ! -e "$HERDR_UNIT" ] && [ ! -e "$HERDR_DROPIN" ] || fail 'a reinstall brought back herdr files that were removed'
+[ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail 'reinstalling after herdr was removed changed the host'
+
 printf 'service installation tests passed\n'

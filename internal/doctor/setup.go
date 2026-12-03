@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/example/app-runner/internal/agentpack/trustroot"
+	"github.com/example/app-runner/internal/herdrservice"
 	"github.com/example/app-runner/internal/hostcapacity"
 	"github.com/example/app-runner/internal/isolation"
 )
@@ -25,6 +26,7 @@ type Dependencies struct {
 	ClaudeLogin        func([]string) (isolation.ClaudeLoginStatus, error)
 	Now                func() time.Time
 	HostMemory         func() (hostcapacity.Memory, error)
+	Herdr              func() herdrservice.State
 }
 
 func Run(ctx context.Context, opts Options) Report {
@@ -34,6 +36,7 @@ func Run(ctx context.Context, opts Options) Report {
 		PlatformTrustRoots: defaultPlatformTrustRoots(opts),
 		ClaudeLogin:        isolation.HostClaudeLogin, Now: time.Now,
 		HostMemory: hostcapacity.SystemReader().ReadMemory,
+		Herdr:      systemHerdrState,
 	})
 }
 
@@ -62,6 +65,9 @@ func RunWithDependencies(ctx context.Context, opts Options, deps Dependencies) R
 		registrationCheck("repository-registration", opts.RepositoryCount, "registered repositories", "repository access is not checked"),
 		platformTrustCheck(opts, deps),
 		isolationCheck(opts.Isolation),
+	)
+	checks = append(checks, herdrChecks(opts, deps)...)
+	checks = append(checks,
 		previewHostingCheck(opts),
 		Check{Name: "local-check-limits", Status: Warn, Detail: "Local checks do not verify provider sign-in, runner assignment, or current app permissions. Job-image runtime availability is not checked."},
 	)

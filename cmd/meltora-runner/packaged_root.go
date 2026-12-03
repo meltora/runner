@@ -20,6 +20,9 @@ type packagedRootDependencies struct {
 	sleep         func(time.Duration)
 	output        io.Writer
 	startDeadline time.Duration
+	herdr         herdrHost
+	input         io.Reader
+	terminal      bool
 }
 
 func systemPackagedRootDependencies() packagedRootDependencies {
@@ -31,6 +34,9 @@ func systemPackagedRootDependencies() packagedRootDependencies {
 		sleep:         time.Sleep,
 		output:        os.Stderr,
 		startDeadline: 150 * time.Second,
+		herdr:         systemHerdrHost(),
+		input:         os.Stdin,
+		terminal:      stdinIsTerminal(),
 	}
 }
 
@@ -55,6 +61,13 @@ func runPackagedRootCommand(args []string, deps packagedRootDependencies) (bool,
 		return true, startPackagedService(install, configured, env, deps)
 	}
 	argv := append([]string{install.executable}, serviceUserArguments(command, args[1:], configured)...)
+	if command == "configure" {
+		extra, err := herdrConfigureStep(args[1:], install, deps)
+		if err != nil {
+			return true, err
+		}
+		argv = append(argv, extra...)
+	}
 	return true, deps.execAs(install, argv, env)
 }
 

@@ -224,10 +224,13 @@ There is no uninstall script yet. On Linux, remove the runner by hand:
 
 ```sh
 sudo systemctl disable --now meltora-runner meltora-runner-updater meltora-runner-updater.socket
+sudo systemctl disable --now meltora-runner-herdr 2>/dev/null || true
 sudo rm -f /etc/systemd/system/meltora-runner.service \
+  /etc/systemd/system/meltora-runner-herdr.service \
   /etc/systemd/system/meltora-runner-updater.service \
   /etc/systemd/system/meltora-runner-updater.socket \
-  /etc/tmpfiles.d/meltora-runner-updater.conf /usr/bin/meltora-runner
+  /etc/tmpfiles.d/meltora-runner-updater.conf /etc/meltora-runner-herdr.toml \
+  /usr/bin/meltora-runner
 sudo rm -rf /etc/systemd/system/meltora-runner.service.d
 sudo systemctl daemon-reload
 sudo rm -rf /opt/meltora-runner /etc/meltora-runner /var/lib/meltora-runner \
@@ -238,6 +241,11 @@ Stopping the service also removes the runner's provider proxy container and
 its two Docker networks. This deletes the runner's identity and job history. Remove the
 `meltora-runner` user only after you have stopped its rootless Docker daemon
 and turned off its lingering (`sudo loginctl disable-linger meltora-runner`).
+If you set up herdr to watch jobs, the `meltora-runner-viewers` group stays,
+because it may hold people; remove it with `sudo groupdel meltora-runner-viewers`
+when nobody needs it. To remove only herdr and keep the runner, run
+`sudo meltora-runner configure --remove-herdr` (see
+[docs/configuration.md](docs/configuration.md#supervisor)).
 
 ## Troubleshooting
 
