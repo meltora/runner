@@ -24,6 +24,8 @@ const (
 	claudeSetupTokenScratchDir = "/tmp"
 	claudeSetupTokenFileName   = ".credentials.json"
 	claudeSetupTokenSuccess    = "Long-lived Claude login saved. It is valid for one year."
+	claudeSetupTokenClosing    = "Closing the sign-in container. This can take a few seconds, please wait…"
+	claudeSetupTokenWait       = "Token received. Closing Claude Code and saving the login; this takes a few seconds, please wait…"
 )
 
 var claudeSetupTokenCommand = []string{"claude", "setup-token"}
@@ -106,6 +108,9 @@ func runClaudeSetupToken(args []string, deps setupTokenDependencies) int {
 		terminal.finish()
 		return claudeSetupTokenFailure(deps.stderr, "the sign-in was cancelled")
 	}
+	if result.err == nil {
+		_, _ = io.WriteString(terminal, "\x1b[0m\r\n"+claudeSetupTokenWait+"\r\n")
+	}
 	stopSetupTokenProcess(cmd, exited)
 	restore()
 	terminal.finish()
@@ -122,7 +127,7 @@ func runClaudeSetupToken(args []string, deps setupTokenDependencies) int {
 	if err := claudelogin.WriteFileAtomic(deps.loginDir, claudeSetupTokenFileName, credentials, -1); err != nil {
 		return claudeSetupTokenFailure(deps.stderr, "the login could not be saved")
 	}
-	fmt.Fprintln(deps.stdout, "\r\n"+claudeSetupTokenSuccess)
+	fmt.Fprintln(deps.stdout, "\r\n"+claudeSetupTokenSuccess+"\r\n"+claudeSetupTokenClosing+"\r")
 	return 0
 }
 

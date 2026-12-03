@@ -325,7 +325,7 @@ func cmdConfigureWithDependencies(args []string, deps configureDependencies) err
 	if opts.noDoctor {
 		fmt.Fprintf(deps.output, "Host checks skipped (--no-doctor); run %s before you start the runner.\n", doctorHint(opts))
 	} else if deps.doctor != nil {
-		fmt.Fprintln(deps.output, "Checking this host…")
+		fmt.Fprintln(deps.output, "Checking this host. This can take a minute, please wait…")
 		if err := deps.doctor(opts.stateDir); err != nil {
 			return fmt.Errorf("the configuration is saved, but a check failed; fix it, then run %s", doctorHint(opts))
 		}
