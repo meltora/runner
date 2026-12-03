@@ -2431,3 +2431,12 @@ Test-first evidence: the state test failed to build without `State.ClientSocket`
 | `sh scripts/check.sh format vet` | OK |
 | `sh packaging/tests/systemd_test.sh` | systemd boundary tests passed |
 | `sh packaging/tests/install_test.sh` | service installation tests passed |
+
+## CONFIGURE-KEEPS-API-KEYS (3 December 2026)
+
+Part 3 committed as `06e5565`. The reviewer's side finding reproduced: `startingLocal` in `cmd/meltora-runner/configure_command.go` copied every saved `runner.local.yaml` field except `provider_api_keys`, so re-running `configure` on an API-key runner dropped the key source and the next start fell back to the login.
+
+- Failing test first: `cmd/meltora-runner/configure_api_keys_test.go` (`TestConfigureKeepsSavedProviderAPIKeys`) configures a runner, saves `provider_api_keys.claude.env`, re-runs `configure --non-interactive`, and asserts the source survives. Before the fix it failed with `map[]`.
+- Fix: `startingLocal` keeps `ProviderAPIKeys`. Every other `Local` field was already carried.
+- Docs: the host-kept list in `docs/configuration.md` names `provider_api_keys`; CHANGELOG has a Fixed entry.
+- Checks: `go test -race ./cmd/meltora-runner/` 375 passed; `go vet ./...` OK; gofmt clean.

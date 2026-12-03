@@ -468,6 +468,7 @@ func startingLocal(opts configureOptions) (remoteconfig.Local, error) {
 		local.PreviewHosting = existing.PreviewHosting
 		local.JobAdmissionConfig = existing.JobAdmissionConfig
 		local.Supervisor = existing.Supervisor
+		local.ProviderAPIKeys = existing.ProviderAPIKeys
 	}
 	local.ControlPlaneURL = opts.gateway
 	local.StateDir = opts.stateDir

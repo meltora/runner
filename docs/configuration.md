@@ -832,7 +832,7 @@ host-owned. A delivered `agent_pack_public_keys` map and envelope
 Agent Pack trust comes only from the platform trusted key set. A delivered
 document with any other key is rejected as a whole. The host keeps
 `control_plane_url` (the gateway address), `state_dir`, `provider_environment`,
-`provider_binaries`, the direct-isolation acknowledgement, `checks`,
+`provider_api_keys`, `provider_binaries`, the direct-isolation acknowledgement, `checks`,
 `preview_hosting` and `supervisor` in `<state-dir>/runner.local.yaml`. `configure
 --supervisor auto|herdr|tmux|direct` sets the supervisor; without the flag,
 `configure` keeps the saved one, and a missing key means `auto` (see

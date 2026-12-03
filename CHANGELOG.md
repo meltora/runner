@@ -24,6 +24,9 @@
 
 ### Fixed
 
+- Re-running `configure` dropped `provider_api_keys` from
+  `runner.local.yaml`, so a runner set up with an API key lost it. `configure`
+  now keeps the saved API keys.
 - The runner service hid `/proc/meminfo`, so the runner read 0 B of memory.
   The service no longer sets `ProcSubset=pid`, and when `/proc/meminfo` is
   hidden the runner reads memory through the `sysinfo` system call. Installed
