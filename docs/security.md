@@ -376,6 +376,24 @@ Claude without the hardened runtime and never set it. The provider still adds
 the scrub to a hardened spec built without Docker isolation, but no runner code
 path builds one.
 
+Claude work intake runs with `--tools ""`, an empty `--mcp-config` with
+`--strict-mcp-config`, and `--no-session-persistence`. Without a usable
+long-lived login it also passes `--bare`, which ignores the OAuth login, so the
+call cannot sign in. With a long-lived login it drops `--bare`, because `--bare`
+reads only `ANTHROPIC_API_KEY` or an `apiKeyHelper`, and replaces it with
+`--safe-mode` (no hooks, plugins, skills, custom commands, MCP servers,
+CLAUDE.md or auto-memory), `--setting-sources ""` (no user, project or local
+settings) and `--disable-slash-commands`, plus the container environment
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`
+and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`. These three names are the only
+`CLAUDE_CODE_*` variables besides the subprocess scrub that the container
+environment allowlist accepts. Managed settings in the job image still apply,
+as under `--bare`. With a long-lived login the job home holds only
+`.claude/.credentials.json` with the `claudeAiOauth` login. Otherwise it is the
+same home as a provider job (the copied login and `.claude.json` when present),
+which `--bare` never reads. Every intake home is removed after the run without
+being copied back, and no login sync runs for it.
+
 Under Docker isolation, `meltora-runner start` runs `claude --version` and
 `claude --help` once in the pinned job image as the job user (no network,
 read-only root, all capabilities dropped) for the configured provider and, when

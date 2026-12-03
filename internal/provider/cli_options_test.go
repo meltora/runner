@@ -10,9 +10,9 @@ import (
 )
 
 var wantClaudeRequiredCLIOptions = []string{
-	"--allowedTools", "--bare", "--disallowedTools", "--input-format", "--json-schema",
+	"--allowedTools", "--bare", "--disable-slash-commands", "--disallowedTools", "--input-format", "--json-schema",
 	"--mcp-config", "--model", "--no-session-persistence", "--output-format", "--permission-mode",
-	"--permission-prompts", "--plugin-dir", "--print", "--restricted", "--resume", "--setting-sources",
+	"--permission-prompts", "--plugin-dir", "--print", "--restricted", "--resume", "--safe-mode", "--setting-sources",
 	"--settings", "--strict-mcp-config", "--tools", "--verbose",
 }
 
@@ -67,11 +67,15 @@ func TestClaudeRequiredCLIOptionsMatchEveryOptionTheRunnerPasses(t *testing.T) {
 			}
 		}
 	}
-	promptOnly, err := NewClaude().BuildPromptOnlySpec(promptOnlyParams(t))
-	if err != nil {
-		t.Fatal(err)
+	for _, mode := range []PromptOnlyClaudeLogin{"", PromptOnlyClaudeLoginLongLived} {
+		params := promptOnlyParams(t)
+		params.ClaudeLogin = mode
+		promptOnly, err := NewClaude().BuildPromptOnlySpec(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectCLIOptions(promptOnly.Args, collected)
 	}
-	collectCLIOptions(promptOnly.Args, collected)
 	got := sortedOptionSet(collected)
 	required := NewClaude().RequiredCLIOptions()
 	if !reflect.DeepEqual(got, required) {

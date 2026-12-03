@@ -549,6 +549,20 @@ sudo systemctl restart meltora-runner".
 Prompt-only work-intake consultation still requires `restricted`; see
 `work_intake_proposal`.
 
+Claude work intake signs in with the runner's long-lived Claude login, the one
+`configure --sign-in` saves. With that login, the runner copies only the
+`claudeAiOauth` login into a new job home for each run. Nothing else from the
+Claude config directory is copied: no `.claude.json`, settings, CLAUDE.md,
+plugins, skills or memory. Every intake job home, with or without that login,
+is mounted at `/home/runner` and removed when the run ends; nothing in it is
+written back to the host, and no login sync runs for it. Work intake
+does not use a refreshing Claude login or an API key, even when one is
+configured; on such a runner Claude work intake cannot sign in (see
+`provider_environment` below), and `doctor` reports the `claude-work-intake`
+row as Warn with the sign-in command.
+The restricted egress policy must allow `api.anthropic.com` for the call to
+reach Claude.
+
 ### Provider environment
 
 `provider_environment` sets extra environment variables for the agent process of
@@ -581,9 +595,17 @@ which always runs in Docker. Under Docker the job home receives copies of the
 provider credentials instead. For Claude Code, a configured `CLAUDE_CONFIG_DIR`
 selects the copy source: `<CLAUDE_CONFIG_DIR>/.credentials.json` and
 `<CLAUDE_CONFIG_DIR>/.claude.json` are copied to the job home's
-`.claude/.credentials.json` and `.claude.json`, so provider jobs and proposal
-consultations run as the same account that capability detection reports as
-signed in. The container still uses `HOME=/home/runner` and does not receive
+`.claude/.credentials.json` and `.claude.json`, so provider jobs run as the
+same account that capability detection reports as signed in. Claude work
+intake uses the copied login only when it is a long-lived login that has not
+ended and carries `user:inference`; its job home then receives only
+`.claude/.credentials.json`, without `.claude.json` (see `job_network` above).
+For any other login (a refreshing login, an ended or scope-less long-lived
+login, or a macOS Keychain login), intake prepares the same job home as a
+provider job, with the copied login and `.claude.json` when present, but runs
+Claude with `--bare`, which never reads the copied login, so intake cannot sign
+in. When that preparation fails, as it would for a provider job, intake fails
+before it starts. The container still uses `HOME=/home/runner` and does not receive
 `CLAUDE_CONFIG_DIR`. When `CLAUDE_CONFIG_DIR` is set but its `.credentials.json`
 is missing, not a private regular file, or a symlink, the job fails before the
 agent starts with an error naming the directory; the runner never falls back to

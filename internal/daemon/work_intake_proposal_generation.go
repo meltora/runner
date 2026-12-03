@@ -51,6 +51,7 @@ type providerWorkIntakeProposalGenerator struct {
 	userMapping            isolation.UserMapping
 	ownership              isolation.Ownership
 	claudeLogins           *claudeLoginSync
+	now                    func() time.Time
 }
 
 func newProviderWorkIntakeProposalGenerator(
@@ -143,14 +144,31 @@ func (generator *providerWorkIntakeProposalGenerator) Generate(
 	if !ok {
 		return workIntakeProposalPreStartFailure()
 	}
+	if operation.Adapter == "claude" {
+		generator.claudeLogins.beforeStart(ctx, generator.cfg.AgentEnvironment(operation.Adapter))
+	}
+	intakeHome, err := isolation.PrepareWorkIntakeHome(
+		generator.cfg.StateDir,
+		operation.WorkIntakeProposalRequestID,
+		operation.WorkIntakeProposalAttemptID,
+		operation.Adapter,
+		generator.cfg.AgentEnvironment(operation.Adapter),
+		generator.currentTime(),
+	)
+	if err != nil {
+		return workIntakeProposalPreStartFailure()
+	}
+	jobHome := intakeHome.Path
+	defer func() { _ = isolation.CleanupHome(jobHome) }()
 	outputPath := filepath.Join(privateConfig, "result.json")
 	spec, err := builder.BuildPromptOnlySpec(provider.PromptOnlyParams{
 		ExecutionID: operation.WorkIntakeProposalEffectID,
 		WorkDir:     workspace, ConfigDir: privateConfig,
 		Prompt:     prompt,
 		SchemaPath: schemaPath, OutputPath: outputPath,
-		Model:      operation.Model,
-		BinaryPath: generator.cfg.ProviderBinaries[operation.Adapter],
+		Model:       operation.Model,
+		BinaryPath:  generator.cfg.ProviderBinaries[operation.Adapter],
+		ClaudeLogin: promptOnlyClaudeLogin(intakeHome.LongLived),
 	})
 	if err != nil {
 		return workIntakeProposalPreStartFailure()
@@ -159,20 +177,6 @@ func (generator *providerWorkIntakeProposalGenerator) Generate(
 	if err != nil || executionConfigDigest != operation.ModelExecutionConfigDigest {
 		return workIntakeProposalPreStartFailure()
 	}
-	if operation.Adapter == "claude" {
-		generator.claudeLogins.beforeStart(ctx, generator.cfg.AgentEnvironment(operation.Adapter))
-	}
-	jobHome, err := isolation.PrepareHome(
-		generator.cfg.StateDir,
-		operation.WorkIntakeProposalRequestID,
-		operation.WorkIntakeProposalAttemptID,
-		operation.Adapter,
-		generator.cfg.AgentEnvironment(operation.Adapter),
-	)
-	if err != nil {
-		return workIntakeProposalPreStartFailure()
-	}
-	defer func() { _ = isolation.CleanupHome(jobHome) }()
 	isolator, err := isolation.Select("docker", false)
 	if err != nil {
 		return workIntakeProposalPreStartFailure()

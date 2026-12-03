@@ -30,6 +30,12 @@
   hosts get the new service file when `install.sh` is re-run. Until then they
   use the fallback, and `doctor` and `status` say so.
 - The updater keeps `CAP_SETUID` and stages binaries as executable.
+- Claude work intake could not sign in, because it ran with `--bare`, which
+  ignores the login, and no API key reached it. With a long-lived login it now
+  uses that login, copied into a throw-away home and never written back, and
+  keeps hooks, plugins, skills, settings and CLAUDE.md off with `--safe-mode`,
+  `--setting-sources ""` and `--disable-slash-commands`. `doctor` says which
+  login work intake uses.
 
 ### Upgrade notes
 

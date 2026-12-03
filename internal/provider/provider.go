@@ -47,6 +47,7 @@ type PromptOnlyParams struct {
 	OutputPath  string
 	BinaryPath  string
 	Model       string
+	ClaudeLogin PromptOnlyClaudeLogin
 }
 
 func validatePromptOnlyParams(p PromptOnlyParams) error {
@@ -376,33 +377,6 @@ func (c *Claude) BuildSpec(p StartParams) (supervisor.Spec, error) {
 	}, nil
 }
 
-func (c *Claude) BuildPromptOnlySpec(p PromptOnlyParams) (supervisor.Spec, error) {
-	if err := validatePromptOnlyParams(p); err != nil {
-		return supervisor.Spec{}, err
-	}
-	schema, err := safeio.ReadRegularFile(p.SchemaPath, 64<<10, 0)
-	if err != nil {
-		return supervisor.Spec{}, fmt.Errorf("read prompt-only output schema: %w", err)
-	}
-	bin := p.BinaryPath
-	if bin == "" {
-		bin = "claude"
-	}
-	emptyMCPPath := filepath.Join(p.ConfigDir, "claude-empty-mcp.json")
-	if err := safeio.AtomicWriteFile(p.ConfigDir, "claude-empty-mcp.json", []byte(`{"mcpServers":{}}`), 0o600); err != nil {
-		return supervisor.Spec{}, fmt.Errorf("write prompt-only empty MCP config: %w", err)
-	}
-	args := []string{
-		"-p", "--input-format", "text", "--output-format", "json", "--json-schema", string(schema),
-		"--tools", "", "--bare", "--no-session-persistence", "--model", p.Model,
-		"--mcp-config", emptyMCPPath, "--strict-mcp-config",
-	}
-	return supervisor.Spec{
-		Name: "claude-work-intake-proposal-" + p.ExecutionID, Command: bin,
-		Args: args, Dir: p.WorkDir, Env: allowedEnvironment(), Stdin: strings.NewReader(p.Prompt),
-	}, nil
-}
-
 func allowedEnvironment() []string {
 	allowed := map[string]bool{
 		"PATH": true, "HOME": true, "USER": true, "LOGNAME": true,
@@ -426,15 +400,18 @@ func allowedEnvironment() []string {
 // arbitrary environment variables are never forwarded by this function.
 func ContainerEnvironment(env []string) []string {
 	allowed := map[string]bool{
-		"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": true,
-		"NODE_USE_ENV_PROXY":               true,
-		"OPENCODE_CONFIG_CONTENT":          true,
-		"OPENCODE_CONFIG_DIR":              true,
-		"OPENCODE_DISABLE_AUTOUPDATE":      true,
-		"OPENCODE_DISABLE_SHARE":           true,
-		"OPENCODE_DISABLE_LSP_DOWNLOAD":    true,
-		"OPENCODE_DISABLE_DEFAULT_PLUGINS": true,
-		"OPENCODE_DISABLE_PROJECT_CONFIG":  true,
+		"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB":         true,
+		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": true,
+		"CLAUDE_CODE_DISABLE_AUTO_MEMORY":          true,
+		"CLAUDE_CODE_DISABLE_CLAUDE_MDS":           true,
+		"NODE_USE_ENV_PROXY":                       true,
+		"OPENCODE_CONFIG_CONTENT":                  true,
+		"OPENCODE_CONFIG_DIR":                      true,
+		"OPENCODE_DISABLE_AUTOUPDATE":              true,
+		"OPENCODE_DISABLE_SHARE":                   true,
+		"OPENCODE_DISABLE_LSP_DOWNLOAD":            true,
+		"OPENCODE_DISABLE_DEFAULT_PLUGINS":         true,
+		"OPENCODE_DISABLE_PROJECT_CONFIG":          true,
 	}
 	out := make([]string, 0, len(allowed))
 	for _, entry := range env {

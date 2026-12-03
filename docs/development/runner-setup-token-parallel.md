@@ -6,7 +6,7 @@
 |---|---|
 | ID | `runner-setup-token-parallel` |
 | Kind | slice in three parts, one reviewed commit per part |
-| Status | D19 change (P2-REQ-20, runner): `verified (D19 runner); live checks on a production host pending` after "D19 repair 1"; see "Re-review (D19, repair 1)", which confirms that D19-F1, D19-N1 and D19-N2 are resolved (D19-N3 accepted as a known CI caveat; D19-RR-N1 is a non-blocking follow-up in `safeio`), plus "Review (D19, P2-REQ-20)" and "D19 implementation record (runner side, P2-REQ-20)". D18 change (P2-REQ-19, runner): `verified (D18 runner)` after "D18 repair 1"; see "Re-review (D18, P2-REQ-19)", which confirms that D18-F1, D18-F2 and D18-N1 are resolved, plus "Review (D18, P2-REQ-19)" and "D18 implementation record (runner side, P2-REQ-19)". Part 2 runner before D18: `verified (Part 2 runner); live check L6 pending`: see "Re-review after repair 1 (Part 2 runner)", which confirms that R2-F1 to R2-F5 from "Review (Part 2 runner)" are resolved. Implementation record: "Part 2 implementation record (runner side)". Part 2 app side (step 11) is with another implementer. Part 1: `verified (Part 1 runner); live checks L1 to L7 pending`: see "Re-review after repair 1 (Part 1 runner)". The app side (P1-REQ-11 app schema, P1-REQ-12) and live checks L1 to L7 are not done. Q1 to Q7 were answered on 2026-12-02 (see Decisions D11 to D17). |
+| Status | D19 change (P2-REQ-20, runner): `verified (D19 runner); live checks on a production host pending` after "D19 repair 1"; see "Re-review (D19, repair 1)", which confirms that D19-F1, D19-N1 and D19-N2 are resolved (D19-N3 accepted as a known CI caveat; D19-RR-N1 is a non-blocking follow-up in `safeio`), plus "Review (D19, P2-REQ-20)" and "D19 implementation record (runner side, P2-REQ-20)". D18 change (P2-REQ-19, runner): `verified (D18 runner)` after "D18 repair 1"; see "Re-review (D18, P2-REQ-19)", which confirms that D18-F1, D18-F2 and D18-N1 are resolved, plus "Review (D18, P2-REQ-19)" and "D18 implementation record (runner side, P2-REQ-19)". Part 2 runner before D18: `verified (Part 2 runner); live check L6 pending`: see "Re-review after repair 1 (Part 2 runner)", which confirms that R2-F1 to R2-F5 from "Review (Part 2 runner)" are resolved. Implementation record: "Part 2 implementation record (runner side)". Part 2 app side (step 11) is with another implementer. Part 1: `verified (Part 1 runner); live checks L1 to L7 pending`: see "Re-review after repair 1 (Part 1 runner)". The app side (P1-REQ-11 app schema, P1-REQ-12) and live checks L1 to L7 are not done. Q1 to Q7 were answered on 2026-12-02 (see Decisions D11 to D17). Q7 (D17 follow-up, work intake with a long-lived login): `done` (runner, 2026-12-03, uncommitted; L-Q7 live check pending) after `planner_takeover`; see "Review (Q7 planner takeover)" and "Q7: work intake with a subscription login (D17 follow-up)". |
 | Order | Part 1, then Part 2, then Part 3. Release v0.5.3 after Parts 1 and 2. |
 | Risk | critical. Part 1 handles the owner's model login (a secret) and changes how it is captured and stored. Part 2 changes execution authority: leases, the journal, container cleanup and the app's dispatch gate. A defect could leak the token, kill one job when another ends, or run two jobs on one lease. Part 3 gives a Unix group control of the herdr socket, and that socket can type into job panes. |
 | Complexity | complex. Part 1 adds a pty capture inside a container. Part 2 removes four single-job structures in the runner and changes the strict wire contract, a Prisma column and the runner page in the app. Part 3 adds a systemd unit and installer changes. |
@@ -1483,3 +1483,649 @@ Second fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-02. I rev
 - `git diff --quiet HEAD -- api packaging/systemd/meltora-runner-updater.service`: exit 0.
 - Overlay probes and mutations as listed above; all mutants killed.
 - Not checked: live behaviour on a production host with the old unit and with the reinstalled unit (scheduled separately).
+
+## Q7: work intake with a subscription login (D17 follow-up)
+
+| Field | Value |
+|---|---|
+| Status | `done` (runner, 2026-12-03, uncommitted), verified by a third fresh reviewer after `planner_takeover`; see "Review (Q7 planner takeover)". Repair 1 had failed re-review on Q7-F2 (`docs/security.md`); the coordinating planner fixed Q7-F2, Q7-N6 and Q7-N7 itself, see "Q7 planner takeover". Remaining: L-Q7 live check with the owner (out of scope); non-blocking Q7-N2 to N5, N8, N9. |
+| Kind | follow-up change to D17, one small runner commit after Part 1 |
+| Risk | critical. It changes which credential reaches the work-intake container and removes `--bare`, the flag that today keeps all host and repository customisation out of that call. A defect could leak the owner's long-lived login, write it back to the host, or let hooks, plugins or CLAUDE.md run inside intake. |
+| Complexity | standard. Four packages (`provider`, `isolation`, `daemon`, `doctor`) and docs. No wire change, no app change. |
+| Planner | Opus 5.5 (`claude-opus-5-5`), develop-planner, 2026-12-03 |
+| Implementer / reviewer | Implementer: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-03. Reviewer: fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-03, changes_requested. Re-reviewer: a second fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-03, changes_requested. Takeover reviewer: a third fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-03, verified (`done`). |
+| Repair attempt | 1 (2026-12-03, Q7-F1 and Q7-N1) |
+| Baseline | app-runner `feat/setup-token-parallel` at `34145c8` (v0.5.3 changelog), clean, unpushed. |
+| Product sources | App `PRODUCT.md` lines 85-93 (Claude subscriptions on self-hosted runners). D11 and D17 in this record. Parent: [runner-api-key-credentials.md](runner-api-key-credentials.md) line 29, which excluded "work-intake generation with an API key". |
+
+### Outcome
+
+A runner signed in with a long-lived Claude login (Part 1, `configure --sign-in`) can draft work-intake proposals with Claude. The call stays as closed as it is today: no tools, no MCP servers, no session file, and no hooks, plugins, skills, slash commands, CLAUDE.md, auto-memory or settings from the host or the job image's user. The login is copied into a throw-away home for the run. It is never written back and never appears in a log, an argument or an environment variable. `doctor` stops warning on such a runner and says which login intake uses.
+
+### Current behaviour (evidence, verified in code at `34145c8`)
+
+- Intake runs only under Docker isolation with `job_network: restricted` and a hardened Docker daemon. Otherwise `Generate` returns a retryable pre-start failure (`internal/daemon/work_intake_proposal_generation.go:105-111`). It always uses the direct process supervisor (`internal/daemon/daemon.go:440-447`), so the prompt stays on stdin.
+- The Claude argv is fixed: `-p --input-format text --output-format json --json-schema <schema> --tools "" --bare --no-session-persistence --model <m> --mcp-config <config>/claude-empty-mcp.json --strict-mcp-config` (`internal/provider/provider.go:379-404`, `--bare` at `:397`).
+- `spec.Env` is `allowedEnvironment()` (`provider.go:406-421`). That is the environment of the `docker` client process only. The container receives only what `provider.ContainerEnvironment` keeps (`provider.go:427-447`) and what `isolation.Docker.Wrap` accepts (`internal/isolation/isolation.go:217-229`, key pattern at `:247`).
+- The order in `Generate` is:
+  1. build the spec (`:147`);
+  2. compare the execution-config digest with the one the app echoes (`:158-161`);
+  3. `claudeLogins.beforeStart` (`:162-164`);
+  4. `isolation.PrepareHome` (`:165-175`), which is `PrepareHomeWithLogin` without the sync fields (`internal/isolation/home.go:30-33`).
+- So intake already gets a per-run home under `<state>/job-homes/home-*` (0700). It holds `.claude/.credentials.json`, narrowed to `claudeAiOauth` by `claudelogin.JobCredentials`, plus a copy of `.claude.json` when present (`home.go:52-65`, `:164-186`).
+  - The home is mounted read-write at `/home/runner` with `HOME=/home/runner` (`isolation.go:186-188`). The host config dir is never mounted.
+  - No login sync is registered for intake, and nothing is copied back.
+  - `CleanupHome` removes the home on return (`generation.go:175`).
+- `--bare` (help text `internal/provider/testdata/claude-help-2.1.326.txt:40-59`) means Anthropic auth is "strictly ANTHROPIC_API_KEY or apiKeyHelper via --settings (OAuth and keychain are never read)". So the copied OAuth login is ignored.
+- **Finding: an API key does not reach intake either.**
+  - The intake isolation policy has no `ForwardedSecretNames` (`work_intake_proposal_execution_config.go:188-200`; compare build jobs at `internal/daemon/job.go:600`).
+  - `ContainerEnvironment` drops `ANTHROPIC_API_KEY`.
+  - No `--settings` with `apiKeyHelper` is passed, and the spec sets no `ProviderEnvironment`.
+  - The API-key slice excluded intake explicitly (runner-api-key-credentials.md line 29).
+
+  So Claude work intake cannot authenticate on any runner today. This is inferred from code; there is no live counter-evidence. The doctor text added for D17, "work intake runs Claude with --bare, which needs an API key" (`internal/doctor/claude_login_check.go:50-55`), is therefore misleading: an API key would not help. Codex and OpenCode intake are not affected.
+- `docs/configuration.md:579-586` already says that "provider jobs and proposal consultations run as the same account that capability detection reports as signed in". With `--bare` that is false for Claude. This change makes it true for a long-lived login.
+- The runner advertises an execution-config digest in its capability (`daemon.go:741-755`). It hashes the provider argv, the container environment and the Docker argv (`work_intake_proposal_execution_config.go:82-186`). Any argv or environment change changes the digest. The app only echoes it, so no app change is needed.
+- Claude CLI contract:
+  - every option the runner passes must be in `claudeRequiredCLIOptions` (`internal/provider/cli_options.go:13-18`);
+  - a test builds every spec and requires equality (`cli_options_test.go:70-82`);
+  - `start` and doctor refuse an image whose help lacks one (`internal/daemon/provider_cli_gate.go:62`, `internal/doctor/provider_cli_check.go:74-75`).
+
+### What `--bare` protected, and the replacement for each
+
+Sources:
+
+- the 2.1.326 help fixture;
+- flag presence in all three fixtures: 2.1.221, 2.1.299 and 2.1.326 all declare `--safe-mode`, `--disable-slash-commands` and `--setting-sources`;
+- environment names found with `grep -a` in the 2.1.299 job image binary (`local/our-runner-job:e2e-611eaa7`) and in a local 2.1.335 binary.
+
+The 2.1.326 binary itself was not available, so its matching behaviour is inferred and is part of L-Q7.
+
+| `--bare` effect | Needed for intake? | Replacement in long-lived mode | Confidence |
+|---|---|---|---|
+| Hooks from settings and installed plugins | Must stay off | `--setting-sources ""` (no user, project or local settings) and `--safe-mode` ("hooks ... disabled"). The home holds no settings file. | help text: confirmed; combined effect: inferred |
+| Plugins, plugin sync | Must stay off | `--safe-mode` ("installed plugins ... disabled"). No `--plugin-dir`. Fresh home with no `plugins/`. | help: confirmed |
+| CLAUDE.md auto-discovery | Must stay off | `--safe-mode` (lists CLAUDE.md) and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`. In 2.1.335 the loader returns `[]` when that is set, before reading managed, user or project files. The workspace is a new empty directory, and the home has no CLAUDE.md. | 2.1.335 code: confirmed; 2.1.326: inferred |
+| Auto-memory | Must stay off | `--safe-mode` (the 2.1.335 auto-memory switch returns "off" in safe mode) and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`; `--no-session-persistence` | 2.1.335 code: confirmed; 2.1.326: inferred |
+| Skills and slash commands | Must stay off | `--disable-slash-commands` ("Disable all skills and commands") and `--safe-mode` (skills, custom commands and agents) | help: confirmed |
+| User settings | Must stay off | `--setting-sources ""`, and no `--settings` argument at all. Managed (policy) settings in the job image still apply, exactly as under `--bare`. | help: confirmed |
+| MCP servers | Must stay off | Unchanged: empty `--mcp-config` with `--strict-mcp-config`. `--safe-mode` also disables MCP. | confirmed |
+| Tool calls | Must stay off | Unchanged: `--tools ""` (no built-in tools). No `--allowedTools`, no `--permission-mode`. | confirmed |
+| Background prefetches, telemetry, auto-update | Should stay off (restricted egress would only delay them) | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` | name present in 2.1.299 and 2.1.335; exact scope inferred |
+| Keychain reads | No keychain in the Linux container | Nothing needed | confirmed |
+| LSP, attribution | No tools, no commits | Nothing needed (`--tools ""`) | inferred |
+| OAuth never read | This is the part to drop | Removed: `--bare` is not passed and `CLAUDE_CODE_SIMPLE` is not set | confirmed (2.1.335 treats `CLAUDE_CODE_SIMPLE` as `--bare`) |
+
+Flags considered and not used:
+
+- `--exclude-dynamic-system-prompt-sections`. It only moves the cwd, environment and git status into the first user message for cache reuse. It does not remove them, so it is not an isolation control.
+- `--restricted`. It removes command-running tools and ignores user, project and local settings. With `--tools ""` and `--setting-sources ""` it adds nothing, and fewer interacting modes are easier to verify live.
+- `--system-prompt`: see open decision Q7-O3.
+- `--settings` with `disableAllHooks`. `--setting-sources ""` and `--safe-mode` already cover hooks. A settings file would add a file to the digest and a second hook control to keep in step.
+
+### Design
+
+- **Mode, and how the provider learns it.** `provider.PromptOnlyParams` gains `ClaudeLogin PromptOnlyClaudeLogin`, a string type with two values:
+  - `""`, the zero value: the argv exactly as today, with `--bare`;
+  - `PromptOnlyClaudeLoginLongLived` (`"long_lived"`): the argv without `--bare`, with the replacements.
+
+  The zero value is the old, more closed call, so a caller that forgets the field fails closed. Codex and OpenCode ignore the field. The provider never reads files to decide; the daemon decides and passes the value.
+- **When `--bare` is dropped.** Only when the configured Claude login is a file login that meets all of these:
+  - the file is `CLAUDE_CONFIG_DIR` from `cfg.AgentEnvironment("claude")`, else `~/.claude`;
+  - its `claudeAiOauth` has no `refreshToken`;
+  - it passes `claudelogin.LongLivedReady(login, now)`: access token present, `expiresAt` after now, `scopes` contains `user:inference`.
+
+  In every other case `--bare` stays:
+  - no file login, a keychain login or an unparsable file;
+  - an expired or scope-less long-lived login;
+  - an approach-A (refreshing) login (decision Q7-O1);
+  - an API-key-only runner (decision Q7-O2).
+
+  A configured API key does not change the choice: the file login is the only credential that can reach intake.
+- **One read decides and copies.** New `isolation.PrepareWorkIntakeHome(stateDir, requestID, attemptID, provider string, environment []string, now time.Time) (WorkIntakeHome, error)` with `WorkIntakeHome{Path string; LongLived bool}`. The daemon converts `LongLived` to the provider value, so `isolation` does not import `provider`.
+  - For `claude` it reads the configured `.credentials.json` once with `readPrivateCredential`: a regular file, not a symlink, no group or other bits, at most 1 MiB. Then it parses the file.
+  - Long-lived and ready:
+    - it creates `<state>/job-homes/home-*` (0700);
+    - it writes only `.claude/.credentials.json` (directory 0700, file 0600), containing `claudelogin.JobCredentials(bytes)` (the `claudeAiOauth` object only);
+    - it does not copy `.claude.json`, settings, CLAUDE.md, plugins, projects or anything else from the host config dir;
+    - it returns `LongLived: true`.
+  - Otherwise it calls the existing `PrepareHome` unchanged and returns `LongLived: false`.
+  - For other providers it calls `PrepareHome` unchanged.
+  - Errors carry fixed text and paths only, never file content.
+- **New order in `Generate`** (claude adapter):
+  1. `claudeLogins.beforeStart` (a no-op for a long-lived login, P1-REQ-07);
+  2. `PrepareWorkIntakeHome`;
+  3. `BuildPromptOnlySpec` with `ClaudeLogin` from the home;
+  4. the digest comparison;
+  5. wrap and start, as today.
+
+  The home is removed on every return path once it exists, as today. The intake path never calls `PrepareHomeWithLogin`, never registers a `claudeLoginSync` job and never runs an exchange or merge, so the copy can never be written back. The host config dir is never mounted.
+- **Advertised digest.** `ModelExecutionConfigDigest` decides the mode with the same predicate, from `isolation.HostClaudeLogin` plus `now`, and builds the spec with it. It creates no home.
+  - If the login changes kind between the capability and the run (for example, it expires), the digests differ. The run then ends with the existing retryable `provider_unavailable` pre-start failure, before any container starts.
+  - The capability is re-collected on reconnect, on configuration fetch and daily (Part 1), so this heals on its own.
+  - A `now func() time.Time` field on the generator (default `time.Now`) makes this testable.
+- **Argv in long-lived mode**, in this order: `-p --input-format text --output-format json --json-schema <schema> --tools "" --safe-mode --setting-sources "" --disable-slash-commands --no-session-persistence --model <m> --mcp-config <config>/claude-empty-mcp.json --strict-mcp-config`. The argv for the `""` mode is byte-for-byte today's.
+- **Environment in long-lived mode.**
+  - `spec.Env` is `allowedEnvironment()` plus `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`.
+  - These three names are added to the allowlist of `provider.ContainerEnvironment` and to `isolation.containerEnvironmentKey`. They, and only they, reach the container as `-e`.
+  - None of these is ever forwarded, even when set in the runner's own environment: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_SIMPLE`.
+  - Build and plan specs never put the three names in `spec.Env`, so their container environment is unchanged.
+- **CLI contract.** `claudeRequiredCLIOptions` gains `--disable-slash-commands` and `--safe-mode` (sorted) and keeps `--bare`. The all-specs test builds both prompt-only modes.
+- **Doctor `claude-work-intake`.** This replaces the D17 interim texts.
+  - The row is shown whenever the runner uses Claude (`usesClaude`) and the login status was read without error, whatever the API-key setting.
+  - Rows, first match wins (`<hint>` is `signInHint(opts)`):
+    1. Intake is off, or the intake adapter is not `claude`: Skip, "work intake with Claude is off".
+    2. File login, no refresh token, `user:inference`, expires after now: OK, "work intake uses the long-lived Claude login".
+    3. File login, no refresh token, expired or without `user:inference`: Fail, "work intake cannot sign in: the long-lived Claude login has ended or lacks user:inference; renew it with: <hint>".
+    4. File login with a refresh token (approach A): Warn, "work intake does not use a refreshing Claude login; switch to a long-lived login with: <hint>".
+    5. No file login, or a keychain login, with or without an API key: Warn, "work intake with Claude needs a long-lived Claude login; an API key is not passed to work intake; sign in with: <hint>".
+  - A status read error gives no intake row; the `claude-login-sync` row already reports it.
+  - Codex runners without Claude intake get no row.
+
+### Acceptance (Q7)
+
+| ID | Requirement and observable scenario | Verification |
+|---|---|---|
+| Q7-REQ-01 | Argv per mode. With `ClaudeLogin` zero, the Claude prompt-only argv equals today's exactly (golden slice, includes `--bare`). With `long_lived`, it equals the long-lived argv in Design exactly: no `--bare`; `--tools` once, followed by `""`; `--setting-sources` once, followed by `""`; `--safe-mode` and `--disable-slash-commands` once each. None of these appear: `--settings`, `--plugin-dir`, `--add-dir`, `--allowedTools`, `--permission-mode`, `--resume`, `--continue`, `--agents`, `--system-prompt`, `--append-system-prompt`. The empty MCP file is still `{"mcpServers":{}}` (0600). Codex and OpenCode prompt-only argv are unchanged for both values. | unit, `internal/provider/prompt_only_test.go` |
+| Q7-REQ-02 | Environment per mode. Long-lived: `spec.Env` contains each of the three `CLAUDE_CODE_DISABLE_*=1` entries once, and `ContainerEnvironment(spec.Env)` returns exactly those three. With `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_SIMPLE` set in the test process (`t.Setenv`), none of them appears in the `ContainerEnvironment` output. Zero mode: `ContainerEnvironment(spec.Env)` is empty, as today. `Docker.Wrap` accepts the three names and still rejects any other `CLAUDE_CODE_*` name. Build and plan specs: the `ContainerEnvironment` output is unchanged, and the existing golden files pass unmodified. | unit, `internal/provider`, `internal/isolation` |
+| Q7-REQ-03 | CLI contract. `RequiredCLIOptions()` is the old list plus `--disable-slash-commands` and `--safe-mode`, sorted and unique. The "options passed equal the contract" test builds both prompt-only modes. `MissingCLIOptions` is nil for the 2.1.299 and 2.1.326 fixtures, and still `{--permission-prompts, --restricted}` for 2.1.221. | unit, `internal/provider/cli_options_test.go` |
+| Q7-REQ-04 | Mode decision, as a table test over the host login file. Each case runs with `CLAUDE_CONFIG_DIR` set and unset (`~/.claude`). Codex and OpenCode adapters never read the Claude file. Cases:<br>- long-lived and ready -> `long_lived`;<br>- `expiresAt` exactly now -> zero (boundary);<br>- `expiresAt` 1 ms after now -> `long_lived`;<br>- no `user:inference` -> zero;<br>- refresh token present (approach A) -> zero;<br>- no file -> zero;<br>- unparsable file -> error, no home, pre-start failure;<br>- a group-readable (0640) file or a symlink -> error, as today;<br>- API key configured plus a long-lived file -> `long_lived`. | unit, `internal/isolation`, `internal/daemon` |
+| Q7-REQ-05 | Home contents and modes in long-lived mode. The host config dir is seeded with `.credentials.json` (containing `claudeAiOauth` plus an `mcpOAuth` member), `.claude.json`, `settings.json` with a hook, `CLAUDE.md`, `plugins/x/`, `projects/p/memory/m.md` and `skills/s/SKILL.md`. Then:<br>- the home is a 0700 directory under `<state>/job-homes/`;<br>- it contains exactly `.claude/` (0700) and `.claude/.credentials.json` (0600, regular, owned by the runner user);<br>- that file is valid JSON with exactly one top-level member, `claudeAiOauth`, equal to the host's `claudeAiOauth` object;<br>- a walk of the tree finds no other file.<br>Single read: replacing the host file after `PrepareWorkIntakeHome` returns changes neither the returned mode nor the copied bytes. Zero mode: the home equals what `PrepareHome` produces today. | unit, `internal/isolation` |
+| Q7-REQ-06 | Container boundary, through `Generate` with a fake Docker probe, attestation, policy lease and supervisor. The started command is `docker`, and its args:<br>- mount only the execution root and the job home (`<home>:/home/runner:rw`);<br>- set `HOME=/home/runner`;<br>- include `--read-only`, `--log-driver none`, the attested network ID and the three `-e CLAUDE_CODE_DISABLE_*=1` entries;<br>- name none of the host config dir, `~/.claude`, `~/.claude.json` or `ANTHROPIC_API_KEY`.<br>The provider argv after the image is the long-lived argv. A non-Docker or non-restricted configuration still fails before start without reading the login. | unit, `internal/daemon` |
+| Q7-REQ-07 | No write-back, and cleanup on every path. The paths are: success; provider exit with invalid output; a policy-lease failure that kills the process; a `supervisor.Start` error; a digest mismatch after the home exists. On each path:<br>- the host `.credentials.json` bytes, mode and mtime are unchanged;<br>- the job home no longer exists;<br>- no login-sync job is registered, and no exchange, merge or refresh runs.<br>A fake provider that rewrites `.claude/.credentials.json` in the job home during the run leaves the host file unchanged. | unit, `internal/daemon` |
+| Q7-REQ-08 | No disclosure. The test uses a fake token: `sk-ant-oat01-` followed by test characters. On the success path and on each failure path in Q7-REQ-07, none of these contains the token or `sk-ant-`:<br>- the spec args and env;<br>- the Docker args;<br>- the digest descriptor material;<br>- every returned error string;<br>- the `workIntakeProposalGenerationResult`;<br>- the captured daemon log (`slog` to a buffer). | unit, `internal/daemon`, `internal/isolation` |
+| Q7-REQ-09 | Execution-config digest. With a long-lived login, `ModelExecutionConfigDigest` equals the digest `Generate` computes for the run, so the run passes the comparison and starts. It differs from the digest with an approach-A login or with no login. When the login expires between the two (injected `now`), `Generate` returns `provider_unavailable` (retryable), does not start the supervisor and leaves no home. | unit, `internal/daemon` |
+| Q7-REQ-10 | Doctor `claude-work-intake`. The tests cover:<br>- the exact status and text for rows 1 to 5 in Design;<br>- the long-lived boundary (expires exactly now -> row 3);<br>- the hint for packaged and non-packaged state dirs;<br>- row 5 both with and without `ClaudeAPIKey`;<br>- no row on a status read error;<br>- no row for a Codex runner without Claude intake.<br>The old texts "--bare" and "needs an API key" no longer appear in any doctor output. The `claude-login-sync` output is unchanged. | unit, `internal/doctor/claude_login_check_test.go` |
+| Q7-REQ-11 | Docs.<br>- `docs/configuration.md` says that Claude work intake uses a long-lived login (copied into a per-run home, never written back), that intake does not use a refreshing login or an API key, and that the restricted egress policy must allow `api.anthropic.com`.<br>- `docs/security.md` names the flags that replace `--bare` for intake.<br>- `CHANGELOG.md` "Unreleased / v0.5.3" gains one Fixed line.<br>- No doc still says that intake needs an API key. | review |
+| Q7-REQ-12 | Regression:<br>- build and plan Claude argv and settings are unchanged (`testdata/baseline-*.golden.json` pass unmodified);<br>- the Codex and OpenCode intake paths are unchanged;<br>- the existing intake tests pass (attestation, policy drift, output classification, cleanup). | unit, existing suites |
+
+Dimensions that do not apply:
+
+- UI, browser and accessibility: no app or page changes. Doctor output is plain words, with no meaning carried by colour.
+- Persistence and migrations: none.
+- The wire contract: unchanged. The digest stays an opaque string.
+
+Permissions are covered by Q7-REQ-05 (file modes) and Q7-REQ-06 (the container user is non-root, unchanged).
+
+### Scope and exclusions
+
+- In scope: Q7-REQ-01 to 12, runner only, one commit after Part 1.
+- Excluded:
+  - A live run. L-Q7 (below) is done with the owner at the L1 to L6 sitting.
+  - Forwarding an API key to intake (Q7-O2). It stays a follow-up from runner-api-key-credentials.md.
+  - Intake with an approach-A login (Q7-O1).
+  - Intake under direct isolation. Intake stays Docker-only.
+  - Any app change.
+
+### Implementation steps (test first for each)
+
+1. `internal/provider`:
+   - the `PromptOnlyClaudeLogin` type and field;
+   - the long-lived argv and env (move the Claude prompt-only builder into `internal/provider/claude_prompt_only.go` if that keeps `provider.go` smaller);
+   - the `ContainerEnvironment` allowlist;
+   - `cli_options.go`.
+
+   Write the tests for Q7-REQ-01 to 03 and 12 first.
+2. `internal/isolation`: `containerEnvironmentKey`, and `work_intake_home.go` with `PrepareWorkIntakeHome`. Tests for Q7-REQ-04 (file cases) and 05.
+3. `internal/daemon`: the mode in `ModelExecutionConfigDigest`, the new order in `Generate`, and the `now` field. Tests for Q7-REQ-04 (daemon cases) and 06 to 09.
+4. `internal/doctor`: the new `claude-work-intake` rows. Update `TestClaudeWorkIntakeCheckSaysASubscriptionLoginNeedsAnAPIKey` to the new contract and rename it. Tests for Q7-REQ-10.
+5. Docs and changelog (Q7-REQ-11).
+6. Write the implementation notes, changed paths and evidence into a new "Q7 implementation record" section of this file. Set the Q7 status to `review_ready`, never `done`.
+
+Owned files:
+
+- `internal/provider`:
+  - `provider.go`, `cli_options.go`;
+  - `claude_prompt_only.go` (new, optional);
+  - `prompt_only_test.go`, `cli_options_test.go`;
+  - `claude_docker_sandbox_test.go`, only if a prompt-only assertion there needs the mode.
+- `internal/isolation`:
+  - `isolation.go`, `isolation_test.go`;
+  - `work_intake_home.go` and `work_intake_home_test.go` (new).
+- `internal/daemon`:
+  - `work_intake_proposal_generation.go`, `work_intake_proposal_execution_config.go`;
+  - `work_intake_proposal_generation_test.go`, or a new `work_intake_claude_login_test.go`.
+- `internal/doctor`: `claude_login_check.go`, `claude_login_check_test.go`.
+- Docs: `docs/configuration.md`, `docs/security.md`, `CHANGELOG.md`, and the Q7 sections of this record.
+
+Nothing under `api/`, `packaging/` or the app.
+
+### Verification commands
+
+- `go test -race -count=1 ./internal/provider/... ./internal/isolation/... ./internal/doctor/... ./internal/claudelogin/...`
+- `go test -race -count=1 -timeout 25m ./internal/daemon/ -run 'WorkIntake|ModelExecutionConfig|ProviderGeneration|Proposal|ClaudeLogin'`
+- `go test -race -count=1 ./cmd/meltora-runner/ -run 'Doctor'`
+- `go vet ./...` and `GOOS=darwin GOARCH=arm64 go vet ./...`
+- `gofmt -l internal api cmd` prints nothing
+- `go build ./...`
+- `sh scripts/check.sh format vet`
+- `fallow audit --format json --quiet --explain --gate-marker agent` before the commit
+- Mutation checks for the reviewer. Each mutation must fail at least one Q7 test:
+  - put `--bare` back in long-lived mode;
+  - drop `--safe-mode`;
+  - drop `--setting-sources ""`;
+  - copy `.claude.json` into the intake home;
+  - forward `CLAUDE_CONFIG_DIR`;
+  - register a sync job for intake.
+
+### Live check L-Q7 (owner approval; with the L1 to L6 sitting)
+
+Setup: a runner with a long-lived login, `work_intake_proposal` enabled with Claude, Docker, `job_network: restricted` and the pinned image 2.1.326. Check that:
+
+- One `questions` proposal and one `draft` proposal succeed.
+- The structured output arrives with `--tools ""`, `--safe-mode` and `--json-schema` together. This was never verified live for Claude, because intake could not sign in.
+- `--setting-sources ""` is accepted without `--restricted`.
+- Seed the host config dir with a `settings.json` hook that writes a marker, a `CLAUDE.md` with a canary phrase, and a skill. No marker is written, the canary is not in the output, and no skill loads.
+- The host `.credentials.json` is unchanged, and `journalctl` and `docker logs` show no `sk-ant-`.
+- Startup takes at most a few seconds longer than a build job's model turn.
+- Doctor shows `claude-work-intake` as OK.
+
+### Open decisions (the planner's recommendation holds unless the owner says otherwise)
+
+- Q7-O1. Approach-A (refreshing) login and intake.
+  - Options:
+    - (a) keep `--bare` and Warn in doctor (row 4). Intake stays unavailable until the owner signs in again, which D11 already asks for.
+    - (b) drop `--bare` too, and copy only `accessToken`, `expiresAt` and `scopes` (no `refreshToken`), so the container cannot rotate the host's refresh token. This relies on `beforeStart` leaving at least 15 minutes on the access token.
+    - (c) use `PrepareHomeWithLogin` with sync, like build jobs.
+  - Recommendation: (a). It never puts a refreshing login near an unsynced container, and D11 retires approach A. (b) is the fallback if owners keep approach-A runners for a long time.
+- Q7-O2. API key for intake.
+  - Options:
+    - (a) leave it out; doctor row 5 says that an API key is not passed to intake.
+    - (b) forward `ANTHROPIC_API_KEY` to the intake container and keep `--bare` in that mode. This needs the direct supervisor, `ForwardedSecretNames`, `ProviderEnvironment` and `redact.RememberSecret`.
+  - Recommendation: (a) in this change. The owner's rule is one Claude account with a setup token, and (b) is already recorded as a follow-up in runner-api-key-credentials.md.
+- Q7-O3. System prompt. Under `--bare` (`CLAUDE_CODE_SIMPLE=1`), Claude Code may use a shorter system prompt (inferred, not confirmed). Without `--bare`, intake gets the default Claude Code system prompt. `--json-schema` still forces the output shape.
+  - Options:
+    - (a) no `--system-prompt`;
+    - (b) a fixed short `--system-prompt` written by the runner.
+  - Recommendation: (a). Judge proposal quality at L-Q7, and switch to (b) only if it is worse.
+
+### Follow-up
+
+- Correct now, as part of Q7-REQ-10 and 11: the D17 interim doctor text, and any doc that says Claude intake works with an API key.
+- Later: forwarding an API key to intake (Q7-O2 b).
+
+### Settled decisions (Q7)
+
+Set by the coordinator on 2026-12-03, following the planner's recommendations:
+
+- Q7-O1 (a). An approach-A (refreshing) login keeps `--bare`, and doctor row 4 Warns.
+- Q7-O2 (a). No API-key forwarding to intake in this change. Doctor row 5 says an API key is not passed to work intake.
+- Q7-O3 (a). No `--system-prompt`. Proposal quality is judged at L-Q7.
+
+### Q7 implementation record
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-03. Base `34145c8`, uncommitted (no commit, push or tag). Each step was written test first; the new tests failed (compile failure or assertion) before the code that satisfies them.
+
+Changed paths:
+
+| Path | Change |
+|---|---|
+| `internal/provider/claude_prompt_only.go` (new) | `PromptOnlyClaudeLogin`, `PromptOnlyClaudeLoginLongLived`, the three intake switches, and the Claude `BuildPromptOnlySpec`, moved out of `provider.go`. An unknown mode is rejected. |
+| `internal/provider/provider.go` | `PromptOnlyParams.ClaudeLogin`; old Claude prompt-only builder removed; three `CLAUDE_CODE_DISABLE_*` names added to `ContainerEnvironment`. |
+| `internal/provider/cli_options.go` | `--disable-slash-commands`, `--safe-mode` added to `claudeRequiredCLIOptions` (sorted); `--bare` kept. |
+| `internal/provider/prompt_only_test.go`, `cli_options_test.go` | Q7-REQ-01, 02, 03, 12 tests. |
+| `internal/isolation/isolation.go` | `containerEnvironmentKey` accepts exactly the three new names. |
+| `internal/isolation/isolation_test.go` | `TestDockerWrapAcceptsOnlyTheThreeWorkIntakeClaudeSwitches`. |
+| `internal/isolation/work_intake_home.go` (new) | `WorkIntakeHome`, `WorkIntakeClaudeLongLived(status, now)`, `PrepareWorkIntakeHome`. |
+| `internal/isolation/work_intake_home_test.go` (new) | Q7-REQ-04 (file cases), 05. |
+| `internal/daemon/work_intake_proposal_execution_config.go` | Advertised digest decides the mode from `HostClaudeLogin` plus `now`; `now` helper; digest material helper. |
+| `internal/daemon/work_intake_proposal_generation.go` | `now` field; new order: `beforeStart` -> `PrepareWorkIntakeHome` -> spec with `ClaudeLogin` -> digest compare -> wrap -> start; home removed by `defer`. |
+| `internal/daemon/work_intake_claude_login_test.go` (new) | Q7-REQ-04 (daemon cases), 06, 07, 08, 09. |
+| `internal/doctor/claude_login_check.go` | `claude-work-intake` rows 1 to 5; shown whenever the status read succeeds, whatever `ClaudeAPIKey` is. Row 2 uses `isolation.WorkIntakeClaudeLongLived`, the same predicate as the run. |
+| `internal/doctor/claude_login_check_test.go` | `TestClaudeWorkIntakeCheckSaysASubscriptionLoginNeedsAnAPIKey` replaced by `TestClaudeWorkIntakeCheckNamesTheLoginIntakeUses`; plus `TestClaudeWorkIntakeCheckLeavesTheSyncRowUnchanged` and `TestClaudeWorkIntakeCheckAbsentWithoutAReadableStatusOrClaude`. |
+| `internal/doctor/provider_cli_check_test.go` | Outside the owned list. One expected string: "accepts all 20 runner options" -> "22". This is a direct consequence of Q7-REQ-03 (two new required options); no logic change. |
+| `docs/configuration.md` | New paragraph under `job_network` (long-lived login only, copied per run, never written back, no refreshing login or API key, `api.anthropic.com` must be allowed). The `provider_environment` paragraph no longer says proposal consultations use the copied login and `.claude.json`. |
+| `docs/security.md` | Intake flags: `--bare` without a long-lived login; with one, `--safe-mode`, `--setting-sources ""`, `--disable-slash-commands` and the three environment switches. |
+| `CHANGELOG.md` | One Fixed line under Unreleased / v0.5.3. |
+
+Notes:
+
+- `PrepareWorkIntakeHome` uses `os.MkdirTemp` (0700) and the existing `writeJobHomeFile` (directory 0700, file 0600). It reads the file once; the mode and the copied bytes come from that one read.
+- An unreadable file (0640, symlink, too large) or an unparsable one returns an error with the path and fixed text only; `Generate` then returns the retryable pre-start failure without a home.
+- A keychain login and a missing file both go through `PrepareHome` unchanged, so zero mode behaves as at `34145c8`.
+- Q7-REQ-06 "without reading the login" for a non-Docker or non-restricted configuration is shown by order: `Generate` returns before `beforeStart` and `PrepareWorkIntakeHome`. The test asserts no home and no start; it does not trace file opens.
+- Docs search: no doc outside this record said Claude intake needs or uses an API key. The only false claim was `docs/configuration.md` on proposal consultations, now corrected.
+
+Evidence (2026-12-03, Linux host):
+
+| Command | Result |
+|---|---|
+| `go test -race -count=1 ./internal/provider/...` | ok |
+| `go test -race -count=1 ./internal/isolation/...` | ok (`isolation`, `isolation/claudeoffline`) |
+| `go test -race -count=1 ./internal/doctor/...` | ok (161 tests) |
+| `go test -race -count=1 ./internal/claudelogin/...` | ok |
+| `go test -race -count=1 -timeout 25m ./internal/daemon/ -run 'WorkIntake\|ModelExecutionConfig\|ProviderGeneration\|Proposal\|ClaudeLogin'` | ok |
+| `go test -race -count=1 ./cmd/meltora-runner/ -run 'Doctor'` | ok |
+| `go test -count=1 ./cmd/meltora-runner/` (whole package) | ok |
+| `go vet ./...` | ok |
+| `GOOS=darwin GOARCH=arm64 go vet ./...` | ok |
+| `gofmt -l internal api cmd` | no output |
+| `go build ./...` | ok |
+| `sh scripts/check.sh format vet` | exit 0 |
+| `fallow audit` | not run: nothing was committed |
+
+Packages were tested one at a time because host memory is tight; `./internal/daemon/` was run only with the contract's `-run` filter.
+
+Mutation checks (each applied with Edit, run, then reverted; `gofmt -l` and `go build` clean afterwards):
+
+| Mutation | Failing tests |
+|---|---|
+| `--bare` back in long-lived mode | `TestClaudePromptOnlyArgvPerLoginMode/long_lived`; `TestWorkIntakeLongLivedLoginRunsInsideTheClosedContainer` (both config-dir cases) |
+| drop `--safe-mode` | `TestClaudePromptOnlyArgvPerLoginMode`; `TestClaudeRequiredCLIOptionsMatchEveryOptionTheRunnerPasses` |
+| drop `--setting-sources ""` | `TestClaudePromptOnlyArgvPerLoginMode` |
+| copy `.claude.json` into the intake home | `TestPrepareWorkIntakeHomeCopiesOnlyTheLongLivedLogin` |
+| forward `CLAUDE_CONFIG_DIR` (long-lived env plus `ContainerEnvironment` allowlist) | `TestClaudePromptOnlyEnvironmentPerLoginMode`; `TestWorkIntakeLongLivedLoginRunsInsideTheClosedContainer`; `TestWorkIntakeNeverWritesTheLoginBackAndAlwaysCleansUp` |
+| register a login-sync job for intake | `TestWorkIntakeNeverWritesTheLoginBackAndAlwaysCleansUp` (all five paths: "login sync ran: jobs=1") |
+
+Secrets: tests use only fake values (`sk-ant-oat01-FAKE...`, `sk-ant-ort01-FAKE...`, `sk-ant-oat01-test-only-value`). No real login was read, no `claude` ran against an account, and neither `/home/omar/.config/meltora-test` nor `/var/lib/meltora-runner` was read.
+
+Not verified:
+
+- L-Q7 (live run with the owner, image 2.1.326): structured output with `--safe-mode`, `--setting-sources ""` without `--restricted`, the hook, CLAUDE.md and skill canaries, and real sign-in through the copied login.
+- Runtime on darwin: only `go vet` for darwin/arm64 ran.
+- The 2.1.326 behaviour of `CLAUDE_CODE_DISABLE_CLAUDE_MDS` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY` is still inferred from 2.1.335, as the contract says.
+
+Candidate coverage for the reviewer: every Q7-REQ-01 to 12 has a named test above. Q7-REQ-11 is review only. Q7-REQ-12 relies on the existing suites passing unmodified, including `testdata/baseline-*.golden.json`. The one exception is the option count string in `provider_cli_check_test.go`.
+
+### Review (Q7)
+
+Reviewer: fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-03. I judged from the contract, the 2.1.326 help fixture, the source and the tests, not from the implementer's summary. Diff: `git diff` against `34145c8` plus the untracked files `internal/provider/claude_prompt_only.go`, `internal/isolation/work_intake_home.go`, `internal/isolation/work_intake_home_test.go` and `internal/daemon/work_intake_claude_login_test.go`. No product code was changed by the review. L-Q7 is out of scope (owner sitting).
+
+#### Verdict
+
+`changes_requested`. Eleven of twelve IDs are implemented and the login boundary in code is sound. Q7-REQ-11 is partial: `docs/configuration.md` states something about the intake home that the code does not do (Q7-F1). The fix is a doc change only.
+
+#### Commands run by the reviewer (2026-12-03, linux/amd64, one package at a time)
+
+| Command | Result |
+|---|---|
+| `go test -race -count=1 ./internal/provider/...` | ok |
+| `go test -race -count=1 ./internal/isolation/...` | ok (`isolation`, `isolation/claudeoffline`) |
+| `go test -race -count=1 ./internal/doctor/...` | ok |
+| `go test -race -count=1 ./internal/claudelogin/...` | ok |
+| `go test -race -count=1 -timeout 25m ./internal/daemon/ -run 'WorkIntake\|ModelExecutionConfig\|ProviderGeneration\|Proposal\|ClaudeLogin'` | ok, 111 tests |
+| `go test -race -count=1 ./cmd/meltora-runner/` (whole package) | ok, 326 tests |
+| `go vet ./...` and `GOOS=darwin GOARCH=arm64 go vet ./...` | clean |
+| `gofmt -l internal api cmd` | no output |
+| `go build ./...` | ok |
+| `sh scripts/check.sh format vet` | exit 0 |
+| `fallow audit` | not run (no commit) |
+
+`git status` shows no change under `internal/provider/testdata/`, so the build and plan golden files pass unmodified.
+
+#### Mutation checks (on a copy of the tree in the reviewer's scratchpad, never in the worktree)
+
+| Mutation | Result |
+|---|---|
+| drop `--disable-slash-commands` in long-lived mode | killed: `TestClaudePromptOnlyArgvPerLoginMode/long_lived`, `TestClaudeRequiredCLIOptionsMatchEveryOptionTheRunnerPasses` |
+| drop `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` from the long-lived env | killed: `TestClaudePromptOnlyEnvironmentPerLoginMode`, `TestWorkIntakeLongLivedLoginRunsInsideTheClosedContainer` (both config-dir cases) |
+| advertised digest always zero mode | killed: `TestWorkIntakeLongLivedLoginRunsInsideTheClosedContainer`, `TestWorkIntakeExecutionConfigDigestFollowsTheLoginKind` |
+| remove the `defer CleanupHome` | killed: all five paths of `TestWorkIntakeNeverWritesTheLoginBackAndAlwaysCleansUp` |
+| copy the job-home login back to the host config dir after the run | killed: all five paths of `TestWorkIntakeNeverWritesTheLoginBackAndAlwaysCleansUp` |
+| `>=` instead of `>` in `WorkIntakeClaudeLongLived` | killed: `TestClaudeWorkIntakeCheckNamesTheLoginIntakeUses/long-lived_expires_now` |
+| intake home file 0644 and `.claude` 0755 | killed: `TestPrepareWorkIntakeHomeCopiesOnlyTheLongLivedLogin` |
+| `os.ReadFile` instead of `readPrivateCredential` (no symlink or mode guard) | killed: `TestPrepareWorkIntakeHomeDecidesTheMode/{group_readable,symlink}` (both config-dir cases) |
+| codex/opencode go through the Claude branch | killed: `TestPrepareWorkIntakeHomeNeverReadsTheClaudeLoginForOtherProviders` |
+| copy the whole host credentials file (with `mcpOAuth`) instead of `JobCredentials` | killed: `TestPrepareWorkIntakeHomeCopiesOnlyTheLongLivedLogin` |
+| swap doctor rows 3 and 4 | killed: `TestClaudeWorkIntakeCheckNamesTheLoginIntakeUses` (5 subtests) |
+| `Generate` takes the argv mode from a second read (`advertisedClaudeLogin`) instead of `intakeHome.LongLived` | **survived** (see Q7-N1) |
+
+The implementer's six contract mutations were not repeated one by one; the overlapping ones above (argv, env, cleanup, write-back, home contents) were killed.
+
+#### Requirement status
+
+| ID | Status | Evidence |
+|---|---|---|
+| Q7-REQ-01 | implemented | `internal/provider/claude_prompt_only.go:22-58`: zero mode appends `--bare` (`:50`), long-lived appends `--safe-mode --setting-sources "" --disable-slash-commands` (`:47`), an unknown mode is rejected (`:27`). `TestClaudePromptOnlyArgvPerLoginMode` (`prompt_only_test.go:188`) checks the full golden argv per mode, the counts, the empty values after `--tools` and `--setting-sources`, the forbidden flags, and the empty MCP file content and 0600. `TestOtherPromptOnlyAdaptersIgnoreTheClaudeLoginMode` (`:242`) for Codex and OpenCode. Zero-mode argv matches the removed baseline builder byte for byte (compared against the deleted `provider.go:379-404`). |
+| Q7-REQ-02 | implemented | Long-lived `spec.Env` appends the three switches (`claude_prompt_only.go:48`); `ContainerEnvironment` allowlist `provider.go:404-406`; `containerEnvironmentKey` exact names only (`isolation.go:247`). `allowedEnvironment()` never forwards `ANTHROPIC_*`, `CLAUDE_*` from the host. Tests: `TestClaudePromptOnlyEnvironmentPerLoginMode` (`prompt_only_test.go:271`, with the five secret names and the three switches set to `0` via `t.Setenv`), `TestDockerWrapAcceptsOnlyTheThreeWorkIntakeClaudeSwitches` (`isolation_test.go:206`, rejects `CLAUDE_CODE_SIMPLE`, `CLAUDE_CODE_DISABLE_OTHER`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`, `ANTHROPIC_*`), `TestBuildAndPlanSpecsNeverCarryTheIntakeEnvironment` (`:308`). |
+| Q7-REQ-03 | implemented | `cli_options.go:14-17` adds `--disable-slash-commands` and `--safe-mode`, sorted, `--bare` kept. `TestClaudeRequiredCLIOptionsMatchEveryOptionTheRunnerPasses` builds both modes (`cli_options_test.go:40`); `TestMissingCLIOptionsAgainstRealHelpTexts` (`:131-136`) keeps `{--permission-prompts, --restricted}` for 2.1.221 and nil for 2.1.299 and 2.1.326. All three fixtures declare the two new flags. |
+| Q7-REQ-04 | implemented | Single predicate `isolation.WorkIntakeClaudeLongLived` (`work_intake_home.go:19-22`) used by the advertised digest (`work_intake_proposal_execution_config.go:32-40`) and doctor; `PrepareWorkIntakeHome` uses the equivalent `!HasRefresh && LongLivedReady` on the same millisecond comparison. Tests: `TestPrepareWorkIntakeHomeDecidesTheMode` (`work_intake_home_test.go:68`, all nine file cases, both config-dir modes), `TestWorkIntakeLoginModeDecision` (`work_intake_claude_login_test.go:278`, incl. exactly-now, +1 ms, API key plus long-lived), `TestWorkIntakeUnparsableLoginFailsBeforeStartWithoutAHome` (`:316`), `TestPrepareWorkIntakeHomeNeverReadsTheClaudeLoginForOtherProviders` (`:136`) and `TestWorkIntakeOtherAdaptersNeverReadTheClaudeLogin` (`:334`). The adapter in the operation equals the configured one (`work_intake_proposal_command.go:91`), so the builder and the home always agree on the adapter. |
+| Q7-REQ-05 | implemented | Long-lived branch: `os.MkdirTemp` under `<state>/job-homes` and `writeJobHomeFile` with only the `JobCredentials` bytes (`work_intake_home.go:50-66`); one `readPrivateCredential` read (`:34`, regular file, no symlink, no group/other bits, 1 MiB). `TestPrepareWorkIntakeHomeCopiesOnlyTheLongLivedLogin` (`:194`) seeds `.claude.json`, `settings.json` with a hook, `CLAUDE.md`, `plugins/`, `projects/.../memory`, `skills/` and an `mcpOAuth` member, then checks the exact two-entry tree, 0700/0600, owner uid, one top-level member equal to the host `claudeAiOauth`, and that a later host rewrite changes neither mode nor bytes. Zero mode equals `PrepareHome` (`TestPrepareWorkIntakeHomeWithoutALongLivedLoginEqualsPrepareHome`, `:252`). |
+| Q7-REQ-06 | implemented | `TestWorkIntakeLongLivedLoginRunsInsideTheClosedContainer` (`work_intake_claude_login_test.go:192`): command `docker`, exactly two mounts (execution root, `<home>:/home/runner:rw`), `HOME`, `--read-only`, `--log-driver none`, the attested network ID, the three `-e` switches, none of the host config dir, `~/.claude`, `~/.claude.json`, `ANTHROPIC_API_KEY` or `CLAUDE_CONFIG_DIR`; the provider argv after the image is the long-lived argv. Non-Docker or non-restricted: `Generate` returns at `work_intake_proposal_generation.go:106-108`, before `beforeStart` (`:148`) and `PrepareWorkIntakeHome` (`:150`); `TestWorkIntakeWithoutDockerRestrictedFailsBeforeReadingTheLogin` (`:257`) asserts no start and no home (by order, see Q7-N3). |
+| Q7-REQ-07 | implemented | Home removed by `defer` immediately after it exists (`generation.go:161-162`), so every later return removes it, including the digest mismatch at `:176-178`. Intake never calls `PrepareHomeWithLogin` or registers a sync job. `TestWorkIntakeNeverWritesTheLoginBackAndAlwaysCleansUp` (`:370`) covers the five paths, a provider that rewrites the job-home login, host bytes/mode/mtime, no home left, zero sync jobs, exchanges and refreshes. Write-back and no-cleanup mutations were killed. |
+| Q7-REQ-08 | implemented | `assertNoIntakeDisclosure` checks spec args, spec env, Docker args (spec args after `Wrap`), digest material, the result and proposal, and the captured `slog` buffer on all five paths; isolation errors are checked for `sk-ant-` in `TestPrepareWorkIntakeHomeDecidesTheMode`; the digest error is checked in `TestWorkIntakeUnparsableLoginFailsBeforeStartWithoutAHome`. Error texts in `work_intake_home.go:40-46` carry the path and fixed text only; the daemon's capability warning (`daemon.go:749-751`) logs only those texts. |
+| Q7-REQ-09 | implemented | Advertised digest builds the spec with the mode (`execution_config.go:83-116`); `Generate` binds the run's argv through the same `modelExecutionConfigMaterialForSpec`. `TestWorkIntakeExecutionConfigDigestFollowsTheLoginKind` (`:474`): long-lived run passes the comparison, the digest differs from approach-A and no-login, and an injected `now` past expiry gives `provider_unavailable` (retryable), no start, no home. |
+| Q7-REQ-10 | implemented | `claude_login_check.go:45-66`: row shown whenever the status read succeeds; rows 1 to 5 in contract order with the exact texts. `TestClaudeWorkIntakeCheckNamesTheLoginIntakeUses` (`claude_login_check_test.go:184`) covers all rows, the exactly-now boundary (Fail), packaged and custom hints, row 5 with and without `ClaudeAPIKey`, keychain, and asserts no check carries `--bare` or "needs an API key"; `TestClaudeWorkIntakeCheckAbsentWithoutAReadableStatusOrClaude` (`:257`) and `TestClaudeWorkIntakeCheckLeavesTheSyncRowUnchanged` (`:237`). |
+| Q7-REQ-11 | **partial** | `CHANGELOG.md` Fixed line under Unreleased / v0.5.3: present. `docs/security.md:379-393`: names `--safe-mode`, `--setting-sources ""`, `--disable-slash-commands` and the three switches; accurate. `docs/configuration.md:552-562`: long-lived login, per-run copy, never written back, no refreshing login or API key, `api.anthropic.com`: accurate. No doc says intake needs an API key. But `docs/configuration.md:596-599` is false: see Q7-F1. |
+| Q7-REQ-12 | implemented | Golden files untouched and `internal/provider` passes; Codex/OpenCode intake unchanged (`TestOtherPromptOnlyAdaptersIgnoreTheClaudeLoginMode`, `TestWorkIntakeOtherAdaptersNeverReadTheClaudeLogin`, existing prompt-only tests); the daemon intake subset (attestation, policy drift, output classification, cleanup) passes, 111 tests. The only edited pre-existing expectation outside the owned list is the option count in `internal/doctor/provider_cli_check_test.go:96` (20 -> 22), a direct consequence of Q7-REQ-03; accepted. |
+
+#### Critical boundary checks requested
+
+- Write-back: none. The intake path never builds a `JobHome` with `SyncsLogin`, the host config dir is never mounted, and the two write-back mutations were killed.
+- Disclosure: the token is never in args, env, Docker args, digest material, errors, results or logs (Q7-REQ-08).
+- Home: only `.claude/.credentials.json` (0600) under `.claude/` (0700) in a 0700 `home-*`, removed on every return path once created.
+- Zero value: byte-for-byte the baseline argv with `--bare`; the zero env and the container env are unchanged.
+- Customisation once `--bare` is dropped: no `--settings`, `--plugin-dir`, `--add-dir`, `--agents`, `--system-prompt`; `--setting-sources ""`, `--safe-mode`, `--disable-slash-commands`, empty strict MCP, `--tools ""`, the three env switches, an empty workspace and a home with nothing but the login. Managed settings in the job image still apply, as under `--bare` (accepted by the contract). Whether 2.1.326 honours these together is L-Q7.
+- TOCTOU, advertised vs run: bound by the digest over the argv; an expiry between the two fails before start (Q7-REQ-09). Decision vs copy: one read in `PrepareWorkIntakeHome`. Home vs argv inside `Generate`: correct in code (`generation.go:171` uses `intakeHome.LongLived`), but not guarded by a daemon test (Q7-N1).
+- Host file handling: symlink, 0640 and oversize are refused by `readPrivateCredential`; unparsable gives a pre-start failure without a home.
+- Doctor rows: as specified; the predicate is the same function the run uses.
+
+#### Findings
+
+**Q7-F1 (blocking, Q7-REQ-11).** `docs/configuration.md:596-599` says: "Claude work-intake consultation receives only the `.credentials.json` login, and only when it is a long-lived login". The code does not do that. Without a usable long-lived login, `PrepareWorkIntakeHome` falls back to `PrepareHome` (`work_intake_home.go:25-27, 37-38, 47-48`), which copies the narrowed `claudeAiOauth` login, refresh token included, and `.claude.json` into the intake home (`home.go:52-65`). `TestPrepareWorkIntakeHomeWithoutALongLivedLoginEqualsPrepareHome` confirms this with a refreshing login. `--bare` means the CLI never reads that copy, but the doc tells operators that a refreshing login never reaches the intake container, which is false on a security boundary. The same paragraph also has one line far over the file's wrap width.
+- Required correction: rewrite that sentence to match the code. For example: "Claude work intake uses the copied login only when it is a long-lived login; then the job home receives only `.claude/.credentials.json` (see `job_network` above). Otherwise intake runs with `--bare`, which never reads the copied login, so it cannot sign in." Re-wrap the paragraph. If the planner prefers to stop copying a refreshing login into the intake home at all, that is a code and contract change for the planner (see Q7-N2), not part of this repair.
+- Verification: read `docs/configuration.md` around `provider_environment` and confirm that every statement about the intake home matches `PrepareWorkIntakeHome` and `PrepareHome`, for long-lived, refreshing, keychain and missing logins.
+
+**Q7-N1 (non-blocking, recommended in the same repair).** Nothing at daemon level ties the argv mode to the home that `PrepareWorkIntakeHome` produced. A mutation that took the mode in `Generate` from a second read (`advertisedClaudeLogin`) survived every daemon test. If that regression happened, a refreshing login copied by `PrepareHome` could run without `--bare`, against Q7-O1 (a). A test can kill it with no hooks: give the generator a `now` that returns a time before `expiresAt` on its first call and after it on later calls (or the reverse), run `Generate`, and assert that the argv mode and the job-home contents agree (long-lived argv only with the two-entry home; `--bare` otherwise).
+
+**Q7-N2 (non-blocking, planner follow-up).** The rationale for Q7-O1 (a) says it "never puts a refreshing login near an unsynced container". Zero mode, unchanged from `34145c8`, still copies a refreshing login (with its refresh token) and `.claude.json` into the unsynced intake home. `--bare` and `--tools ""` mean it is never read, so nothing uses it. Since zero mode cannot sign in anyway, the planner may want zero mode to create an empty home. This is outside this contract ("PrepareHome unchanged").
+
+**Q7-N3 (non-blocking).** In `TestWorkIntakeWithoutDockerRestrictedFailsBeforeReadingTheLogin`, an unparsable file would give the same result whether or not it was read. "Without reading the login" is therefore shown by code order (`generation.go:106-108` before `:148-150`), not by the test. I accept this, as the implementer recorded.
+
+**Q7-N4 (non-blocking).** The new order runs `claudeLogins.beforeStart` (an approach-A refresh) before the digest comparison, so a stale digest can still cause a host refresh before the run is refused. This is the order the contract chose; a long-lived login makes it a no-op.
+
+**Q7-N5 (scope note).** `internal/doctor/provider_cli_check_test.go` is outside the owned list. The one-string change (20 -> 22 options) follows directly from Q7-REQ-03. Accepted.
+
+#### Not verified (out of scope)
+
+- L-Q7: real sign-in through the copied login with no `.claude.json` in the home, structured output with `--safe-mode`, `--setting-sources ""` without `--restricted`, the hook, CLAUDE.md and skill canaries on 2.1.326, and the 2.1.326 behaviour of the two `CLAUDE_CODE_DISABLE_*` switches.
+- Runtime on darwin (vet only).
+
+### Q7 repair 1
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), develop-implementer, 2026-12-03. This is the directed repair for Q7-F1 and Q7-N1 only. Nothing is committed. Q7-N2 to N5 were not acted on.
+
+Changes:
+
+- **Q7-F1** (`docs/configuration.md`, `provider_environment` paragraph). The false sentence is replaced and the paragraph is re-wrapped to the file's width. Each statement now matches `PrepareWorkIntakeHome` and `PrepareHome`:
+  - **Long-lived login** that has not ended and carries `user:inference`: the job home gets only `.claude/.credentials.json`, without `.claude.json`. This is `work_intake_home.go:50-66`.
+  - **Any other login**: intake prepares the same home as a provider job (`work_intake_home.go:35-38, 46-48` -> `home.go:30-129`). That covers a refreshing login, a long-lived login that has ended or lacks the scope, and a macOS Keychain login. The home gets the copied login and `.claude.json`, but the run uses `--bare`, which never reads the login, so intake cannot sign in.
+  - **No usable login, or the copy fails**: when that preparation fails as it would for a provider job, intake fails before it starts. Two examples: a configured `CLAUDE_CONFIG_DIR` without `.credentials.json`, and no login and no `.claude.json` at all.
+- **Q7-F1, a related wording fix** in the same file, in the `job_network` intake paragraph. Its earlier "Nothing else ... is copied" sentence read as if it applied to every intake home. It is now scoped to "With that login", and the cleanup and no-write-back statements are stated for every intake home. Both are true for every path, because the `defer CleanupHome` runs on all returns and no sync is registered.
+- **Q7-N1** (`internal/daemon/work_intake_claude_login_test.go`): new `TestWorkIntakeArgvModeFollowsTheHomeItRunsWith` with helper `intakeHomeTree`.
+  - It injects a `now` that returns one time on the first call and another on every later call, both ways: valid at the home and ended afterwards, then the reverse.
+  - Each clock runs twice: once with the operation carrying the long-lived digest, once with the zero-mode digest.
+  - When the advertised digest differs from the home's mode, the run must not start.
+  - When it matches, the run must start. The argv mode (`--safe-mode` without `--bare`) must equal the home mode: exactly `.claude` and `.claude/.credentials.json`. A zero-mode home must contain `.claude.json`, which is the `PrepareHome` output.
+  - The test passes on the existing code, so it exposed no defect. `Generate` already takes the mode from `intakeHome.LongLived` (`work_intake_proposal_generation.go:171`). No product code changed.
+
+Mutation check: in `Generate`, the argv mode was taken from `generator.advertisedClaudeLogin()`, a second read, instead of `intakeHome.LongLived`.
+- Result: killed. All four subtests of `TestWorkIntakeArgvModeFollowsTheHomeItRunsWith` fail. The mismatched runs started, with `--bare` and a long-lived home, or with `--safe-mode` and a zero-mode home, and the matched runs were refused.
+- The mutation was then reverted. `grep -c advertisedClaudeLogin internal/daemon/work_intake_proposal_generation.go` gives 0.
+
+Evidence (2026-12-03, Linux host):
+
+| Command | Result |
+|---|---|
+| `go test -race -count=1 -timeout 25m ./internal/daemon/ -run 'WorkIntake\|ModelExecutionConfig\|ProviderGeneration\|Proposal\|ClaudeLogin'` | ok |
+| `go test -race -count=1 ./internal/isolation/...` | ok (`isolation`, `isolation/claudeoffline`) |
+| `gofmt -l internal api cmd` | no output |
+| `go build ./...` | ok |
+| `go vet ./...` | ok |
+| `GOOS=darwin GOARCH=arm64 go vet ./...` | ok |
+| `sh scripts/check.sh format vet` | exit 0 |
+
+Secrets: only the existing fake `sk-ant-oat01-FAKE...` values. No real login was read, and `claude` was not run.
+
+### Re-review (Q7, repair 1)
+
+Reviewer: a second fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-03. I checked the full contract, not only the repair, against the source, the tests and the docs; I did not rely on the implementer's summary. Diff: `git diff` against `34145c8` plus the four untracked files. No product code or doc outside this record was changed. L-Q7 is out of scope.
+
+#### Verdict
+
+`changes_requested`. Q7-F1 (`docs/configuration.md`) and Q7-N1 (missing test) are resolved, and the code for every ID is sound. One blocking doc finding remains: `docs/security.md` still describes the intake home in the long-lived shape without scoping it (Q7-F2). It is the same kind of statement that Q7-F1 fixed in `docs/configuration.md`. The fix is one sentence.
+
+#### Commands run (2026-12-03, linux/amd64, one package at a time)
+
+| Command | Result |
+|---|---|
+| `go test -race -count=1 ./internal/provider/...` | ok |
+| `go test -race -count=1 ./internal/isolation/...` | ok (`isolation`, `isolation/claudeoffline`) |
+| `go test -race -count=1 ./internal/doctor/...` | ok |
+| `go test -race -count=1 ./internal/claudelogin/...` | ok |
+| `go test -race -count=1 -timeout 25m ./internal/daemon/ -run 'WorkIntake\|ModelExecutionConfig\|ProviderGeneration\|Proposal\|ClaudeLogin'` | ok, 116 tests |
+| `go test -race -count=1 ./cmd/meltora-runner/` (whole package) | ok |
+| `go vet ./...` and `GOOS=darwin GOARCH=arm64 go vet ./...` | clean |
+| `gofmt -l internal api cmd` | no output |
+| `go build ./...` | ok |
+| `sh scripts/check.sh format vet` | exit 0 |
+| `git status --short internal/provider/testdata` | empty (golden files untouched) |
+
+#### Q7-N1 mutation (on a copy of the tree in the reviewer's scratchpad, deleted afterwards)
+
+In `Generate`, `ClaudeLogin` was taken from `generator.advertisedClaudeLogin()`, a second read, instead of `promptOnlyClaudeLogin(intakeHome.LongLived)` (`work_intake_proposal_generation.go:171`). Result: killed. All four subtests of `TestWorkIntakeArgvModeFollowsTheHomeItRunsWith` failed:
+
+- with a mismatched clock, runs started with `--bare` on a two-entry long-lived home, and with `--safe-mode` on a `PrepareHome` home;
+- with a matching clock, the runs were refused (`provider_unavailable`, 0 starts).
+
+The other daemon Q7 tests (`...RunsInsideTheClosedContainer`, `...NeverWritesTheLoginBack...`, `...DigestFollowsTheLoginKind`) still pass under this mutation, so the new test is the one that guards this link. It is not vacuous. The operation digest is computed with one clock (`advertised`), and `Generate` runs with a clock that changes after its first call. That first call is `PrepareWorkIntakeHome` (`:150-157`). The test then compares the argv mode with the walked home tree (`intakeHomeTree`), and a zero-mode home must contain `.claude.json`.
+
+#### Q7-F1 check: every statement about the intake home, per login kind
+
+Source of truth: `PrepareWorkIntakeHome` (`internal/isolation/work_intake_home.go:24-67`), `PrepareHome` / `PrepareHomeWithLogin` (`internal/isolation/home.go:30-132`), and `Generate` (`work_intake_proposal_generation.go:147-162`).
+
+| Login | Code | `docs/configuration.md` (`job_network` :552-564, `provider_environment` :596-609) | `docs/security.md` :379-393 |
+|---|---|---|---|
+| Long-lived, ready | Only `.claude/.credentials.json` (narrowed `claudeAiOauth`), 0700/0600; no `.claude.json`; argv without `--bare` | Matches | Matches |
+| Refreshing (approach A) | `PrepareHome`: narrowed login with its refresh token, plus `.claude.json` when present; `--bare` | Matches ("same job home as a provider job ... `--bare`") | **Not scoped**: "The job home holds only `.claude/.credentials.json`" (Q7-F2) |
+| Long-lived, ended or without `user:inference` | As refreshing | Matches | Not scoped (Q7-F2) |
+| macOS Keychain (no file, no `CLAUDE_CONFIG_DIR`) | `PrepareHome` copies the narrowed Keychain login and `~/.claude.json` | Matches | Not scoped (Q7-F2) |
+| Missing, `CLAUDE_CONFIG_DIR` set | `copyConfiguredClaudeLogin` fails, so intake fails before start | Matches ("When that preparation fails ... fails before it starts"; the later `CLAUDE_CONFIG_DIR` sentence) | Not stated; nothing false |
+| Missing, no `CLAUDE_CONFIG_DIR`, Linux | `PrepareHome` copies `~/.claude.json` if present (then a home with only that file, `--bare`), else fails before start | Not false. The case is not listed, but the failure sentence covers "no login and no `.claude.json`" | Not scoped (Q7-F2) |
+| 0640, symlink, oversized, unparsable | Error with the path and fixed text only; no home; pre-start failure | Matches (the `CLAUDE_CONFIG_DIR` sentence; the unparsable case is not stated) | Not stated |
+| Every path | Home removed by `defer` (`:162`); no `SyncsLogin` home, no sync job, nothing copied back | Matches | Matches ("removed after the run without being copied back") |
+
+`docs/configuration.md` is now correct for every case and wrapped to 80 columns. Q7-F1 is resolved.
+
+#### Requirement status
+
+| ID | Status | Evidence |
+|---|---|---|
+| Q7-REQ-01 | implemented | `claude_prompt_only.go` unchanged since the first review. `TestClaudePromptOnlyArgvPerLoginMode` and `TestOtherPromptOnlyAdaptersIgnoreTheClaudeLoginMode` pass. The zero-mode argv is still the baseline golden argv with `--bare` (the mutation log above shows the full zero-mode argv). |
+| Q7-REQ-02 | implemented | `TestClaudePromptOnlyEnvironmentPerLoginMode`, `TestDockerWrapAcceptsOnlyTheThreeWorkIntakeClaudeSwitches` and `TestBuildAndPlanSpecsNeverCarryTheIntakeEnvironment` pass. The Docker args in the mutation log carry exactly the three `-e CLAUDE_CODE_DISABLE_*=1` entries in long-lived mode and none in zero mode. |
+| Q7-REQ-03 | implemented | `cli_options.go` and its tests are unchanged and pass. |
+| Q7-REQ-04 | implemented | `TestPrepareWorkIntakeHomeDecidesTheMode`, `TestWorkIntakeLoginModeDecision`, `TestWorkIntakeUnparsableLoginFailsBeforeStartWithoutAHome` and the other-adapter tests pass. |
+| Q7-REQ-05 | implemented | `TestPrepareWorkIntakeHomeCopiesOnlyTheLongLivedLogin` and `...WithoutALongLivedLoginEqualsPrepareHome` pass. The new daemon test also checks, end to end, the two-entry tree in long-lived mode and `.claude.json` in zero mode. |
+| Q7-REQ-06 | implemented | `TestWorkIntakeLongLivedLoginRunsInsideTheClosedContainer` (both config-dir cases) and `...WithoutDockerRestrictedFailsBeforeReadingTheLogin` pass. The second is shown by code order, as accepted in Q7-N3. |
+| Q7-REQ-07 | implemented | `TestWorkIntakeNeverWritesTheLoginBackAndAlwaysCleansUp` passes on all five paths. There is still no `PrepareHomeWithLogin` or sync registration on the intake path. |
+| Q7-REQ-08 | implemented | `assertNoIntakeDisclosure` passes on all paths. The new test adds no logging or output. |
+| Q7-REQ-09 | implemented | `TestWorkIntakeExecutionConfigDigestFollowsTheLoginKind` passes. `TestWorkIntakeArgvModeFollowsTheHomeItRunsWith` now also binds the run's argv mode to the home it was prepared with (Q7-N1 resolved). |
+| Q7-REQ-10 | implemented | The doctor tests pass. `claude_login_check.go` is unchanged since the first review. |
+| Q7-REQ-11 | **partial** | `CHANGELOG.md`: accurate. `docs/configuration.md`: accurate for every login kind (table above). `docs/security.md:391-393`: see Q7-F2. No doc says intake needs an API key (grep of `docs/*.md` and `README.md`). |
+| Q7-REQ-12 | implemented | Golden files untouched. The Codex and OpenCode tests and the daemon intake subset pass (116 tests), and `cmd/meltora-runner` passes. |
+
+#### Findings
+
+**Q7-F2 (blocking, Q7-REQ-11).** `docs/security.md:391-393` ends the intake paragraph with "The job home holds only `.claude/.credentials.json` with the `claudeAiOauth` login, and it is removed after the run without being copied back." That paragraph covers both modes: its second sentence is "Without a usable long-lived login it also passes `--bare`". The sentence is not scoped to the long-lived login, so it says that every intake home holds only the login file.
+
+- That is false for zero mode. For a refreshing login, an ended or scope-less long-lived login, a Keychain login, or no login with a `~/.claude.json`, `PrepareWorkIntakeHome` falls back to `PrepareHome`. The home then holds the narrowed login, with its refresh token where there is one, and `.claude.json` when present (`work_intake_home.go:35-38, 46-48`; `home.go:52-65, 67-117`).
+- This is the security document, on the same boundary as Q7-F1: which credential material reaches the intake container. The repair fixed this ambiguity in `docs/configuration.md` ("Nothing else ... is copied", now scoped to "With that login") but not the matching sentence here.
+- Required correction: scope the sentence, for example: "With a long-lived login the job home holds only `.claude/.credentials.json` with the `claudeAiOauth` login. Otherwise it is the same home as a provider job (the copied login and `.claude.json`), which `--bare` never reads. Every intake home is removed after the run without being copied back, and no login sync runs for it." Keep the 80-column wrap of the new lines.
+- Verification: re-read `docs/security.md` :379-395 against the table above. Every sentence about the home must be true for a long-lived, refreshing, ended, scope-less, Keychain and missing login.
+
+**Q7-N6 (non-blocking, wording).** `docs/configuration.md:558` says that for every intake home "no login refresh or sync runs for it". No sync runs, and the home is never refreshed. But `Generate` calls `claudeLogins.beforeStart` (`work_intake_proposal_generation.go:147-149`) for every Claude intake run, before the home is prepared. With an approach-A login whose refresh is due, that refreshes the host login (`claude_login_refresh.go:80-89`), even though the run then uses `--bare`. That is the contract's chosen order (Q7-N4) and is harmless, but "no login refresh ... runs" can be read as "intake never triggers a refresh". Suggested wording, in the same edit: "nothing in it is written back to the host, and no login sync runs for it". Not required for `done`.
+
+**Q7-N7 (non-blocking, precision).** `docs/configuration.md:605` says "with the copied login and `.claude.json`". `.claude.json` is copied only when present (`home.go:173-184`, and the skip at `:87-90`). "and `.claude.json` when present" would be exact. Not required for `done`.
+
+Q7-N2 to N5 from the first review still stand as recorded (non-blocking).
+
+#### Still not verified (out of scope)
+
+- L-Q7 (owner sitting, image 2.1.326).
+- Runtime on darwin (vet only), including the Keychain path.
+
+### Q7 planner takeover
+
+Repair 1 failed re-review on Q7-F2, so the coordinating planner (Opus 5.5) made the corrections itself on 2026-12-03. Docs only; no code or test changed.
+
+- Q7-F2, `docs/security.md` (intake paragraph): the job-home sentence is limited to the long-lived login. Otherwise the home is the same as a provider job's (the copied login and `.claude.json` when present), which `--bare` never reads. Every intake home is removed after the run without being copied back, and no login sync runs for it.
+- Q7-N6, `docs/configuration.md` (`job_network` intake paragraph): "no login refresh or sync" is now "no login sync", because `claudeLogins.beforeStart` may refresh a refreshing host login before the run.
+- Q7-N7, `docs/configuration.md` (`provider_environment`): "the copied login and `.claude.json`" now ends with "when present".
+- Other intake statements checked: `CHANGELOG.md` (Fixed line) describes only the long-lived case and is correct; `docs/operations.md:300` is unrelated to the home.
+
+### Review (Q7 planner takeover)
+
+Reviewer: a third fresh `develop-reviewer`, Opus 5.5 (`claude-opus-5-5`), 2026-12-03. I did not write any of this code or these docs. I judged from the contract, the source and the tests, not from the takeover notes. Diff: `git diff` against `34145c8` plus the four untracked files (`internal/provider/claude_prompt_only.go`, `internal/isolation/work_intake_home.go`, `internal/isolation/work_intake_home_test.go`, `internal/daemon/work_intake_claude_login_test.go`). No product code or doc outside this record was changed by the review. Nothing under `/home/omar/.config/meltora-test` or `/var/lib/meltora-runner` was read, and `claude` was not run.
+
+#### Verdict
+
+`done` for the runner side of Q7. Every in-scope ID (Q7-REQ-01 to 12) is implemented, Q7-F2 is resolved, and no blocking finding remains. L-Q7 (live run with the owner, image 2.1.326) is out of scope and still pending. Two new non-blocking notes (Q7-N8, Q7-N9) follow.
+
+#### Commands run (2026-12-03, linux/amd64, one package at a time)
+
+| Command | Result |
+|---|---|
+| `go test -race -count=1 ./internal/provider/...` | ok, 245 tests |
+| `go test -race -count=1 ./internal/isolation/...` | ok, 299 tests in 2 packages |
+| `go test -race -count=1 ./internal/doctor/...` | ok, 161 tests |
+| `go test -race -count=1 -timeout 25m ./internal/daemon/ -run 'WorkIntake\|ModelExecutionConfig\|ProviderGeneration\|Proposal\|ClaudeLogin'` | ok, 116 tests |
+| `go vet ./...` | exit 0, no output |
+| `gofmt -l internal api cmd` | no output |
+| `go build ./...` | ok |
+| `sh scripts/check.sh format vet` | exit 0 |
+| `git status --short internal/provider/testdata` | empty (golden files untouched) |
+
+#### Takeover diff: every intake-home statement, per login kind
+
+Source of truth: `PrepareWorkIntakeHome` (`internal/isolation/work_intake_home.go:24-67`), `PrepareHome` / `PrepareHomeWithLogin` / `copyConfiguredClaudeLogin` (`internal/isolation/home.go:30-185`), `Generate` (`internal/daemon/work_intake_proposal_generation.go:147-176`).
+
+| Login | Code | `docs/security.md` :379-395 | `docs/configuration.md` `job_network` :552-564 and `provider_environment` :596-612 | `CHANGELOG.md` Fixed |
+|---|---|---|---|---|
+| Long-lived, ready | Home with only `.claude/.credentials.json` (`JobCredentials`, 0700/0600), no `.claude.json`; argv without `--bare` plus `--safe-mode`, `--setting-sources ""`, `--disable-slash-commands`, three env switches | Matches | Matches | Matches |
+| Refreshing (approach A) | `PrepareHome`: narrowed login with refresh token, `.claude.json` when present; `--bare`; `beforeStart` may refresh the host login before the home exists | Matches ("same home as a provider job ... when present, which `--bare` never reads") | Matches; "no login sync" (Q7-N6) is now exact | Not mentioned; nothing false |
+| Long-lived, ended or scope-less | As refreshing (`LongLivedReady` false) | Matches ("Without a usable long-lived login") | Matches (listed explicitly) | Not mentioned |
+| macOS Keychain (no file) | `ErrNotExist` -> `PrepareHome` -> Keychain copy, `~/.claude.json` when present; `--bare` | Matches | Matches | Not mentioned |
+| Missing, `CLAUDE_CONFIG_DIR` set | `PrepareHome` -> `copyConfiguredClaudeLogin` fails -> pre-start failure, no home | Matches (no false claim) | Matches ("When that preparation fails ... before it starts", and the `CLAUDE_CONFIG_DIR` sentence) | n/a |
+| Missing, default dir, Linux | `PrepareHome` copies `~/.claude.json` if present, else fails before start | Matches ("same home as a provider job") | Matches | n/a |
+| Unreadable (0640, symlink, over 1 MiB) or unparsable, `CLAUDE_CONFIG_DIR` set | Error with path and fixed text; no home; pre-start failure | Imprecise in the safe direction (Q7-N8) | Matches (the `CLAUDE_CONFIG_DIR` sentence) | n/a |
+| Unreadable or unparsable, default dir | Same error, no home. A provider job would instead skip that file and continue | Imprecise in the safe direction (Q7-N8) | Not stated; "any other login" lists the kinds it means | n/a |
+| Every path | `defer CleanupHome` right after the home exists; no `SyncsLogin` home, no sync job, nothing copied back | Matches | Matches | Matches ("never written back") |
+
+Q7-F2 is resolved: the security sentence is now scoped to the long-lived login and the fallback home is described correctly. Q7-N6 and Q7-N7 are resolved as recorded. No doc outside this record says intake needs an API key (grep of `docs/*.md` and `README.md`).
+
+#### Full-contract sanity pass
+
+| ID | Status | Evidence |
+|---|---|---|
+| Q7-REQ-01 | implemented | `claude_prompt_only.go:22-58`: unknown mode rejected; zero mode appends `--bare`; long-lived appends `--safe-mode --setting-sources "" --disable-slash-commands`; argv order as in Design. `TestClaudePromptOnlyArgvPerLoginMode`, `TestOtherPromptOnlyAdaptersIgnoreTheClaudeLoginMode` pass. |
+| Q7-REQ-02 | implemented | Long-lived env adds the three switches only (`claude_prompt_only.go:16-20, 48`); `ContainerEnvironment` allowlist `provider.go:403-406`; `containerEnvironmentKey` exact names (`isolation.go:247`). Tests pass. |
+| Q7-REQ-03 | implemented | `cli_options.go:13-18`: sorted, `--bare` kept, two new options. Tests pass. |
+| Q7-REQ-04 | implemented | One predicate `WorkIntakeClaudeLongLived` (`work_intake_home.go:19-22`) for the advertised digest (`work_intake_proposal_execution_config.go:32-41`) and doctor; `PrepareWorkIntakeHome` uses the same millisecond rule. Mode tests in `isolation` and `daemon` pass. |
+| Q7-REQ-05 | implemented | Long-lived branch `work_intake_home.go:50-66`; single `readPrivateCredential` read (`:34`). `TestPrepareWorkIntakeHomeCopiesOnlyTheLongLivedLogin` and `...WithoutALongLivedLoginEqualsPrepareHome` pass. |
+| Q7-REQ-06 | implemented | `Generate` returns before `beforeStart` and `PrepareWorkIntakeHome` for non-Docker or non-restricted (`generation.go:106-108`). `TestWorkIntakeLongLivedLoginRunsInsideTheClosedContainer` passes. Order-based proof accepted (Q7-N3). |
+| Q7-REQ-07 | implemented | `defer CleanupHome` at `generation.go:162`, immediately after the home exists; no `PrepareHomeWithLogin` or sync registration on this path. `TestWorkIntakeNeverWritesTheLoginBackAndAlwaysCleansUp` passes. |
+| Q7-REQ-08 | implemented | Errors in `work_intake_home.go:40-53` carry the path and fixed text only. `assertNoIntakeDisclosure` passes on all paths. |
+| Q7-REQ-09 | implemented | Argv mode from `intakeHome.LongLived` (`generation.go:171`), digest over that spec (`:174-177`). `TestWorkIntakeExecutionConfigDigestFollowsTheLoginKind` and `TestWorkIntakeArgvModeFollowsTheHomeItRunsWith` pass. |
+| Q7-REQ-10 | implemented | `claude_login_check.go:45-66`, rows 1 to 5 in contract order; row only when the status read succeeds. Doctor tests pass. |
+| Q7-REQ-11 | implemented | `CHANGELOG.md` Fixed line under Unreleased / v0.5.3; `docs/security.md` names the replacement flags and the switches and now scopes the home sentence; `docs/configuration.md` states long-lived only, per-run copy, no write-back, no refreshing login or API key, `api.anthropic.com`. See the table above. |
+| Q7-REQ-12 | implemented | Golden files untouched; Codex/OpenCode tests and the daemon intake subset pass (116). The takeover changed docs only; the code matches what the re-review verified. |
+
+#### Findings
+
+No blocking finding.
+
+**Q7-N8 (non-blocking, precision, safe direction).** `docs/security.md:392-394` says that without a long-lived login the intake home "is the same home as a provider job". For an unreadable (0640, symlink, over 1 MiB) or unparsable `.credentials.json`, `PrepareWorkIntakeHome` returns an error and creates no home (`work_intake_home.go:39-46`), so intake fails before start. Without `CLAUDE_CONFIG_DIR`, a provider job would instead skip that file and continue with `~/.claude.json` (`home.go:86-90`). The doc overstates what reaches the container, never understates it, so it is not a security misstatement. Optional wording: "Otherwise, when the login file is readable or absent, it is the same home as a provider job ...; an unreadable or unparsable login file fails the run before it starts."
+
+**Q7-N9 (non-blocking, wrap).** Edited paragraphs, checked line by line:
+- `docs/security.md:387` is 81 columns (`` `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` ``). It dates from the implementation, not the takeover. The file already has 15 lines over 80 at `34145c8`.
+- `docs/configuration.md:607` is a ragged 8-column line ("in. When") left by the Q7-N7 edit, and `:558` ("... no login sync runs for it. Work intake") is short after the Q7-N6 edit. Both render correctly in Markdown and stay under 80.
+
+A re-wrap of those two paragraphs would tidy them. Not required for `done`.
+
+Q7-N2 to N5 from the first review still stand as recorded (non-blocking).
+
+#### Remaining (out of scope)
+
+- L-Q7 live check with the owner (image 2.1.326): real sign-in through the copied login without `.claude.json`, structured output with `--safe-mode` and `--json-schema`, `--setting-sources ""` without `--restricted`, the hook, CLAUDE.md and skill canaries, the two `CLAUDE_CODE_DISABLE_*` switches on 2.1.326, no `sk-ant-` in `journalctl` or `docker logs`, doctor OK.
+- Runtime on darwin, including the Keychain path (vet only).
+- `fallow audit` before the commit (nothing committed).

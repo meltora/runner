@@ -11,9 +11,9 @@ type CLIOptionContract interface {
 }
 
 var claudeRequiredCLIOptions = []string{
-	"--allowedTools", "--bare", "--disallowedTools", "--input-format", "--json-schema",
+	"--allowedTools", "--bare", "--disable-slash-commands", "--disallowedTools", "--input-format", "--json-schema",
 	"--mcp-config", "--model", "--no-session-persistence", "--output-format", "--permission-mode",
-	"--permission-prompts", "--plugin-dir", "--print", "--restricted", "--resume", "--setting-sources",
+	"--permission-prompts", "--plugin-dir", "--print", "--restricted", "--resume", "--safe-mode", "--setting-sources",
 	"--settings", "--strict-mcp-config", "--tools", "--verbose",
 }
 

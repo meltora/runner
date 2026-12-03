@@ -181,34 +181,93 @@ func TestClaudeLoginCheckRecommendsTheSwitchForARefreshingLogin(t *testing.T) {
 	}
 }
 
-func TestClaudeWorkIntakeCheckSaysASubscriptionLoginNeedsAnAPIKey(t *testing.T) {
+func TestClaudeWorkIntakeCheckNamesTheLoginIntakeUses(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
-	fileLogin := longLivedStatus(now.Add(200 * 24 * time.Hour))
+	longLived := longLivedStatus(now.Add(200 * 24 * time.Hour))
+	refreshing := isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginFile, HasRefresh: true, HasInferenceScope: true, AccountKnown: true, ExpiresAt: now.Add(42 * time.Minute)}
 	intake := Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "docker", WorkIntakeProposalEnabled: true, WorkIntakeProposalAdapter: "claude"}
-	check := findCheck(t, RunWithDependencies(context.Background(), intake, claudeLoginDependencies(fileLogin, nil, nil)), "claude-work-intake")
-	if check.Status != Warn || check.Detail != "work intake runs Claude with --bare, which needs an API key; the subscription login is not used for it" {
-		t.Fatalf("check = %v %q", check.Status, check.Detail)
-	}
-	noIntake := intake
-	noIntake.WorkIntakeProposalEnabled = false
-	check = findCheck(t, RunWithDependencies(context.Background(), noIntake, claudeLoginDependencies(fileLogin, nil, nil)), "claude-work-intake")
-	if check.Status != Skip || !strings.Contains(check.Detail, "work intake with Claude needs an API key") {
-		t.Fatalf("check = %v %q", check.Status, check.Detail)
-	}
+	custom := intake
+	custom.SignInHint = "meltora-runner configure --sign-in --state-dir '/srv/runner state'"
 	withKey := intake
 	withKey.ClaudeAPIKey = true
-	for name, run := range map[string]struct {
+	off := intake
+	off.WorkIntakeProposalEnabled = false
+	codexIntake := intake
+	codexIntake.WorkIntakeProposalAdapter = "codex"
+	const packagedHint = "sudo meltora-runner configure --sign-in"
+	const customHint = "meltora-runner configure --sign-in --state-dir '/srv/runner state'"
+	for name, test := range map[string]struct {
 		opts   Options
 		status isolation.ClaudeLoginStatus
+		want   Status
+		detail string
 	}{
-		"api key":  {withKey, fileLogin},
-		"keychain": {intake, isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginKeychain}},
-		"no login": {intake, isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginNone}},
+		"intake off":                  {off, longLived, Skip, "work intake with Claude is off"},
+		"intake adapter is codex":     {codexIntake, longLived, Skip, "work intake with Claude is off"},
+		"long-lived and ready":        {intake, longLived, OK, "work intake uses the long-lived Claude login"},
+		"long-lived one second left":  {intake, longLivedStatus(now.Add(time.Second)), OK, "work intake uses the long-lived Claude login"},
+		"long-lived with an API key":  {withKey, longLived, OK, "work intake uses the long-lived Claude login"},
+		"long-lived expires now":      {custom, longLivedStatus(now), Fail, "work intake cannot sign in: the long-lived Claude login has ended or lacks user:inference; renew it with: " + customHint},
+		"long-lived expired":          {intake, longLivedStatus(now.Add(-time.Hour)), Fail, "work intake cannot sign in: the long-lived Claude login has ended or lacks user:inference; renew it with: " + packagedHint},
+		"long-lived without scope":    {intake, isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginFile, ExpiresAt: now.Add(300 * 24 * time.Hour)}, Fail, "work intake cannot sign in: the long-lived Claude login has ended or lacks user:inference; renew it with: " + packagedHint},
+		"refreshing login":            {intake, refreshing, Warn, "work intake does not use a refreshing Claude login; switch to a long-lived login with: " + packagedHint},
+		"refreshing login custom":     {custom, refreshing, Warn, "work intake does not use a refreshing Claude login; switch to a long-lived login with: " + customHint},
+		"no login":                    {intake, isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginNone}, Warn, "work intake with Claude needs a long-lived Claude login; an API key is not passed to work intake; sign in with: " + packagedHint},
+		"no login with an API key":    {withKey, isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginNone}, Warn, "work intake with Claude needs a long-lived Claude login; an API key is not passed to work intake; sign in with: " + packagedHint},
+		"keychain login":              {custom, isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginKeychain}, Warn, "work intake with Claude needs a long-lived Claude login; an API key is not passed to work intake; sign in with: " + customHint},
+		"keychain login with API key": {withKey, isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginKeychain}, Warn, "work intake with Claude needs a long-lived Claude login; an API key is not passed to work intake; sign in with: " + packagedHint},
 	} {
-		for _, check := range RunWithDependencies(context.Background(), run.opts, claudeLoginDependencies(run.status, nil, nil)).Checks {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			report := RunWithDependencies(context.Background(), test.opts, claudeLoginDependencies(test.status, nil, nil))
+			check := findCheck(t, report, "claude-work-intake")
+			if check.Status != test.want || check.Detail != test.detail {
+				t.Fatalf("check = %v %q, want %v %q", check.Status, check.Detail, test.want, test.detail)
+			}
+			for _, each := range report.Checks {
+				if strings.Contains(each.Detail, "--bare") || strings.Contains(each.Detail, "needs an API key") {
+					t.Fatalf("%s carries an old text: %q", each.Name, each.Detail)
+				}
+			}
+		})
+	}
+}
+
+func TestClaudeWorkIntakeCheckLeavesTheSyncRowUnchanged(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	for name, status := range map[string]isolation.ClaudeLoginStatus{
+		"long-lived": longLivedStatus(now.Add(200 * 24 * time.Hour)),
+		"refreshing": {Source: isolation.ClaudeLoginFile, HasRefresh: true, AccountKnown: true, ExpiresAt: now.Add(42 * time.Minute)},
+		"none":       {Source: isolation.ClaudeLoginNone},
+	} {
+		base := Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "docker", JobNetwork: "restricted", JobNetworkName: "jobs"}
+		withIntake := base
+		withIntake.WorkIntakeProposalEnabled = true
+		withIntake.WorkIntakeProposalAdapter = "claude"
+		without := findCheck(t, RunWithDependencies(context.Background(), base, claudeLoginDependencies(status, nil, nil)), "claude-login-sync")
+		with := findCheck(t, RunWithDependencies(context.Background(), withIntake, claudeLoginDependencies(status, nil, nil)), "claude-login-sync")
+		if without != with {
+			t.Fatalf("%s: sync row changed with intake: %+v vs %+v", name, without, with)
+		}
+	}
+}
+
+func TestClaudeWorkIntakeCheckAbsentWithoutAReadableStatusOrClaude(t *testing.T) {
+	t.Parallel()
+	intake := Options{ConfigurationLoaded: true, Provider: "claude", Isolation: "docker", WorkIntakeProposalEnabled: true, WorkIntakeProposalAdapter: "claude"}
+	codex := Options{ConfigurationLoaded: true, Provider: "codex", Isolation: "docker", WorkIntakeProposalEnabled: true, WorkIntakeProposalAdapter: "codex"}
+	for name, run := range map[string]struct {
+		opts Options
+		err  error
+	}{
+		"status read error":           {intake, errors.New("the Claude login in .credentials.json is unparsable")},
+		"codex runner without claude": {codex, nil},
+	} {
+		for _, check := range RunWithDependencies(context.Background(), run.opts, claudeLoginDependencies(isolation.ClaudeLoginStatus{Source: isolation.ClaudeLoginNone}, run.err, nil)).Checks {
 			if check.Name == "claude-work-intake" {
-				t.Fatalf("%s: unexpected %q", name, check.Detail)
+				t.Fatalf("%s: unexpected %v %q", name, check.Status, check.Detail)
 			}
 		}
 	}

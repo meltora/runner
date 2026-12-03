@@ -40,18 +40,29 @@ func claudeLoginChecks(opts Options, deps Dependencies) []Check {
 		environment = []string{"CLAUDE_CONFIG_DIR=" + opts.ClaudeConfigDir}
 	}
 	status, err := deps.ClaudeLogin(environment)
-	checks := []Check{claudeLoginSyncCheck(opts, status, err, doctorNow(deps))}
-	if err == nil && status.Source == isolation.ClaudeLoginFile && !opts.ClaudeAPIKey {
-		checks = append(checks, claudeWorkIntakeCheck(opts))
+	now := doctorNow(deps)
+	checks := []Check{claudeLoginSyncCheck(opts, status, err, now)}
+	if err == nil {
+		checks = append(checks, claudeWorkIntakeCheck(opts, status, now))
 	}
 	return checks
 }
 
-func claudeWorkIntakeCheck(opts Options) Check {
-	if opts.WorkIntakeProposalEnabled && opts.WorkIntakeProposalAdapter == "claude" {
-		return Check{Name: "claude-work-intake", Status: Warn, Detail: "work intake runs Claude with --bare, which needs an API key; the subscription login is not used for it"}
+func claudeWorkIntakeCheck(opts Options, status isolation.ClaudeLoginStatus, now time.Time) Check {
+	check := Check{Name: "claude-work-intake", Status: Warn}
+	switch {
+	case !opts.WorkIntakeProposalEnabled || opts.WorkIntakeProposalAdapter != "claude":
+		check.Status, check.Detail = Skip, "work intake with Claude is off"
+	case isolation.WorkIntakeClaudeLongLived(status, now):
+		check.Status, check.Detail = OK, "work intake uses the long-lived Claude login"
+	case status.Source == isolation.ClaudeLoginFile && !status.HasRefresh:
+		check.Status, check.Detail = Fail, "work intake cannot sign in: the long-lived Claude login has ended or lacks user:inference; renew it with: "+signInHint(opts)
+	case status.Source == isolation.ClaudeLoginFile:
+		check.Detail = "work intake does not use a refreshing Claude login; switch to a long-lived login with: " + signInHint(opts)
+	default:
+		check.Detail = "work intake with Claude needs a long-lived Claude login; an API key is not passed to work intake; sign in with: " + signInHint(opts)
 	}
-	return Check{Name: "claude-work-intake", Status: Skip, Detail: "work intake is off; work intake with Claude needs an API key, because the subscription login is not used for it"}
+	return check
 }
 
 func claudeLoginSyncCheck(opts Options, status isolation.ClaudeLoginStatus, err error, now time.Time) Check {

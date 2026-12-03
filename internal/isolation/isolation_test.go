@@ -203,6 +203,33 @@ func TestDockerWrapRejectsUnapprovedContainerEnvironment(t *testing.T) {
 	}
 }
 
+func TestDockerWrapAcceptsOnlyTheThreeWorkIntakeClaudeSwitches(t *testing.T) {
+	base := Policy{NetworkNone: true, RunnerID: "runner-1", AttemptID: "attempt-1", User: testJobUser}
+	for _, entry := range []string{
+		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
+	} {
+		p := base
+		p.Environment = []string{entry}
+		_, args, err := Docker{}.Wrap("claude", nil, p)
+		if err != nil {
+			t.Fatalf("%s rejected: %v", entry, err)
+		}
+		if !strings.Contains(strings.Join(args, " "), "-e "+entry+" ") {
+			t.Fatalf("docker args = %q", args)
+		}
+	}
+	for _, entry := range []string{
+		"CLAUDE_CODE_SIMPLE=1", "CLAUDE_CODE_OAUTH_TOKEN=x", "CLAUDE_CODE_DISABLE_OTHER=1", "CLAUDE_CODE_USE_BEDROCK=1",
+		"CLAUDE_CONFIG_DIR=/x", "ANTHROPIC_API_KEY=x", "ANTHROPIC_AUTH_TOKEN=x",
+	} {
+		p := base
+		p.Environment = []string{entry}
+		if _, _, err := (Docker{}).Wrap("claude", nil, p); err == nil {
+			t.Fatalf("container environment %q accepted", entry)
+		}
+	}
+}
+
 func TestDockerWrapForwardsTheNodeEnvironmentProxySwitch(t *testing.T) {
 	p := Policy{NetworkNone: true, RunnerID: "runner-1", AttemptID: "attempt-1", User: testJobUser, Environment: []string{"NODE_USE_ENV_PROXY=1"}}
 	_, args, err := Docker{}.Wrap("claude", nil, p)

@@ -22,61 +22,104 @@ import (
 
 const workIntakeProposalExecutionConfigDomain = "work_intake_proposal_model_execution_config.v1"
 
+func (generator *providerWorkIntakeProposalGenerator) currentTime() time.Time {
+	if generator.now != nil {
+		return generator.now()
+	}
+	return time.Now()
+}
+
+func (generator *providerWorkIntakeProposalGenerator) advertisedClaudeLogin() (provider.PromptOnlyClaudeLogin, error) {
+	if generator.cfg.WorkIntakeProposal.Adapter != "claude" {
+		return "", nil
+	}
+	status, err := isolation.HostClaudeLogin(generator.cfg.AgentEnvironment("claude"))
+	if err != nil {
+		return "", err
+	}
+	return promptOnlyClaudeLogin(isolation.WorkIntakeClaudeLongLived(status, generator.currentTime())), nil
+}
+
+func promptOnlyClaudeLogin(longLived bool) provider.PromptOnlyClaudeLogin {
+	if longLived {
+		return provider.PromptOnlyClaudeLoginLongLived
+	}
+	return ""
+}
+
 func (generator *providerWorkIntakeProposalGenerator) ModelExecutionConfigDigest(ctx context.Context) (string, error) {
+	material, err := generator.modelExecutionConfigMaterial(ctx)
+	if err != nil {
+		return "", err
+	}
+	return executionConfigDigest(material), nil
+}
+
+func executionConfigDigest(material []byte) string {
+	digest := sha256.Sum256(material)
+	return hex.EncodeToString(digest[:])
+}
+
+func (generator *providerWorkIntakeProposalGenerator) modelExecutionConfigMaterial(ctx context.Context) ([]byte, error) {
 	if generator.probeDocker == nil {
-		return "", fmt.Errorf("Docker isolation attestation is unavailable")
+		return nil, fmt.Errorf("Docker isolation attestation is unavailable")
 	}
 	dockerInfo := generator.probeDocker(ctx)
 	if !dockerInfo.Available || (!dockerInfo.Rootless && !dockerInfo.UsernsRemap) {
-		return "", fmt.Errorf("hardened Docker isolation is unavailable")
+		return nil, fmt.Errorf("hardened Docker isolation is unavailable")
 	}
 	if generator.attestNetwork == nil || generator.networkAttestation.ID == "" {
-		return "", fmt.Errorf("restricted Docker network attestation is unavailable")
+		return nil, fmt.Errorf("restricted Docker network attestation is unavailable")
 	}
 	if err := generator.attestNetwork(ctx, generator.networkAttestation); err != nil {
-		return "", err
+		return nil, err
 	}
 	if generator.attestEffectivePolicy == nil || generator.effectivePolicy.NetworkID == "" {
-		return "", fmt.Errorf("effective restricted egress policy attestation is unavailable")
+		return nil, fmt.Errorf("effective restricted egress policy attestation is unavailable")
 	}
 	if err := generator.attestEffectivePolicy(ctx, generator.effectivePolicy); err != nil {
-		return "", err
+		return nil, err
+	}
+	claudeLogin, err := generator.advertisedClaudeLogin()
+	if err != nil {
+		return nil, err
 	}
 	root, err := generator.preparePrivateExecutionRoot()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(root) }()
 	workspace := filepath.Join(root, "workspace")
 	privateConfig := filepath.Join(root, "config")
 	if err := os.Mkdir(workspace, 0o700); err != nil {
-		return "", err
+		return nil, err
 	}
 	if err := os.Mkdir(privateConfig, 0o700); err != nil {
-		return "", err
+		return nil, err
 	}
 	if err := safeio.AtomicWriteFile(privateConfig, "schema.json", []byte(workIntakeProposalOutputSchema), 0o600); err != nil {
-		return "", err
+		return nil, err
 	}
 	adapter, err := provider.For(generator.cfg.WorkIntakeProposal.Adapter)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	builder, ok := adapter.(promptOnlySpecBuilder)
 	if !ok {
-		return "", fmt.Errorf("adapter does not support prompt-only execution")
+		return nil, fmt.Errorf("adapter does not support prompt-only execution")
 	}
 	spec, err := builder.BuildPromptOnlySpec(provider.PromptOnlyParams{
 		ExecutionID: "execution-config", WorkDir: workspace, ConfigDir: privateConfig,
 		Prompt: "untrusted-input-on-stdin", SchemaPath: filepath.Join(privateConfig, "schema.json"),
-		OutputPath: filepath.Join(privateConfig, "result.json"),
-		BinaryPath: generator.cfg.ProviderBinaries[generator.cfg.WorkIntakeProposal.Adapter],
-		Model:      generator.cfg.WorkIntakeProposal.Model,
+		OutputPath:  filepath.Join(privateConfig, "result.json"),
+		BinaryPath:  generator.cfg.ProviderBinaries[generator.cfg.WorkIntakeProposal.Adapter],
+		Model:       generator.cfg.WorkIntakeProposal.Model,
+		ClaudeLogin: claudeLogin,
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return generator.modelExecutionConfigDigestForSpec(ctx, root, spec)
+	return generator.modelExecutionConfigMaterialForSpec(ctx, root, spec)
 }
 
 func (generator *providerWorkIntakeProposalGenerator) modelExecutionConfigDigestForSpec(
@@ -84,15 +127,27 @@ func (generator *providerWorkIntakeProposalGenerator) modelExecutionConfigDigest
 	executionRoot string,
 	spec supervisor.Spec,
 ) (string, error) {
+	material, err := generator.modelExecutionConfigMaterialForSpec(ctx, executionRoot, spec)
+	if err != nil {
+		return "", err
+	}
+	return executionConfigDigest(material), nil
+}
+
+func (generator *providerWorkIntakeProposalGenerator) modelExecutionConfigMaterialForSpec(
+	ctx context.Context,
+	executionRoot string,
+	spec supervisor.Spec,
+) ([]byte, error) {
 	if generator.probeDocker == nil {
-		return "", fmt.Errorf("Docker isolation attestation is unavailable")
+		return nil, fmt.Errorf("Docker isolation attestation is unavailable")
 	}
 	dockerInfo := generator.probeDocker(ctx)
 	if !dockerInfo.Available || (!dockerInfo.Rootless && !dockerInfo.UsernsRemap) {
-		return "", fmt.Errorf("hardened Docker isolation is unavailable")
+		return nil, fmt.Errorf("hardened Docker isolation is unavailable")
 	}
 	if err := generator.userMapping.Validate(); err != nil {
-		return "", fmt.Errorf("the Docker job user is unresolved: %w", err)
+		return nil, fmt.Errorf("the Docker job user is unresolved: %w", err)
 	}
 	versionRunner := generator.runVersion
 	if versionRunner == nil {
@@ -102,11 +157,11 @@ func (generator *providerWorkIntakeProposalGenerator) modelExecutionConfigDigest
 	}
 	version, err := versionRunner(ctx, spec.Command)
 	if err != nil {
-		return "", fmt.Errorf("read consultation adapter version: %w", err)
+		return nil, fmt.Errorf("read consultation adapter version: %w", err)
 	}
 	version = strings.TrimSpace(version)
 	if version == "" || len(version) > 4096 || strings.ContainsRune(version, '\x00') {
-		return "", fmt.Errorf("consultation adapter returned an invalid version")
+		return nil, fmt.Errorf("consultation adapter returned an invalid version")
 	}
 	args := make([]string, len(spec.Args))
 	for index, argument := range spec.Args {
@@ -120,7 +175,7 @@ func (generator *providerWorkIntakeProposalGenerator) modelExecutionConfigDigest
 	)
 	dockerCommand, dockerArgs, err := (isolation.Docker{}).Wrap(spec.Command, spec.Args, policy)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	for index, argument := range dockerArgs {
 		dockerArgs[index] = strings.ReplaceAll(argument, executionRoot, "$EXECUTION_ROOT")
@@ -177,12 +232,7 @@ func (generator *providerWorkIntakeProposalGenerator) modelExecutionConfigDigest
 		DockerCommand:         dockerCommand, DockerArgs: dockerArgs,
 		OutputSchemaDigest: hex.EncodeToString(schemaDigest[:]), StrictEmptyMCPDigest: emptyMCPDigest,
 	}
-	material, err := json.Marshal(descriptor)
-	if err != nil {
-		return "", err
-	}
-	digest := sha256.Sum256(material)
-	return hex.EncodeToString(digest[:]), nil
+	return json.Marshal(descriptor)
 }
 
 func (generator *providerWorkIntakeProposalGenerator) workIntakeProposalIsolationPolicy(
