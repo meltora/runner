@@ -152,6 +152,35 @@ func TestClaudeSetupTokenWritesTheLongLivedLogin(t *testing.T) {
 	}
 }
 
+func fakeColumnMovesTokenFrame(token string) string {
+	return "printf '\\033[?2026h\\033[2K\\r\\n\\033[2K\\033[1G\\342\\234\\223\\033[3GLong-lived\\033[14Gauthentication\\033[29Gtoken\\033[35Gcreated\\r\\n'\n" +
+		"printf '\\033[2K\\r\\n\\033[2K\\033[1GYour\\033[6GOAuth\\033[12Gtoken\\033[18G(valid\\033[25Gfor\\033[29G1\\033[31Gyear):\\r\\n\\033[2K\\r\\n'\n" +
+		"printf '\\033[2K\\033[41G%s\\033[1G%s\\r\\n' '" + token[40:80] + "' '" + token[:40] + "'\n" +
+		"printf '\\033[2K%s\\r\\n\\033[2K\\r\\n' '" + token[80:] + "'\n" +
+		"printf '\\033[2K\\033[1GStore\\033[7Gthis\\033[12Gtoken\\033[18Gsecurely.\\r\\n\\033[?2026l'\n"
+}
+
+func TestClaudeSetupTokenReadsAFrameDrawnWithColumnMoves(t *testing.T) {
+	t.Parallel()
+	h := newSetupTokenHarness(t)
+	script := fakeSetupTokenScript(t, fakeColumnMovesTokenFrame(fakeSetupTokenValue)+"sleep 30\n")
+	if code := h.run(t, script, time.Minute); code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, h.stdout.String(), h.stderr.String())
+	}
+	h.assertNothingLeaked(t)
+	got, err := os.ReadFile(filepath.Join(h.loginDir, ".credentials.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := claudelogin.LongLivedCredentials(fakeSetupTokenValue, fakeSetupTokenNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatal("the saved login does not hold the token the frame showed")
+	}
+}
+
 func TestClaudeSetupTokenResetsTheTerminalColourBeforeItsFinalLine(t *testing.T) {
 	t.Parallel()
 	h := newSetupTokenHarness(t)

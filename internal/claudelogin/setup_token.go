@@ -1,31 +1,30 @@
 package claudelogin
 
 import (
-	"bytes"
 	"errors"
 	"io"
 	"strings"
 )
 
-const maxSetupTokenCollected = 256 * 1024
+const maxSetupTokenAfterHiding = 256 * 1024
 
 var (
 	ErrSetupTokenNotShown = errors.New("the sign-in did not show a long-lived token")
 
-	setupTokenSuccessMarker = []byte("Long-lived authentication token created")
-	setupTokenIntroMarker   = "Your OAuth token (valid for" // #nosec G101 -- output marker text, not a credential
+	setupTokenSuccessMarker = "Long-livedauthenticationtokencreated"
+	setupTokenIntroMarker   = "YourOAuth"
 	setupTokenIntroEnd      = "):"
-	setupTokenStoreMarker   = "Store this token securely"
-	setupTokenSecretPrefix  = []byte("sk-ant-")
-	setupTokenHiddenText    = []byte("[hidden]")
+	setupTokenStoreMarker   = "Storethis"
+	setupTokenSecretPrefix  = "sk-ant-"
+	setupTokenHiddenText    = "[hidden]"
+	setupTokenClearBelow    = "\r\x1b[J"
 )
 
 type SetupTokenCapture struct {
-	forward    io.Writer
-	pending    []byte
-	hidden     bool
-	collecting bool
-	collected  []byte
+	forward     io.Writer
+	screen      terminalScreen
+	hiding      bool
+	afterHiding int
 }
 
 func NewSetupTokenCapture(forward io.Writer) *SetupTokenCapture {
@@ -33,137 +32,101 @@ func NewSetupTokenCapture(forward io.Writer) *SetupTokenCapture {
 }
 
 func (c *SetupTokenCapture) Write(p []byte) (int, error) {
-	if c.collecting {
-		c.collect(p)
+	if c.hiding {
+		c.feedHidden(p)
 		return len(p), nil
 	}
-	c.pending = append(c.pending, p...)
-	if index := bytes.Index(c.pending, setupTokenSuccessMarker); index >= 0 {
-		c.forwardVisible(c.pending[:index])
-		c.collecting = true
-		c.collect(c.pending[index:])
-		c.pending = nil
+	for index, value := range p {
+		if !c.screen.put(value) {
+			continue
+		}
+		secret := c.screen.rowContains(setupTokenSecretPrefix)
+		if !secret && !c.screen.rowContains(setupTokenSuccessMarker) && !c.screen.rowContains(setupTokenIntroMarker) {
+			continue
+		}
+		c.hiding = true
+		ending := c.screen.modes.restore() + setupTokenClearBelow
+		if secret {
+			ending = c.screen.modes.restore() + setupTokenHiddenText
+		}
+		_, _ = c.forward.Write(append(append([]byte(nil), p[:index]...), ending...))
+		c.feedHidden(p[index+1:])
 		return len(p), nil
 	}
-	keep := heldMarkerPrefix(c.pending)
-	c.forwardVisible(c.pending[:len(c.pending)-keep])
-	c.pending = append([]byte(nil), c.pending[len(c.pending)-keep:]...)
+	if len(p) > 0 {
+		_, _ = c.forward.Write(p)
+	}
 	return len(p), nil
 }
 
-func (c *SetupTokenCapture) Flush() {
-	if c.collecting || len(c.pending) == 0 {
-		return
-	}
-	c.forwardVisible(c.pending)
-	c.pending = nil
-}
-
-func (c *SetupTokenCapture) Token() (string, error) {
-	if !c.collecting {
-		return "", ErrSetupTokenNotShown
-	}
-	text := string(StripTerminalControls(c.collected))
-	start := strings.Index(text, setupTokenIntroMarker)
-	if start < 0 {
-		return "", ErrSetupTokenNotShown
-	}
-	text = text[start+len(setupTokenIntroMarker):]
-	introEnd := strings.Index(text, setupTokenIntroEnd)
-	if introEnd < 0 {
-		return "", ErrSetupTokenNotShown
-	}
-	text = text[introEnd+len(setupTokenIntroEnd):]
-	end := strings.Index(text, setupTokenStoreMarker)
-	if end < 0 {
-		return "", ErrSetupTokenNotShown
-	}
-	var token strings.Builder
-	for line := range strings.SplitSeq(text[:end], "\n") {
-		token.WriteString(strings.Trim(line, " "))
-	}
-	if err := CheckSetupToken(token.String()); err != nil {
-		return "", err
-	}
-	return token.String(), nil
-}
-
-func (c *SetupTokenCapture) collect(p []byte) {
-	room := maxSetupTokenCollected - len(c.collected)
+func (c *SetupTokenCapture) feedHidden(p []byte) {
+	room := maxSetupTokenAfterHiding - c.afterHiding
 	if room <= 0 {
 		return
 	}
-	c.collected = append(c.collected, p[:min(room, len(p))]...)
+	p = p[:min(room, len(p))]
+	c.afterHiding += len(p)
+	c.screen.write(p)
 }
 
-func (c *SetupTokenCapture) forwardVisible(p []byte) {
-	if c.hidden || len(p) == 0 {
-		return
+func (c *SetupTokenCapture) Token() (string, error) {
+	rows, found := lastTokenRows(c.screen.lines())
+	if !found {
+		return "", ErrSetupTokenNotShown
 	}
-	if index := bytes.Index(p, setupTokenSecretPrefix); index >= 0 {
-		c.hidden = true
-		_, _ = c.forward.Write(append(append([]byte(nil), p[:index]...), setupTokenHiddenText...))
-		return
+	token, err := joinTokenRows(rows)
+	if err != nil {
+		return "", err
 	}
-	_, _ = c.forward.Write(p)
+	if err := CheckSetupToken(token); err != nil {
+		return "", err
+	}
+	return token, nil
 }
 
-func heldMarkerPrefix(pending []byte) int {
-	longest := 0
-	for _, marker := range [][]byte{setupTokenSuccessMarker, setupTokenSecretPrefix} {
-		for size := min(len(marker)-1, len(pending)); size > longest; size-- {
-			if bytes.HasSuffix(pending, marker[:size]) {
-				longest = size
-				break
-			}
-		}
-	}
-	return longest
-}
-
-func StripTerminalControls(data []byte) []byte {
-	out := make([]byte, 0, len(data))
-	for index := 0; index < len(data); index++ {
-		value := data[index]
+func lastTokenRows(lines []string) ([]string, bool) {
+	var rows, last []string
+	found, intro, introEnded := false, false, false
+	for _, line := range lines {
+		text := strings.Trim(line, " ")
+		compact := strings.ReplaceAll(text, " ", "")
 		switch {
-		case value == 0x1b:
-			index = skipEscape(data, index)
-		case value == '\r' || value == '\n':
-			out = append(out, '\n')
-		case value == '\t':
-			out = append(out, ' ')
-		case value < 0x20 || value == 0x7f:
-		default:
-			out = append(out, value)
+		case strings.HasPrefix(compact, setupTokenIntroMarker):
+			intro, introEnded, rows = true, strings.HasSuffix(text, setupTokenIntroEnd), nil
+		case intro && !introEnded:
+			introEnded = strings.HasSuffix(text, setupTokenIntroEnd)
+		case intro && strings.HasPrefix(compact, setupTokenStoreMarker):
+			found, intro, last = true, false, rows
+		case intro:
+			rows = append(rows, text)
 		}
 	}
-	return out
+	return last, found
 }
 
-func skipEscape(data []byte, index int) int {
-	if index+1 >= len(data) {
-		return index
+func joinTokenRows(rows []string) (string, error) {
+	for len(rows) > 0 && rows[0] == "" {
+		rows = rows[1:]
 	}
-	switch data[index+1] {
-	case '[':
-		for next := index + 2; next < len(data); next++ {
-			if data[next] >= 0x40 && data[next] <= 0x7e {
-				return next
-			}
-		}
-		return len(data)
-	case ']', 'P', 'X', '^', '_':
-		for next := index + 2; next < len(data); next++ {
-			if data[next] == 0x07 {
-				return next
-			}
-			if data[next] == 0x1b && next+1 < len(data) && data[next+1] == '\\' {
-				return next + 1
-			}
-		}
-		return len(data)
-	case '(', ')', '*', '+', '#', '%':
-		return min(index+2, len(data))
+	for len(rows) > 0 && rows[len(rows)-1] == "" {
+		rows = rows[:len(rows)-1]
 	}
-	return index + 1
+	if len(rows) == 0 {
+		return "", ErrInvalidSetupToken
+	}
+	for index, row := range rows {
+		if row == "" || len(row) > len(rows[0]) || (index < len(rows)-1 && len(row) != len(rows[0])) {
+			return "", ErrInvalidSetupToken
+		}
+	}
+	token := strings.Join(rows, "")
+	if !strings.HasPrefix(token, setupTokenSecretPrefix) {
+		return "", ErrInvalidSetupToken
+	}
+	for _, glyph := range token {
+		if !(glyph >= 'a' && glyph <= 'z' || glyph >= 'A' && glyph <= 'Z' || glyph >= '0' && glyph <= '9' || glyph == '-' || glyph == '_') {
+			return "", ErrInvalidSetupToken
+		}
+	}
+	return token, nil
 }

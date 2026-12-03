@@ -164,7 +164,6 @@ func readSetupToken(master io.Reader, stdout io.Writer, outcome chan<- setupToke
 			}
 		}
 		if err != nil {
-			capture.Flush()
 			token, tokenErr := capture.Token()
 			outcome <- setupTokenOutcome{token: token, err: tokenErr}
 			return
