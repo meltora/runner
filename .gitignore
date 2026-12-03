@@ -4,6 +4,7 @@ dist/
 /meltora-runner
 /meltora-runner-updater
 /mock-cp
+/packaging/updater.yaml
 *.db
 *.db-wal
 *.db-shm
