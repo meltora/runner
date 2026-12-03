@@ -691,7 +691,9 @@ install_updater_config() {
             true|false) ;;
             *) fail "the shipped updater.yaml has no valid enabled value" ;;
         esac
-        with_enabled "$shipped" "$enabled" | replace_update_file updater.yaml
+        rendered=$(with_enabled "$shipped" "$enabled") || fail "could not render the updater configuration from $shipped"
+        [ -n "$rendered" ] || fail "the rendered updater configuration from $shipped is empty"
+        printf '%s\n' "$rendered" | replace_update_file updater.yaml
     fi
     chown "root:$RUNNER_USER" "$path"
     chmod 0640 "$path"
@@ -1610,6 +1612,21 @@ install_runner() {
     fi
 }
 
+check_shipped_updater_config() {
+    shipped="$SCRIPT_DIR/updater.yaml"
+    if [ ! -f "$shipped" ] || [ -L "$shipped" ]; then
+        fail "packaging/updater.yaml is missing next to install.sh, so the updater configuration cannot be installed; nothing was changed. A source checkout ships only packaging/updater.yaml.tmpl: render it first with sh packaging/scripts/render-updater-config.sh packaging/updater.yaml.tmpl production false https://updates.meltora.dev > packaging/updater.yaml"
+    fi
+    if grep -q '__MELTORA_RUNNER_UPDATE_' "$shipped" || [ -z "$(yaml_value channel "$shipped")" ]; then
+        fail "packaging/updater.yaml is not a rendered updater configuration; nothing was changed. Render it with sh packaging/scripts/render-updater-config.sh"
+    fi
+    case "$(yaml_value enabled "$shipped")" in
+        true|false) ;;
+        *) fail "packaging/updater.yaml is not a rendered updater configuration (enabled must be true or false); nothing was changed. Render it with sh packaging/scripts/render-updater-config.sh" ;;
+    esac
+}
+
+check_shipped_updater_config
 check_rootless_prerequisites
 
 trap on_exit EXIT HUP INT TERM

@@ -118,6 +118,18 @@ sudoedit /etc/meltora-runner/config.yaml
 [configuration.md](configuration.md#job_image)). The bootstrap script passes
 them on from `MELTORA_RUNNER_AUTO_UPDATE=off` and `MELTORA_RUNNER_JOB_IMAGE`.
 
+A release archive ships a rendered `packaging/updater.yaml`. A source checkout
+has only `packaging/updater.yaml.tmpl`, so render it before running
+`install.sh` from the checkout:
+
+```sh
+sh packaging/scripts/render-updater-config.sh packaging/updater.yaml.tmpl \
+  production false https://updates.meltora.dev > packaging/updater.yaml
+```
+
+Without a rendered file, or with one that still holds template placeholders,
+`install.sh` stops before it changes anything on the host.
+
 The packaged Linux install uses these paths:
 
 ```text

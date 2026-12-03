@@ -693,4 +693,40 @@ run_installer --version 2.0.0 >/dev/null
 [ ! -e "$HERDR_UNIT" ] && [ ! -e "$HERDR_DROPIN" ] || fail 'a reinstall brought back herdr files that were removed'
 [ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail 'reinstalling after herdr was removed changed the host'
 
+TEMPLATE_PACKAGE="$TEST_ROOT/template-package"
+fake_package "$TEMPLATE_PACKAGE" production true
+rm "$TEMPLATE_PACKAGE/packaging/updater.yaml"
+cp "$REPO_ROOT/packaging/updater.yaml.tmpl" "$TEMPLATE_PACKAGE/packaging/updater.yaml.tmpl"
+run_package_installer() {
+    package=$1
+    shift
+    PATH="$FAKE_BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
+    DESTDIR="$TARGET" \
+    sh "$package/packaging/install.sh" "$@" "$PAYLOAD/meltora-runner" "$PAYLOAD/meltora-runner-updater"
+}
+for host in fresh-no-updater upgrade-no-updater; do
+    new_host "$host"
+    if [ "$host" = upgrade-no-updater ]; then
+        run_installer --version 1.2.3 >/dev/null
+    fi
+    BEFORE=$(fake_snapshot "$TARGET")
+    if OUTPUT=$(run_package_installer "$TEMPLATE_PACKAGE" --no-auto-update --version 2.0.0 2>&1); then
+        fail "$host: installer ran without a shipped updater.yaml"
+    fi
+    assert_output_line "$OUTPUT" "error: packaging/updater.yaml is missing next to install.sh, so the updater configuration cannot be installed; nothing was changed. A source checkout ships only packaging/updater.yaml.tmpl: render it first with sh packaging/scripts/render-updater-config.sh packaging/updater.yaml.tmpl production false https://updates.meltora.dev > packaging/updater.yaml" "$host"
+    [ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail "$host: a missing updater.yaml changed the host"
+done
+
+BROKEN_PACKAGE="$TEST_ROOT/broken-package"
+fake_package "$BROKEN_PACKAGE" production true
+sed -i.bak 's/^enabled:.*$/enabled: __MELTORA_RUNNER_UPDATE_ENABLED__/' "$BROKEN_PACKAGE/packaging/updater.yaml"
+rm -f "$BROKEN_PACKAGE/packaging/updater.yaml.bak"
+new_host unrendered-updater
+BEFORE=$(fake_snapshot "$TARGET")
+if OUTPUT=$(run_package_installer "$BROKEN_PACKAGE" --version 2.0.0 2>&1); then
+    fail 'installer ran with an unrendered updater.yaml'
+fi
+printf '%s\n' "$OUTPUT" | grep -Fq 'error: packaging/updater.yaml is not a rendered updater configuration' || fail "an unrendered updater.yaml gave no clear error: $OUTPUT"
+[ "$(fake_snapshot "$TARGET")" = "$BEFORE" ] || fail 'an unrendered updater.yaml changed the host'
+
 printf 'service installation tests passed\n'

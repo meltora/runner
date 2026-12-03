@@ -24,6 +24,13 @@
 
 ### Fixed
 
+- `install.sh` run from a source checkout, which has only
+  `packaging/updater.yaml.tmpl`, replaced `/etc/meltora-runner/updater.yaml`
+  with an empty file: the failed `sed` was hidden inside a pipeline. The
+  installer now stops before changing the host when `packaging/updater.yaml`
+  is missing or not rendered, says how to render it, and checks the rendered
+  configuration before writing it. A host already hit needs the rendered file
+  installed as `root:meltora-runner` 0640 and both services restarted.
 - Re-running `configure` dropped `provider_api_keys` from
   `runner.local.yaml`, so a runner set up with an API key lost it. `configure`
   now keeps the saved API keys.

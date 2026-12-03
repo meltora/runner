@@ -2440,3 +2440,16 @@ Part 3 committed as `06e5565`. The reviewer's side finding reproduced: `starting
 - Fix: `startingLocal` keeps `ProviderAPIKeys`. Every other `Local` field was already carried.
 - Docs: the host-kept list in `docs/configuration.md` names `provider_api_keys`; CHANGELOG has a Fixed entry.
 - Checks: `go test -race ./cmd/meltora-runner/` 375 passed; `go vet ./...` OK; gofmt clean.
+
+## Live sitting binary (3 December 2026)
+
+rc.2 was never installed, so the whole live sitting runs on 0.5.3-rc.3 built from `91fba28` (runner sha256 `de6d45cb45f6de788743f98393cc6021391bee83d7dc15ef44b713cc10987822`, updater `81741b0afd84642ee8daea9a6c607d8192eaf1a5c6b80f7374a2d45d9c57d7d4`, trust roots `844b93fc…`). Order: L1–L6, L-Q7, H1–H3, L7 last. Before H1 the owner copies herdr from `~/.local/bin/herdr` to the root-owned `/usr/local/bin/herdr`, because the configure offer refuses a binary under `/home`.
+
+## INSTALL-EMPTY-UPDATER-CONFIG (3 December 2026)
+
+Found in step 0 of the live sitting: the owner ran `sudo sh packaging/install.sh --no-auto-update --version 0.5.3-rc.3 …` from the worktree. A source checkout has only `packaging/updater.yaml.tmpl`, so `sed` printed "can't read …/packaging/updater.yaml" twice. In `install_updater_config`, `with_enabled "$shipped" "$enabled" | replace_update_file updater.yaml` hid the `sed` failure, the pipeline's status was the successful write, and `/etc/meltora-runner/updater.yaml` became empty. The report line showed "automatic updates: off" without a channel. The master is repairing the host with a rendered file.
+
+- Failing test first, in `packaging/tests/install_test.sh`: a package with only `updater.yaml.tmpl`, on a fresh host and on an upgrade from 1.2.3, must fail with the render instruction and leave `fake_snapshot` unchanged. A package whose `updater.yaml` still holds `__MELTORA_RUNNER_UPDATE_ENABLED__` must fail the same way. Before the fix the installer succeeded on the fresh host.
+- Fix in `packaging/install.sh`: `check_shipped_updater_config` runs before any change (next to `check_rootless_prerequisites`). It refuses a missing or symlinked `updater.yaml`, a file with a `__MELTORA_RUNNER_UPDATE_` placeholder or no `channel`, and an `enabled` other than `true` or `false`, and says nothing was changed. `install_updater_config` renders into a variable, fails when `sed` fails or the result is empty, and only then writes.
+- Docs: `docs/operations.md` explains how to render `updater.yaml` for a source-checkout install. CHANGELOG has a Fixed entry with the host repair.
+- Checks: every `packaging/tests/*_test.sh` passes, except `release_artifacts_test.sh`, which needs a built release archive in `dist/` and does not run in a worktree.
