@@ -21,6 +21,17 @@
   last reported, even if free memory has dropped since then.
 - `doctor` has a `host-memory` check, and `status` shows where the runner read
   its memory from.
+- On a packaged install `configure` offers to run herdr as a service, so people
+  in the `meltora-runner-viewers` group can watch jobs live with
+  `HERDR_SOCKET_PATH=/run/meltora-runner-herdr/herdr.sock herdr`. A viewer can
+  also type into a job's terminal. `--no-herdr` skips the question,
+  `--remove-herdr` removes the service, and `--supervisor` picks `auto`,
+  `herdr`, `tmux` or `direct`. `doctor` checks the herdr service, its sockets
+  and the viewers group.
+- `configure --no-doctor` saves the configuration without running the host
+  checks, prints that the checks were skipped and which `doctor` command to
+  run, and exits 0. Without the flag `configure` still runs `doctor` and
+  fails when a check fails.
 
 ### Fixed
 
@@ -86,10 +97,6 @@
 - Every configuration fetch sends the `Meltora-Runner-Features` header with
   `job_network_provider_proxy`, so the Meltora app can choose `provider_proxy`
   on the first `configure`, before the runner has sent a capability report.
-- `configure --no-doctor` saves the configuration without running the host
-  checks, prints that the checks were skipped and which `doctor` command to
-  run, and exits 0. Without the flag `configure` still runs `doctor` and
-  fails when a check fails.
 
 ### Fixed
 
