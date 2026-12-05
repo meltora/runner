@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -142,7 +143,7 @@ type GatewayImageEngine interface {
 }
 
 func EnsureGatewayImage(ctx context.Context, engine GatewayImageEngine, executable string) (string, error) {
-	file, err := os.Open(executable)
+	file, err := os.Open(filepath.Clean(executable))
 	if err != nil {
 		return "", fmt.Errorf("open runner executable: %w", err)
 	}

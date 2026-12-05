@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	RefreshTokenEnv = "CLAUDE_CODE_OAUTH_REFRESH_TOKEN"
+	RefreshTokenEnv = "CLAUDE_CODE_OAUTH_REFRESH_TOKEN" // #nosec G101 -- environment variable name, not a credential
 	RefreshScopeEnv = "CLAUDE_CODE_OAUTH_SCOPES"
 
 	maxRefreshTokenBytes = 4096

@@ -42,7 +42,7 @@ func (cli DockerCLI) run(ctx context.Context, args ...string) (string, error) {
 }
 
 func (cli DockerCLI) runWithInput(ctx context.Context, input io.Reader, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := exec.CommandContext(ctx, "docker", args...) // #nosec G204 -- fixed docker program with internally built arguments and no shell
 	cmd.Env = isolation.DockerEnvironment()
 	cmd.Stdin = input
 	output := &tailBuffer{limit: dockerOutputLimit}

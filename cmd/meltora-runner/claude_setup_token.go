@@ -66,7 +66,7 @@ func runClaudeSetupToken(args []string, deps setupTokenDependencies) int {
 		_ = slave.Close()
 		return claudeSetupTokenFailure(deps.stderr, "the sign-in could not prepare its scratch directory")
 	}
-	cmd := exec.Command(deps.command[0], deps.command[1:]...)
+	cmd := exec.Command(deps.command[0], deps.command[1:]...) // #nosec G204 -- fixed claude setup-token argv; tests inject a fake command
 	cmd.Env = setupTokenEnvironment(deps.scratchDir, configDir)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}

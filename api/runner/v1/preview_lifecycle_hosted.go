@@ -101,7 +101,7 @@ func PreviewHostedLifecycleResourceBindingDigest(operation PreviewLifecycleOpera
 
 func PreviewHostedLifecycleOperationDigest(operation PreviewLifecycleOperation) string {
 	material := previewHostedLifecycleBindingMaterial(operation)
-	material["schema_version"] = previewCanonicalInteger(uint64(operation.SchemaVersion))
+	material["schema_version"] = previewCanonicalSignedInteger(operation.SchemaVersion)
 	material["preview_lifecycle_effect_id"] = operation.PreviewLifecycleEffectID
 	material["preview_lifecycle_effect_revision"] = previewCanonicalInteger(operation.PreviewLifecycleEffectRevision)
 	material["preview_lifecycle_operation_id"] = operation.PreviewLifecycleOperationID

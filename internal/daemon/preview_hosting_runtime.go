@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"math"
 	"time"
 
 	v1 "github.com/example/app-runner/api/runner/v1"
@@ -43,7 +44,11 @@ func (d *Daemon) previewHostMemoryBudgetMB() int {
 	if d.hostMemory != nil {
 		total = d.hostMemory
 	}
-	return int(total() / 2 / (1 << 20))
+	budget := total() / 2 / (1 << 20)
+	if budget > math.MaxInt {
+		return math.MaxInt
+	}
+	return int(budget)
 }
 
 func (d *Daemon) previewHostNow() time.Time {

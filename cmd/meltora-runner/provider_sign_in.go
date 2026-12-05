@@ -139,14 +139,14 @@ func runProviderSignInContainer(ctx context.Context, request providerSignInReque
 	if err := os.MkdirAll(request.loginDir, 0o700); err != nil {
 		return fmt.Errorf("create the login folder: %w", err)
 	}
-	if err := os.Chmod(request.loginDir, 0o700); err != nil {
+	if err := os.Chmod(request.loginDir, 0o700); err != nil { // #nosec G302 -- a directory needs the owner execute bit; 0700 is owner-only
 		return fmt.Errorf("protect the login folder: %w", err)
 	}
 	containerUser, err := dockerSignInUser(ctx)
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "docker", providerSignInArguments(spec, request.image, request.loginDir, containerUser, runnerExecutable)...)
+	cmd := exec.CommandContext(ctx, "docker", providerSignInArguments(spec, request.image, request.loginDir, containerUser, runnerExecutable)...) // #nosec G204 -- fixed docker program with internally built arguments and no shell
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = request.stdin, request.stdout, request.stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("the %s sign-in did not finish: %w", providerDisplayName(request.provider), err)

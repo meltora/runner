@@ -146,7 +146,7 @@ func PreviewDeployResultDigests(authority PreviewDeployResultAuthority) (resourc
 
 func previewDeployOperationDigest(input previewDeployDigestInput) string {
 	material := previewDeployBindingMaterial(input)
-	material["schema_version"] = previewCanonicalInteger(uint64(input.authority.SchemaVersion))
+	material["schema_version"] = previewCanonicalSignedInteger(input.authority.SchemaVersion)
 	material["preview_deploy_effect_id"] = input.authority.PreviewDeployEffectID
 	material["preview_deploy_effect_revision"] = previewCanonicalInteger(input.authority.PreviewDeployEffectRevision)
 	material["preview_deploy_operation_id"] = input.authority.PreviewDeployOperationID
@@ -177,6 +177,10 @@ func PreviewCanonicalDigest(value any) string {
 
 func previewCanonicalInteger(value uint64) json.Number {
 	return json.Number(strconv.FormatUint(value, 10))
+}
+
+func previewCanonicalSignedInteger(value int) json.Number {
+	return json.Number(strconv.Itoa(value))
 }
 
 func previewCanonicalBlueprint(blueprint PreviewObservationBlueprint) map[string]any {

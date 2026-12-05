@@ -13,7 +13,7 @@ var (
 	ErrSetupTokenNotShown = errors.New("the sign-in did not show a long-lived token")
 
 	setupTokenSuccessMarker = []byte("Long-lived authentication token created")
-	setupTokenIntroMarker   = "Your OAuth token (valid for"
+	setupTokenIntroMarker   = "Your OAuth token (valid for" // #nosec G101 -- output marker text, not a credential
 	setupTokenIntroEnd      = "):"
 	setupTokenStoreMarker   = "Store this token securely"
 	setupTokenSecretPrefix  = []byte("sk-ant-")

@@ -106,7 +106,10 @@ func New(cfg Config, deps Dependencies) (*Docker, error) {
 }
 
 func (d *Docker) Capability() v1.PreviewHostingCapability {
-	maxExtension := uint64(d.cfg.MaxExtension.Milliseconds())
+	maxExtension := uint64(0)
+	if milliseconds := d.cfg.MaxExtension.Milliseconds(); milliseconds > 0 {
+		maxExtension = uint64(milliseconds)
+	}
 	return v1.PreviewHostingCapability{
 		ProtocolVersion: v1.PreviewHostingProtocolVersion,
 		MaxConcurrent:   d.cfg.MaxConcurrent,

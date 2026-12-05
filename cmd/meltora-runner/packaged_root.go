@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"strings"
@@ -101,24 +102,47 @@ func waitForPackagedService(deps packagedRootDependencies) error {
 }
 
 func runSystemctl(args ...string) (string, error) {
-	out, err := exec.Command("systemctl", args...).CombinedOutput()
+	out, err := exec.Command("systemctl", args...).CombinedOutput() // #nosec G204 -- fixed systemctl program with internally built arguments and no shell
 	return strings.TrimSpace(string(out)), err
 }
 
-func serviceCredential(account serviceAccount) *syscall.Credential {
+func serviceCredential(account serviceAccount) (*syscall.Credential, error) {
 	groups := make([]uint32, 0, len(account.groups))
 	for _, group := range account.groups {
-		groups = append(groups, uint32(group))
+		id, err := credentialID(group)
+		if err != nil {
+			return nil, err
+		}
+		groups = append(groups, id)
 	}
-	return &syscall.Credential{Uid: uint32(account.uid), Gid: uint32(account.gid), Groups: groups}
+	uid, err := credentialID(account.uid)
+	if err != nil {
+		return nil, err
+	}
+	gid, err := credentialID(account.gid)
+	if err != nil {
+		return nil, err
+	}
+	return &syscall.Credential{Uid: uid, Gid: gid, Groups: groups}, nil
+}
+
+func credentialID(id int) (uint32, error) {
+	if id < 0 || id > math.MaxUint32 {
+		return 0, fmt.Errorf("the %s account id %d is outside the 32-bit range", packagedServiceUser, id)
+	}
+	return uint32(id), nil
 }
 
 func runAsServiceUser(install packagedInstall, argv, env []string) error {
-	cmd := exec.Command(argv[0], argv[1:]...)
+	credential, err := serviceCredential(install.account)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(argv[0], argv[1:]...) // #nosec G204 -- argv[0] is the resolved packaged runner executable and argv is passed without a shell
 	cmd.Env = env
 	cmd.Dir = packagedHome
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: serviceCredential(install.account)}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: credential}
 	return cmd.Run()
 }
 
@@ -135,5 +159,5 @@ func execAsServiceUser(install packagedInstall, argv, env []string) error {
 	if err := syscall.Setuid(install.account.uid); err != nil {
 		return fmt.Errorf("switch to the %s user: %w", packagedServiceUser, err)
 	}
-	return syscall.Exec(argv[0], argv, env)
+	return syscall.Exec(argv[0], argv, env) // #nosec G204 -- argv[0] is the resolved packaged runner executable and argv is passed without a shell
 }

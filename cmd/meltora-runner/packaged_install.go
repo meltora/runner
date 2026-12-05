@@ -65,11 +65,11 @@ func lookupServiceAccount(name string) (serviceAccount, error) {
 	if err != nil {
 		return serviceAccount{}, err
 	}
-	uid, err := strconv.Atoi(account.Uid)
+	uid, err := parseAccountID(account.Uid)
 	if err != nil {
 		return serviceAccount{}, err
 	}
-	gid, err := strconv.Atoi(account.Gid)
+	gid, err := parseAccountID(account.Gid)
 	if err != nil {
 		return serviceAccount{}, err
 	}
@@ -79,13 +79,21 @@ func lookupServiceAccount(name string) (serviceAccount, error) {
 	}
 	groups := make([]int, 0, len(ids))
 	for _, id := range ids {
-		value, err := strconv.Atoi(id)
+		value, err := parseAccountID(id)
 		if err != nil {
 			return serviceAccount{}, err
 		}
 		groups = append(groups, value)
 	}
 	return serviceAccount{uid: uid, gid: gid, groups: groups}, nil
+}
+
+func parseAccountID(value string) (int, error) {
+	id, err := strconv.ParseUint(value, 10, 32)
+	if err != nil {
+		return 0, err
+	}
+	return int(id), nil
 }
 
 type packagedInstall struct {

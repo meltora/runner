@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"sort"
 	"sync"
@@ -219,9 +220,9 @@ func resetFrame(id uint32, code ResetCode) Frame {
 	return Frame{Type: FrameReset, StreamID: id, Payload: []byte{byte(code)}}
 }
 
-func windowFrame(id uint32, credit int64) Frame {
+func windowFrame(id uint32, credit uint32) Frame {
 	payload := make([]byte, 4)
-	binary.BigEndian.PutUint32(payload, uint32(credit))
+	binary.BigEndian.PutUint32(payload, credit)
 	return Frame{Type: FrameWindow, StreamID: id, Payload: payload}
 }
 
@@ -467,9 +468,16 @@ func (s *Session) grantLocked(st *stream) {
 	if !st.open || st.closed || st.gatewayEnded || st.ungranted < creditGrantThreshold || s.unconsumed >= TunnelCreditCap {
 		return
 	}
-	s.sendLocked(windowFrame(st.id, st.ungranted))
-	st.recvWindow += st.ungranted
-	st.ungranted = 0
+	credit := st.ungranted
+	if credit > math.MaxUint32 {
+		credit = math.MaxUint32
+	}
+	if credit <= 0 {
+		return
+	}
+	s.sendLocked(windowFrame(st.id, uint32(credit)))
+	st.recvWindow += credit
+	st.ungranted -= credit
 }
 
 func (s *Session) serve(st *stream, request OpenRequest) {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -15,7 +14,12 @@ const refreshLockFile = ".credentials.json.refresh.flock"
 const refreshLockRetry = 100 * time.Millisecond
 
 func LockRefresh(ctx context.Context, configDir string) (func() error, error) {
-	file, err := os.OpenFile(filepath.Join(configDir, refreshLockFile), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	root, err := os.OpenRoot(configDir)
+	if err != nil {
+		return nil, fmt.Errorf("open claude login refresh lock: %w", err)
+	}
+	file, err := root.OpenFile(refreshLockFile, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	_ = root.Close()
 	if err != nil {
 		return nil, fmt.Errorf("open claude login refresh lock: %w", err)
 	}

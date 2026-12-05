@@ -307,7 +307,7 @@ func previewBlueprintHexUnit(body []byte, start int) (rune, bool) {
 
 func appendPreviewBlueprintCodePoint(out []byte, codePoint rune) []byte {
 	if codePoint >= 0xD800 && codePoint <= 0xDFFF {
-		return append(out, byte(0xE0|codePoint>>12), byte(0x80|(codePoint>>6)&0x3F), byte(0x80|codePoint&0x3F))
+		return append(out, byte(0xE0|codePoint>>12), byte(0x80|(codePoint>>6)&0x3F), byte(0x80|codePoint&0x3F)) // #nosec G115 -- codePoint is a surrogate in 0xD800..0xDFFF, so every byte expression is below 0x100
 	}
 	return utf8.AppendRune(out, codePoint)
 }
@@ -339,8 +339,11 @@ func previewBlueprintUTF16(value string) []uint16 {
 	for _, codePoint := range PreviewBlueprintTextCodePoints(value) {
 		if codePoint >= 0x10000 {
 			high, low := utf16.EncodeRune(codePoint)
-			units = append(units, uint16(high), uint16(low))
+			units = append(units, uint16(high), uint16(low)) // #nosec G115 -- utf16.EncodeRune returns surrogates in 0xD800..0xDFFF or U+FFFD
 			continue
+		}
+		if codePoint < 0 {
+			codePoint = utf8.RuneError
 		}
 		units = append(units, uint16(codePoint))
 	}
