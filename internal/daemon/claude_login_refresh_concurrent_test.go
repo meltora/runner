@@ -22,6 +22,7 @@ import (
 const (
 	refreshChildDirEnv = "RUNNER_TEST_REFRESH_CHILD_DIR"
 	refreshChildURLEnv = "RUNNER_TEST_REFRESH_CHILD_URL"
+	refreshTokenPath   = "/oauth/token"
 )
 
 type rotatingTokenEndpoint struct {
@@ -36,6 +37,10 @@ type rotatingTokenEndpoint struct {
 }
 
 func (e *rotatingTokenEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || r.URL.Path != refreshTokenPath {
+		http.NotFound(w, r)
+		return
+	}
 	body, _ := io.ReadAll(r.Body)
 	token := string(body)
 	e.mu.Lock()
@@ -70,7 +75,7 @@ func TestClaudeLoginRefreshChildProcess(t *testing.T) {
 	}
 	logs := &bytes.Buffer{}
 	refresh := func(ctx context.Context, token string, _ []string) ([]byte, error) {
-		request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(token))
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, url+refreshTokenPath, strings.NewReader(token))
 		if err != nil {
 			return nil, err
 		}
