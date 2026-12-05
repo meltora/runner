@@ -2482,3 +2482,16 @@ L1 on rc.3: the browser sign-in succeeded and claude.ai issued a long-lived toke
   - Nits: CAN and SUB cancel an escape sequence; cursor moves clamp at the last row, and only line feeds scroll; the ending clears to the end of the screen (`\r\x1b[J`).
   - Still open, as the reviewer recommended: a golden fixture recorded from a real success stream with a fake token substituted. Relative moves right after a full-width row are not modelled.
 - The live sitting moves to rc.4. L1 is repeated first.
+
+## Live sitting on rc.4 (3 December 2026)
+
+Results as relayed by the master session from the owner's runs on the workstation runner (`0.5.3-rc.4`, image with Claude Code 2.1.326).
+
+- L1: passed. `sudo meltora-runner configure --sign-in` captured the token from the 2.1.326 screen, printed "Long-lived Claude login saved" and "Signed in to Claude Code". Doctor was OK, with `claude-login-sync` long-lived for 364 days and the expected `auto-update` Warn. A long pause after "saved", while the sign-in container closed and doctor ran, led to wait messages in `fac33f4`.
+- L2: passed. The stored login has mode 0600 and the runner's uid, prefix `sk-ant-oat01-`, length 108, only the expected characters, no `refreshToken`, scopes `[user:inference]` and `expiresAt` 364 days ahead.
+- Note: `runner.local.yaml` still has a `CLAUDE_CONFIG_DIR` from an earlier sitting. The current code fills the provider directory only when the value is empty, so this is not a bug.
+- L3, L4, L6, H1 to H3 and L7: pending.
+- Finding (UX): the sitting steps passed `--state-dir /var/lib/meltora-runner`. On a packaged install the state is in `/var/lib/meltora-runner/state`, and plain `sudo meltora-runner doctor` already uses it. With the parent folder, doctor says "this runner is not enrolled; run meltora-runner enroll first", which sends the owner the wrong way. Follow-up: when the given state folder has no enrollment but a `state/` subfolder with one, name that path in the error.
+- L5: not run. It needs a real subscription usage limit and stays open until one occurs.
+- L-Q7: blocked. Prompt-only work intake needs `job_network: restricted` on a labelled, egress-enforced Docker network and a root policy agent at `/run/our-runner-egress/policy.sock` that holds the egress lease (`docs/operations.md`, "Restricted egress networks"). No such agent ships with the runner and none exists on this host, so intake fails closed there whatever the login. Decision (master, 3 December 2026): record it as blocked and ship v0.5.3 with intake not proven live. Follow-up ticket WORK-INTAKE-LIVE runs L-Q7 on a host with a verifier. The risk is bounded, because intake cannot be enabled in production without that verifier either.
+- L7 expectation: `claude-login-sync` checks only the local file (expiry and scope), and no doctor check calls Anthropic, so doctor is expected to stay OK after a revoke. Decision (master, 3 December 2026): L7 passes when the job fails within seconds with a clear provider authentication failure. If doctor stays OK, that is recorded as a finding with a follow-up ticket, and no online check is added in v0.5.3.
