@@ -65,7 +65,7 @@ func (p Probe) socketStatus(path string) SocketStatus {
 func systemdUnitActive(unit string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", unit).Run() == nil
+	return exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", unit).Run() == nil // #nosec G204 -- fixed systemctl program with internally chosen unit names and no shell
 }
 
 func lookupGroup(name string) (int, bool) {

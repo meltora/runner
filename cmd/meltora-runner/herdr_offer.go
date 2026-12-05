@@ -40,7 +40,7 @@ func systemHerdrHost() herdrHost {
 			return err == nil
 		},
 		addGroup: func(name string) error {
-			out, err := exec.Command("groupadd", "--system", name).CombinedOutput()
+			out, err := exec.Command("groupadd", "--system", name).CombinedOutput() // #nosec G204 -- fixed groupadd program, name is the viewers group constant, no shell
 			if err != nil {
 				return fmt.Errorf("groupadd --system %s: %w: %s", name, err, strings.TrimSpace(string(out)))
 			}
@@ -236,7 +236,7 @@ func removeHerdrService(host herdrHost, deps packagedRootDependencies) error {
 
 func writeSystemdFile(path string, data []byte) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- systemd unit and drop-in folders under /etc are root-owned and must stay world-readable
 		return err
 	}
 	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {

@@ -111,7 +111,7 @@ func (r Reader) processCgroupDir(process string) (string, error) {
 }
 
 func readControlFile(path string) ([]byte, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- callers join the fixed proc or cgroup root with names they build and check
 	if err != nil {
 		return nil, err
 	}

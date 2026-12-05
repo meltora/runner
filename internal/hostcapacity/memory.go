@@ -56,7 +56,7 @@ func (r Reader) readSysinfo() (Memory, error) {
 		return Memory{}, errors.New("sysinfo memory is malformed")
 	}
 	available := min(free+buffers, total)
-	return Memory{TotalBytes: int64(total), AvailableBytes: int64(available), Source: MemoryFromSysinfo}, nil
+	return Memory{TotalBytes: int64(total), AvailableBytes: int64(available), Source: MemoryFromSysinfo}, nil // #nosec G115 -- scaleSysinfo bounds total at 1<<53 and available is at most total
 }
 
 func scaleSysinfo(value, unit uint64) (uint64, bool) {
