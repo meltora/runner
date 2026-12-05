@@ -481,6 +481,40 @@ func TestConfigureRunsDoctorBeforeTheStartHint(t *testing.T) {
 	}
 }
 
+func TestConfigureNoDoctorSavesWithoutCheckingTheHost(t *testing.T) {
+	h := newConfigureHarness(t)
+	checked := 0
+	h.doctor = func(string) error {
+		checked++
+		return errors.New("exit status 1")
+	}
+	h.respond(http.StatusOK, configureDelivery(t, h.runnerID, "docker"))
+	if err := h.run("", false, "--non-interactive", "--no-doctor"); err != nil {
+		t.Fatal(err)
+	}
+	out := h.output.String()
+	if checked != 0 || strings.Contains(out, "Checking this host") {
+		t.Fatalf("checked=%d output:\n%s", checked, out)
+	}
+	if !strings.Contains(out, "Host checks skipped (--no-doctor); run meltora-runner doctor --state-dir") || !strings.Contains(out, "Start the runner with") {
+		t.Fatalf("output:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(h.stateDir, "runner.local.yaml")); err != nil {
+		t.Fatalf("configuration was not saved: %v", err)
+	}
+	h.output.Reset()
+	if err := h.run("", false, "--non-interactive"); err == nil || checked != 1 {
+		t.Fatalf("default path err=%v checked=%d", err, checked)
+	}
+}
+
+func TestConfigureParsesNoDoctor(t *testing.T) {
+	opts, err := parseConfigureFlags([]string{"--no-doctor"})
+	if err != nil || !opts.noDoctor {
+		t.Fatalf("opts=%+v err=%v", opts, err)
+	}
+}
+
 func TestConfigureHintsUseSudoForThePackagedStateDir(t *testing.T) {
 	opts := configureOptions{stateDir: packagedStateDir}
 	if startHint(opts) != "sudo meltora-runner start" || doctorHint(opts) != "sudo meltora-runner doctor" || signInHint(opts) != "sudo meltora-runner configure --sign-in" {

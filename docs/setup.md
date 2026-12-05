@@ -79,6 +79,9 @@ The login is kept in the runner's own folder, which only the runner can read.
 Your own Claude or Codex login on this computer is not changed.
 
 At the end, `configure` checks the host and tells you the next command.
+`configure --no-doctor` saves the settings without these checks, for example
+in automated tests; it then reminds you to run `meltora-runner doctor` before
+you start the runner.
 
 ### 4. Start
 

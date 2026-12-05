@@ -26,6 +26,10 @@
 - Every configuration fetch sends the `Meltora-Runner-Features` header with
   `job_network_provider_proxy`, so the Meltora app can choose `provider_proxy`
   on the first `configure`, before the runner has sent a capability report.
+- `configure --no-doctor` saves the configuration without running the host
+  checks, prints that the checks were skipped and which `doctor` command to
+  run, and exits 0. Without the flag `configure` still runs `doctor` and
+  fails when a check fails.
 
 ### Fixed
 

@@ -54,6 +54,7 @@ type configureOptions struct {
 	nonInteractive    bool
 	previewHosting    string
 	signIn            bool
+	noDoctor          bool
 }
 
 func cmdConfigure(args []string) error {
@@ -91,6 +92,9 @@ func parseConfigureFlags(args []string) (configureOptions, error) {
 			continue
 		case "--sign-in":
 			opts.signIn = true
+			continue
+		case "--no-doctor":
+			opts.noDoctor = true
 			continue
 		case "--gateway", "--state-dir", "--provider-env", "--provider-binary", "--preview-hosting":
 		default:
@@ -293,7 +297,9 @@ func cmdConfigureWithDependencies(args []string, deps configureDependencies) err
 			return err
 		}
 	}
-	if deps.doctor != nil {
+	if opts.noDoctor {
+		fmt.Fprintf(deps.output, "Host checks skipped (--no-doctor); run %s before you start the runner.\n", doctorHint(opts))
+	} else if deps.doctor != nil {
 		fmt.Fprintln(deps.output, "Checking this host…")
 		if err := deps.doctor(opts.stateDir); err != nil {
 			return fmt.Errorf("the configuration is saved, but a check failed; fix it, then run %s", doctorHint(opts))

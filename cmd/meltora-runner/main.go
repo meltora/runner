@@ -123,10 +123,12 @@ setup:
                                                     one-time enrollment from a private file; use FILE=- to read stdin
   configure [--gateway URL] [--state-dir DIR] [--provider-env NAME=VALUE]... [--provider-binary PATH]
             [--acknowledge-direct] [--preview-hosting on|off] [--non-interactive] [--sign-in]
+            [--no-doctor]
                                                     fetch this runner's configuration from the dashboard over
                                                     its mTLS identity and ask only for local settings; without
                                                     --gateway it uses the gateway address saved by enroll;
-                                                    --sign-in signs the runner's own provider login in again
+                                                    --sign-in signs the runner's own provider login in again;
+                                                    --no-doctor saves without checking the host (run doctor later)
   on a packaged install, sudo meltora-runner enroll|configure|doctor|status runs as the meltora-runner
   user with /var/lib/meltora-runner/state, and sudo meltora-runner start checks the host and starts the service
   doctor --state-dir DIR                           diagnostics with the fetched configuration
