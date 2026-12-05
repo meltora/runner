@@ -27,6 +27,7 @@ allowlist() {
 in-image internal/daemon/job.go:/usr/local/bin/our-runner
 in-image internal/isolation/isolation.go:/usr/local/lib/our-runner/unprivileged-bwrap
 in-image internal/isolation/login_exchange.go:/opt/our-runner-helper/our-runner
+in-image internal/isolation/runner_helper_test.go:/opt/our-runner-helper/our-runner
 in-image packaging/job-image/Dockerfile:/usr/local/lib/our-runner/unprivileged-bwrap
 in-image packaging/job-image/Dockerfile:/usr/local/bin/our-runner
 in-image internal/provider/cli_options_test.go:/usr/local/bin/our-runner
