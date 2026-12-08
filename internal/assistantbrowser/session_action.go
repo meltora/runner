@@ -24,6 +24,9 @@ type Page struct {
 }
 
 func (p *Page) Call(ctx context.Context, method string, params, result any) error {
+	if err := checkPageMethod(method); err != nil {
+		return err
+	}
 	p.s.mu.Lock()
 	process, sessionID := p.s.process, p.s.pageSession
 	p.s.mu.Unlock()
