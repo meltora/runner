@@ -142,6 +142,9 @@ type CommandPayload struct {
 	ReviewerIdentityVerification             *ReviewerIdentityVerificationOperation             `json:"reviewer_identity_verification,omitempty"`
 	WorkIntakeProposal                       *WorkIntakeProposalOperation                       `json:"work_intake_proposal,omitempty"`
 	PreviewBlueprintDraft                    *PreviewBlueprintDraftAuthority                    `json:"preview_blueprint_draft,omitempty"`
+	AssistantBrowserSessionOpen              *AssistantBrowserSessionOpenOperation              `json:"assistant_browser_session_open,omitempty"`
+	AssistantBrowserAction                   *AssistantBrowserActionOperation                   `json:"assistant_browser_action,omitempty"`
+	AssistantBrowserSessionClose             *AssistantBrowserSessionCloseOperation             `json:"assistant_browser_session_close,omitempty"`
 	ControlID                                string                                             `json:"control_id,omitempty"`
 	Action                                   JobControlAction                                   `json:"action,omitempty"`
 	RequestedAt                              string                                             `json:"requested_at,omitempty"`

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "type": "command",
+  "id": "assistant-browser-session-close-1",
+  "sent_at": "2030-08-25T12:00:00Z",
+  "runner_id": "runner-1",
+  "payload": {
+    "command": "assistant_browser_session_close",
+    "assistant_browser_session_close": {
+      "schema_version": 1,
+      "browser_session_id": "assistant_browser_0123456789abcdef0123456789abcdef",
+      "reason": "turn_completed"
+    }
+  }
+}

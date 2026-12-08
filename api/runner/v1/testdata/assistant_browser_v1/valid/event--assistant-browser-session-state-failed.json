@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "type": "event",
+  "id": "assistant-browser-session-state-failed-1",
+  "sent_at": "2030-08-25T12:00:00Z",
+  "runner_id": "runner-1",
+  "payload": {
+    "kind": "assistant_browser_session_state",
+    "schema_version": 1,
+    "browser_session_id": "assistant_browser_0123456789abcdef0123456789abcdef",
+    "sequence": 1,
+    "state": "failed",
+    "failure_code": "preview_unreachable"
+  }
+}

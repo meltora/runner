@@ -74,6 +74,9 @@ type CapabilityManifest struct {
 	AgentGuidanceTransportVersion                            int                                                              `json:"agent_guidance_transport_version,omitempty"`
 	RunGuardrailTransportVersion                             int                                                              `json:"run_guardrail_transport_version,omitempty"`
 	ElevatedCapabilityTransportVersion                       int                                                              `json:"elevated_capability_transport_version,omitempty"`
+	AssistantBrowserTransportVersion                         int                                                              `json:"assistant_browser_transport_version,omitempty"`
+	AssistantBrowserEngines                                  []string                                                         `json:"assistant_browser_engines,omitempty"`
+	AssistantBrowserMaxSessions                              int                                                              `json:"assistant_browser_max_sessions,omitempty"`
 	ProtocolFeatures                                         []string                                                         `json:"protocol_features,omitempty"`
 	RunnerConfigurationDigest                                string                                                           `json:"runner_configuration_digest,omitempty"`
 	JobNetworkModes                                          []string                                                         `json:"job_network_modes,omitempty"`

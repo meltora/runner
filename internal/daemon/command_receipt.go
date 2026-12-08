@@ -13,6 +13,10 @@ import (
 )
 
 func commandContentDigest(payload any) (string, error) {
+	digest, browser, err := assistantBrowserCommandContentDigest(payload)
+	if err != nil || browser {
+		return digest, err
+	}
 	return v1.CommandContentDigest(payload)
 }
 
@@ -29,6 +33,9 @@ func durableCommandRecordPayload(envelope v1.Envelope, contentDigest string) ([]
 	}
 	var discriminator struct {
 		Command string `json:"command"`
+	}
+	if browserCommand, browserFields := probeAssistantBrowserPayload(rawPayload); browserCommand || browserFields {
+		return assistantBrowserDurableCommandRecord(envelope, contentDigest)
 	}
 	if json.Unmarshal(rawPayload, &discriminator) != nil || discriminator.Command != v1.CmdWorkIntakeProposal {
 		return json.Marshal(envelope)
@@ -64,6 +71,13 @@ func decodeCommandPayload(payload any) (v1.CommandPayload, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return v1.CommandPayload{}, fmt.Errorf("decode command payload: %w", err)
+	}
+	browserCommand, browserFields := probeAssistantBrowserPayload(raw)
+	if browserCommand {
+		return decodeAssistantBrowserCommandPayload(raw)
+	}
+	if browserFields {
+		return v1.CommandPayload{}, rejectCommand(v1.CommandAckReasonInvalidCommand, nil)
 	}
 	if err := validatePreviewBlueprintDraftWireFields(raw); err != nil {
 		return v1.CommandPayload{}, err

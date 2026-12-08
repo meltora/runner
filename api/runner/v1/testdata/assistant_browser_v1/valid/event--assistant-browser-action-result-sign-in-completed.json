@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "type": "event",
+  "id": "assistant-browser-action-result-sign-in-completed-1",
+  "sent_at": "2030-08-25T12:00:00Z",
+  "runner_id": "runner-1",
+  "payload": {
+    "kind": "assistant_browser_action_result",
+    "schema_version": 1,
+    "browser_session_id": "assistant_browser_0123456789abcdef0123456789abcdef",
+    "action_id": "assistant_browser_action_0123456789abcdef0123456789abcdef",
+    "sequence": 3,
+    "outcome": "completed",
+    "duration_ms": 1210,
+    "page": {
+      "origin": "https://p-0123456789abcdef.preview.shortstack.dev",
+      "path": "/dashboard",
+      "title": "Dashboard · Acme",
+      "status_code": 200
+    },
+    "snapshot": {
+      "text": "- heading \"Dashboard\" [level=1]\n- button \"Sign out\" [ref=e3]",
+      "truncated": false
+    }
+  }
+}

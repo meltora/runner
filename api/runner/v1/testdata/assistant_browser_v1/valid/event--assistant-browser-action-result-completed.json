@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "type": "event",
+  "id": "assistant-browser-action-result-completed-1",
+  "sent_at": "2030-08-25T12:00:00Z",
+  "runner_id": "runner-1",
+  "payload": {
+    "kind": "assistant_browser_action_result",
+    "schema_version": 1,
+    "browser_session_id": "assistant_browser_0123456789abcdef0123456789abcdef",
+    "action_id": "assistant_browser_action_0123456789abcdef0123456789abcdef",
+    "sequence": 2,
+    "outcome": "completed",
+    "duration_ms": 842,
+    "page": {
+      "origin": "https://p-0123456789abcdef.preview.shortstack.dev",
+      "path": "/dashboard?tab=billing",
+      "title": "Billing · Acme",
+      "status_code": 200
+    },
+    "snapshot": {
+      "text": "- heading \"Billing\" [level=1]\n- button \"Upgrade\" [ref=e12]\n- textbox \"Email\" [ref=e7]",
+      "truncated": false
+    },
+    "console": {
+      "entries": [
+        {
+          "level": "error",
+          "text": "TypeError: x is undefined",
+          "path": "/_next/static/chunks/app.js"
+        },
+        {
+          "level": "warning",
+          "text": "Deprecated API",
+          "path": "/dashboard"
+        }
+      ],
+      "truncated": false
+    },
+    "network_errors": {
+      "entries": [
+        {
+          "method": "GET",
+          "host": "p-0123456789abcdef.preview.shortstack.dev",
+          "path": "/api/invoices",
+          "status": 500
+        },
+        {
+          "method": "GET",
+          "host": "tracker.example.com",
+          "path": "/pixel.gif",
+          "error_code": "blocked_by_policy"
+        }
+      ],
+      "truncated": false
+    }
+  }
+}

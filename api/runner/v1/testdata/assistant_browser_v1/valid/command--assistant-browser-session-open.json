@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "type": "command",
+  "id": "assistant-browser-session-open-1",
+  "sent_at": "2030-08-25T12:00:00Z",
+  "runner_id": "runner-1",
+  "payload": {
+    "command": "assistant_browser_session_open",
+    "assistant_browser_session_open": {
+      "schema_version": 1,
+      "browser_session_id": "assistant_browser_0123456789abcdef0123456789abcdef",
+      "engine": "chromium",
+      "profile": "ephemeral",
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "preview": {
+        "origin": "https://p-0123456789abcdef.preview.shortstack.dev",
+        "auth_path": "/__meltora/auth"
+      },
+      "access": {
+        "token": "meltora-preview-browser-v1.eyJqdGkiOiIwMTIzNDU2Nzg5YWJjZGVmIn0.c2lnbmF0dXJlLXNpZ25hdHVyZQ",
+        "expires_at": "2030-08-25T12:01:00Z"
+      },
+      "egress": {
+        "navigation_origins": [
+          "https://p-0123456789abcdef.preview.shortstack.dev"
+        ],
+        "subresource_hosts": ["fonts.gstatic.com", "*.stripe.com"]
+      },
+      "limits": {
+        "deadline_at": "2030-08-25T12:30:00Z",
+        "max_actions": 200,
+        "max_snapshot_bytes": 65536,
+        "max_log_entries": 200,
+        "max_log_bytes": 32768,
+        "max_screenshot_bytes": 1048576,
+        "max_full_page_height": 8192
+      }
+    }
+  }
+}

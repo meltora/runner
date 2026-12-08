@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "type": "event",
+  "id": "assistant-browser-action-result-sign-in-field-invalid-1",
+  "sent_at": "2030-08-25T12:00:00Z",
+  "runner_id": "runner-1",
+  "payload": {
+    "kind": "assistant_browser_action_result",
+    "schema_version": 1,
+    "browser_session_id": "assistant_browser_0123456789abcdef0123456789abcdef",
+    "action_id": "assistant_browser_action_0123456789abcdef0123456789abcdef",
+    "sequence": 3,
+    "outcome": "failed",
+    "duration_ms": 37,
+    "page": {
+      "origin": "https://p-0123456789abcdef.preview.shortstack.dev",
+      "path": "/login",
+      "title": "Sign in · Acme",
+      "status_code": 200
+    },
+    "failure_code": "sign_in_field_invalid"
+  }
+}

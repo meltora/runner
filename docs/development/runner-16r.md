@@ -6,14 +6,14 @@
 | --- | --- |
 | ID | RUNNER-16R `runner-16r` |
 | Kind | feature (runner half of app features; six slices S1 to S6) |
-| Status | in progress. S1 `done` (reviewed 8 December 2026; see "S1 review"); S2 to S6 ready (contract concrete; D-15 confirmed D-10 to D-12) |
+| Status | in progress. S1 `done` (reviewed 8 December 2026; see "S1 review"); S2 `done` (re-reviewed 8 December 2026 after repair 1; F1 fixed, see "S2 re-review"); S3 per its own sections; S4 to S6 ready (contract concrete; D-15 confirmed D-10 to D-12) |
 | Risk | critical. S1 checks out untrusted customer repositories with a repository credential and must never run anything from them or copy a secret out of them. S2 to S6 run a real browser against untrusted preview pages, carry a short-lived preview access token and fake sign-in credentials, must keep both out of every log, journal row and report, and must enforce a network policy. |
 | Complexity | complex. One new command with a deterministic detector and an exact Go port of a JavaScript credential detector (S1); a new browser engine integration with no existing code in the runner (S4, S5); an exact Go port of the app's linear-time redaction (S3). |
 | Parent scope | App `docs/development/org-assistants-runner-browser.md` ("Runner protocol v1 additions", "16-R handoff", D-14, D-21, D-25, D-29 to D-31; 16a and 16b app sides `done`). App `docs/development/preview-blueprint-draft.md` ("Runner repo requirements (16-R)", items 1 to 12; PBD-01 to PBD-05, PBD-18; S5 live check waits for this release). App `docs/development/org-assistants-subscriptions.md` (14-R) and `org-assistants-preview-leases.md` (15-R): measured here and deferred (see "14-R and 15-R"). |
 | Product sources | App `PRODUCT.md` via the two app records above: customer-owned execution, isolation baseline (egress denied by default, forced cleanup), DAT-02 (untrusted runner-reported data), secrets never in model, transcript or logs. |
 | Planner | Opus 5.5 (`claude-opus-5-5`), `develop-planner` subagent, 8 December 2026 |
-| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer`; S1 implemented 8 December 2026 (`review_ready`); S2 to S6 not started |
-| Reviewer | Opus 5.5 (`claude-opus-5-5`), fresh `develop-reviewer` per slice; S1 reviewed 8 December 2026 (`done`, no blocking findings); S2 to S6 not started |
+| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer`; S1 implemented 8 December 2026 (`review_ready`); S2 implemented 8 December 2026 (`review_ready`) |
+| Reviewer | Opus 5.5 (`claude-opus-5-5`), fresh `develop-reviewer` per slice; S1 reviewed 8 December 2026 (`done`, no blocking findings); S2 reviewed 8 December 2026 (`changes_requested`, F1), re-reviewed 8 December 2026 by a fresh reviewer after repair 1 (`done`, no blocking findings) |
 | Repair attempt | 0 |
 | Updated | 8 December 2026 |
 | Baseline | Runner worktree `app-runner.worktrees/runner-16r`, branch `feat/runner-16r`, base `origin/main` `900b7f5` (v0.5.3 code; `packaging/release-version` and `internal/daemon.Version` still `0.5.2`). Clean apart from this record. App repository read only at `63e0d0baa` (`app/.worktrees/gitlab-integration`). |
@@ -259,7 +259,7 @@ Why PBD first: it is independent of the browser, reuses proven scan code, has th
 Implementation plan per slice (test first in every step):
 
 - [x] S1 (`done`; reviewed 8 December 2026, see "S1 review"): copy and pin vectors and fixtures (REQ-13) → Go types and strict wire validation, digest (REQ-02) → credential detector against `credential_detector` vectors plus D-14 cases (REQ-10) → draft and findings validator against `drafts`, `findings`, `command_grammar` (REQ-12) → tree reader on the scan Git runner (REQ-06 to REQ-08) → parsers and detector (REQ-09, REQ-11) → daemon handler, admission, journal, single result (REQ-03 to REQ-05) → capability token and configuration (REQ-01) → `sh scripts/check.sh` → `review_ready`.
-- [ ] S2: copy and pin fixtures (REQ-23) → capability fields and order test (REQ-20) → command validators (REQ-21) → event validators (REQ-22) → journal redaction and resend digest (REQ-24) → checks → `review_ready`.
+- [x] S2 (`done`, re-reviewed 8 December 2026 after repair 1; F1 fixed, see "S2 re-review"): copy and pin fixtures (REQ-23) → capability fields and order test (REQ-20) → command validators (REQ-21) → event validators (REQ-22) → journal redaction and resend digest (REQ-24) → checks → `review_ready`.
 - [ ] S3: port with transcribed tests module by module in the app's order (code points, source map, decoder, matcher, variants, redactor, text redaction) → cost test → fail-closed → checks → `review_ready`.
 - [ ] S4: CDP pipe transport with a fake peer → launcher flags and environment → profile lifecycle and start sweep → host matcher and loopback proxy → Fetch interception → open, close, deadline, crash, resend, sequence → real-Chromium tests → checks → `review_ready`.
 - [ ] S5: ref registry and snapshot renderer → each action kind → buffers and error mapping → result builder with D-09 order and the REQ-22 validator → no-token sentinel → real-Chromium tests → checks → `review_ready`.
@@ -271,15 +271,15 @@ Commands (runner worktree root, Go toolchain from `go.mod`):
 
 | Command | For | Result |
 | --- | --- | --- |
-| `go test -race ./api/runner/v1/...` | REQ-02, REQ-04, REQ-10, REQ-12, REQ-13, REQ-20 to REQ-23 | S1: passed 8 December 2026 (race; coverage 88.3%) |
+| `go test -race ./api/runner/v1/...` | REQ-02, REQ-04, REQ-10, REQ-12, REQ-13, REQ-20 to REQ-23 | S1: passed 8 December 2026 (race; coverage 88.3%). S2: passed 8 December 2026 with `-race` (coverage 90.7%) |
 | `go test -race ./internal/previewdraft/... ./internal/repo/... ./internal/capability/... ./internal/config/...` | S1 | passed 8 December 2026 with `-race`, together with `./internal/remoteconfig/... ./internal/validation/... ./cmd/meltora-runner/...`. Coverage: previewdraft 98.4%, repo 86.9%, validation 88.7%, capability 93.1% |
 | `go test -race ./internal/browsermask/...` | S3 | not run |
 | `go test -race ./internal/cdp/... ./internal/assistantbrowser/...` | S4, S5, S6 (fake CDP) | not run |
 | `MELTORA_RUNNER_REAL_CHROMIUM=<path> go test -race -run Real ./internal/assistantbrowser/...` | REQ-66 | not run |
-| `go test -race ./internal/daemon/...` | REQ-03 to REQ-05, REQ-24, REQ-43 to REQ-45, REQ-56, REQ-63 | S1: passed 8 December 2026 with `-race` (333 s). Draft handler functions are 67% to 100% covered. |
-| `sh scripts/check.sh` (format, vet, test, govulncheck, gosec) | every slice | S1: `format names vet vuln sec` passed 8 December 2026. The `test` step was replaced by `heavy go test -count=1 ./...` (61 packages ok) plus `-race` over the touched packages. |
+| `go test -race ./internal/daemon/...` | REQ-03 to REQ-05, REQ-24, REQ-43 to REQ-45, REQ-56, REQ-63 | S1: passed 8 December 2026 with `-race` (333 s). Draft handler functions are 67% to 100% covered. S2: passed 8 December 2026 with `-race` (283 s, coverage 88.0%), including the three REQ-24 tests |
+| `sh scripts/check.sh` (format, vet, test, govulncheck, gosec) | every slice | S1: `format names vet vuln sec` passed 8 December 2026. The `test` step was replaced by `heavy go test -count=1 ./...` (61 packages ok) plus `-race` over the touched packages. S2: `format names vet vuln sec` passed 8 December 2026 after two gosec G101 false positives on rule names were fixed by renaming. `heavy go test -count=1 ./...` passed for all packages, with S3's `internal/browsermask` present in the tree. |
 | `go test -coverpkg=./... -coverprofile=coverage.out ./... && go tool cover -func=coverage.out` | coverage ≥ 80% for new packages | not run |
-| `sha256sum` of each copied file against the app path | REQ-13, REQ-23 | S1: passed 8 December 2026. The vectors and 12 of 12 fixtures equal the app files at `63e0d0baa`. |
+| `sha256sum` of each copied file against the app path | REQ-13, REQ-23 | S1: passed 8 December 2026. The vectors and 12 of 12 fixtures equal the app files at `63e0d0baa`. S2: passed 8 December 2026. `cmp` of 43 of 43 assistant browser fixtures (21 valid, 22 invalid) against `src/server/runner-protocol/v1/fixtures/{valid,invalid}/` at `63e0d0baa` found no difference, and `TestAssistantBrowserFixturesArePinnedCopiesOfTheAppFiles` pins each SHA-256. |
 | App side, read only: `pnpm previews:blueprint-draft-vectors:check` in the app worktree | proves the copied PBD vector file is the app's current one | passed 8 December 2026 at `63e0d0baa` ("is current") |
 
 There is no app-side Go interop test for these contracts; conformance is the runner's tests over the pinned copies. Live checks on the local stack (app PBD S5, browser V-LIVE) are the master's after release and are out of this record's verification.
@@ -413,6 +413,142 @@ Open questions:
 - **Q-S1-1.** Should REQ-01's "changes the runner configuration digest" be read as the signed manifest digest? Making a host-local key change the delivery digest would be a protocol change.
 - **Q-S1-2.** Is `limit_exceeded` the intended outcome for an unrepairable credential-like path in a finding, rather than dropping the finding?
 
+### S2 implementation
+
+Status: `review_ready` (8 December 2026, `develop-implementer`, Opus 5.5). Not committed. Nothing is advertised: the capability fields exist, but no code sets them until S6 (REQ-64).
+
+Red and green evidence:
+
+| Step | REQ | Tests | Red | Green |
+| --- | --- | --- | --- | --- |
+| Fixtures copied and pinned; capability fields, all-or-none validator, manifest key order; command and event validators; digest and routing | REQ-20 to REQ-23, REQ-24 (pure part) | `api/runner/v1/assistant_browser_{fixtures,capability,command,event,receipt}_test.go` (19 test functions, table tests per rule) | All five API test files were written before any implementation. The first run was a build failure: `unknown field AssistantBrowserTransportVersion in struct literal of type CapabilityManifest`, `undefined: ValidateAssistantBrowserCapability`, and so on, then `FAIL [build failed]`. | `heavy go test -count=1 -run 'AssistantBrowser\|CapabilityManifestKeyOrder' ./api/runner/v1/`: ok |
+| Daemon intake: valid commands are refused with `unsupported_command`; invalid and hybrid commands with `invalid_command`; resend semantics; secrets absent from journal, logs and support bundle | REQ-21, REQ-24 | `internal/daemon/assistant_browser_command_test.go` (3 test functions) | Not shown red. These tests were written after the daemon intake code and passed on their first run. The sentinel assertions were checked by reading the code, not by a failing run. | `heavy go test -count=1 -run 'AssistantBrowser\|OnCommand\|CommandReceipt\|Durable' ./internal/daemon/`: ok |
+
+Changed paths:
+
+- New: `api/runner/v1/assistant_browser.go` (constants, kinds, codes), `assistant_browser_field_error.go`, `assistant_browser_wire.go`, `assistant_browser_text.go`, `assistant_browser_session_open.go`, `assistant_browser_sign_in.go`, `assistant_browser_action.go`, `assistant_browser_command.go`, `assistant_browser_session_state_event.go`, `assistant_browser_action_result_event.go`, `assistant_browser_capability.go`, `assistant_browser_receipt.go`, plus the five `_test.go` files.
+- New: `api/runner/v1/testdata/assistant_browser_v1/{valid,invalid}/` (43 byte copies).
+- Changed: `api/runner/v1/capability.go` (three `omitempty` fields after `ElevatedCapabilityTransportVersion`, per D-05).
+- Changed: `api/runner/v1/jobs.go` (three pointer fields on `CommandPayload`).
+- Changed: `internal/daemon/command_receipt.go` (browser digest, redacted durable record, decode routing).
+- New: `internal/daemon/assistant_browser_command.go` and `internal/daemon/assistant_browser_command_test.go`.
+
+Requirement status (implementer view; the reviewer decides):
+
+- **REQ-20 (capability fields).** Implemented. The fields, validator and key-order test match the app's pinned order. The valid manifest fixture validates and the partial one is refused (`all_or_none` at `assistant_browser`). Nothing sets the fields.
+- **REQ-21 (commands).** Implemented. There are strict parsers for open, action (ten kinds) and close. The 12 valid command fixtures are accepted and round-trip; the 14 invalid fixtures are refused at their named path and rule. Table tests cover each bound at and over its limit, the D-14 path rules, credential and trim rules, UTF-16 lengths, malformed JSON and duplicate keys.
+- **REQ-22 (events).** Implemented. `ValidateAssistantBrowserSessionStateEvent` and `ValidateAssistantBrowserActionResultEvent` marshal and re-parse strictly. The 8 valid event fixtures pass and the 7 invalid ones fail. Bound tests cover console, network, screenshot, title, snapshot, `failure_code` presence and the 1,992,294-byte total.
+- **REQ-23 (pinned fixtures).** Implemented: 43 of 43 byte-equal and SHA-256 pinned.
+- **REQ-24 (journal and resend).** Partly implemented. Done:
+  - The durable record for any browser command holds only `assistant_browser_command_receipt: {routing, content_digest}`. Routing is command, `browser_session_id`, `action_id` and `kind`, each kept only if it matches its pattern.
+  - The digest drops `access` (open) and `action.credential` and `action.text` (action), so a resend with a new token, credential or text is the same command. Any other change is a conflict.
+  - A sentinel scan covers every file in the state directory (journal database and WAL, after close), debug-level logs and a generated support bundle. It runs after open, `sign_in`, `type`, invalid commands, a hybrid payload and a case-variant payload.
+
+  Deferred to S4: "the latest payload is used, no second browser starts". There is no browser yet. A resend after the terminal receipt re-sends the durable acknowledgement.
+
+Decisions and deviations:
+
+1. **`daemon.go` not changed.** A valid browser command decodes and then reaches the existing `executeCommand` default, which rejects it as `unsupported_command`. S4 adds the dispatch case.
+2. **`internal/daemon/assistant_browser_command.go` created in S2.** The slice table lists it under S4. It holds only the intake helpers (probe, digest, redacted record, decode), and S4 extends it.
+3. **`jobs.go` changed.** The slice table did not list it. The three pointer fields let `decodeCommandPayload` return the parsed operation.
+4. **One first refusal in a fixed order.** For each object, the check order is: missing required keys, then unknown keys (sorted), then fields in schema order, then cross-field rules (navigation origin, state fields, `failure_code` presence, total size). Errors carry a path and a rule, never a value.
+5. **Capability zero values.** A zero version, empty engines or zero max sessions count as absent, because `omitempty` cannot tell them apart on the wire.
+6. **Hybrid and case-variant payloads.** A non-browser command that carries a browser field is refused as `invalid_command`. Any payload that carries browser fields, under any key case, is journaled in the redacted form.
+7. **Secrets redacted when formatted.** `AssistantBrowserAccess` and `AssistantBrowserSignInCredential` implement `String`, `GoString` and `LogValue` as `[redacted]`.
+
+8. **Sign-in rule names.** The rules are `sign_in_length` and `sign_in_control_character`, because gosec G101 flagged the earlier `credential_*` names. These names are internal to the runner. No fixture or app contract uses them.
+
+Verification run on 8 December 2026:
+
+- `gofmt -l .`: empty.
+- `go vet ./...`: clean.
+- `heavy go test -race -count=1 -cover ./api/runner/v1/... ./internal/daemon/...`: ok. Coverage: `api/runner/v1` 90.7%, `internal/daemon` 88.0%.
+- `heavy go test -count=1 ./...`: exit 0. All packages ok, including S3's `internal/browsermask`.
+- `sh scripts/check.sh format names vet vuln sec`: passed. govulncheck: 0 reachable vulnerabilities. gosec: 0 issues after the rename. The targeted `-race` tests were re-run after the rename and passed.
+- `cmp` of the 43 fixtures against the app at `63e0d0baa`: 43 equal.
+
+Open question:
+
+- **Q-S2-1.** REQ-24's "the latest payload is used" for a resent open is S4 behaviour. In S2, a resend after the terminal receipt re-sends the stored acknowledgement. S4 must keep the latest `access` in memory when it starts the browser.
+
+#### S2 repair 1
+
+Status: `review_ready` (8 December 2026, `develop-implementer`, Opus 5.5, the one directed repair pass for F1). Not committed.
+
+- **Cause.** `abBoundedUnits` counted UTF-16 code units, but the app's zod 4.6.7 `z.string().min/max` counts Unicode code points.
+- **Correction.** The helper is now `abBoundedCodePoints` in `api/runner/v1/assistant_browser_wire.go`. It uses `utf8.RuneCountInString`, and the minimums are unchanged. That fixes the `type` text (0 to 2000), each `select` value (1 to 200) and the `wait_for` text (1 to 200).
+- **Every other S2 text limit checked.** All app limits for these fields are zod `.min/.max`, so code points are the right unit everywhere. The same helper therefore now also serves:
+  - the access token (`.max(4096)`), egress hosts (255) and the origin (261), through `abPattern`;
+  - the screenshot base64 (4 to the maximum).
+
+  Their patterns are ASCII-only, so their verdicts do not change. Other limits already used the right unit: sign-in credentials count code points through `Array.from`; `boundedText` fields (title, snapshot, console, network path) count UTF-8 bytes, as the app does.
+- **Constant names.** The length constants were renamed from `...Units` to `...Characters`, matching the app's `MAX_..._CHARACTERS` names.
+- **Tests.** In `api/runner/v1/assistant_browser_command_test.go` (`TestAssistantBrowserActionRules`), the two old astral cases encoded the UTF-16 count (1000 emoji accepted, 1000 + `a` refused). They were replaced with: `type` 2000×U+1F600 accepted and 2001 refused; a `select` value and the `wait_for` text 200×U+1F600 accepted and 201 refused.
+- **Red.** `heavy go test -count=1 -run AssistantBrowser ./api/runner/v1/` FAILed on `type_astral_at_limit`, `select_astral_at_limit` and `wait_for_astral_at_limit`, each with `too_long`.
+- **Green.**
+  - Same command: ok.
+  - `gofmt -l .`: empty. `go vet ./...`: clean.
+  - `heavy go test -count=1 -race -cover ./api/runner/v1/...`: ok (coverage 90.7%).
+  - `go test -run 'AssistantBrowser|OnCommand' ./internal/daemon/`: ok.
+  - `sh scripts/check.sh format names vet vuln sec`: passed. govulncheck found 0 reachable vulnerabilities; gosec reported no issues.
+- **Reviewer boundary harness.** The harness was rebuilt against the worktree and re-run (`r16r-s2-review/enumerate.ts` with `goharness/harness`): `{"cases":125715,"accepted":8555,"mismatches":0}`. Before the repair it found 8,535 accepted and 20 mismatches.
+- **Changed paths:** `api/runner/v1/assistant_browser_wire.go`, `assistant_browser.go`, `assistant_browser_text.go`, `assistant_browser_action.go`, `assistant_browser_session_open.go`, `assistant_browser_action_result_event.go` and `assistant_browser_command_test.go`.
+
+### S3 implementation
+
+S3 status: review_ready
+
+8 December 2026, `develop-implementer`, Opus 5.5. Not committed. The work stayed inside `internal/browsermask`; no shared file was edited. The app and this record agree on every masking claim checked (16-R handoff, B16-R4-01, B16-R5-01, B16-R7-01), so nothing was escalated.
+
+Red: before any implementation, `go test ./internal/browsermask/...` failed to build with undefined `mappedBytes`, `escapeKinds`, `newLiteralMatcher`, `valueVariants`, `newValueRedactor`, `valuePatterns`, `RedactText`, `Replacement` and `NewMasker`.
+
+| REQ | Status | Tests | Evidence |
+| --- | --- | --- | --- |
+| REQ-30 | implemented | `redact_text_test.go`, `value_redactor_test.go`, `value_variants_test.go`, `decode_escapes_test.go`, `literal_matcher_test.go`, `source_mapped_test.go` | Every case of the six named app tests transcribed with the same input and output; expected strings for encoded forms were generated by running the app module under node. Source spans are Go byte offsets instead of UTF-16 indices (see decisions). A scratch differential run (not committed) of 8,000 random texts and values built from 12 app-side encoders compared `RedactText` with the app's `redactBrowserText`: 0 mismatches, before and after the gosec refactor. |
+| REQ-31 | implemented | `redact_text_test.go`, `value_variants_test.go` | Real tab, newline, backspace, form feed and carriage return; `billing\tomitted`/`tom`, `Status:\ninactive`/`nina`, `u0074est`, `u0032024`; `C:\u0074est%21` with `u0074est!` masked. The B16-R7-01 gap is kept: `C:\ucafe%2Bword` and `x%25ab12%2520pass` stay unmasked, `C:\ucafe word` gives `C:\u[redacted]`. Values starting with `/`, `"` or `\` derive nothing. |
+| REQ-32 | implemented | `cost_test.go`, `regexp_gate_test.go` | 20 values of 256 characters against 512 KiB of `%2525`, `%25` and value-prefix floods: median of 5 runs, 512 KiB at most 3 times 256 KiB, under a 2 s bound (about 14 ms at 256 KiB and 28 ms at 512 KiB without race). The redactor alone, 512 KiB against 1 MiB, also at most 3 times. The app's three 256 KB floods run under 250 ms. A value hidden in a flood is masked once. The AST gate allows only one `regexp.MustCompile` of a string literal in a package-level variable (the fixed preview-secret pattern). |
+| REQ-33 | implemented | `masker_test.go`, `redact_text_test.go` | Text over 524,288 UTF-16 code units returns `ErrTextLimit`; `Result.Section` returns `"", false` for a section over the remaining budget and still masks later, smaller sections (title, path); a nil or unbuildable masker drops every section; `Masker.With` refuses invalid UTF-8, a value over 4096 bytes and more than 64 values. `fmt` verbs and `slog` JSON at debug level never print a sentinel value. |
+
+Changed paths (all new): `internal/browsermask/source_mapped.go`, `decode_escapes.go`, `literal_matcher.go`, `value_variants.go`, `value_redactor.go`, `redact_text.go`, `masker.go`, and the tests `source_mapped_test.go`, `decode_escapes_test.go`, `literal_matcher_test.go`, `value_variants_test.go`, `value_redactor_test.go`, `redact_text_test.go`, `masker_test.go`, `cost_test.go`, `regexp_gate_test.go`, `race_test.go`, `norace_test.go`.
+
+Decisions and deviations:
+
+- Source index is the Go string byte offset, not the app's UTF-16 index. Outputs are identical; only the internal span numbers differ, so `source_mapped_test.go` states spans in bytes.
+- An invalid UTF-8 byte maps to U+FFFD, the Go analogue of the app's lone surrogate.
+- The 524,288 budget counts UTF-16 code units, as the app's `length` does, and is checked before any work.
+- `MaxValues` is 64 and `MaxValueBytes` is 4096 (the app's sign-in token maximum). Distinct values are counted by SHA-256 digest.
+- `Masker` and `Result` implement `fmt.Formatter` and `slog.LogValuer` so they print only the type name.
+- `RedactValue` walks map keys in sorted order; the budget depends only on the total, so the outcome is unchanged.
+- JavaScript `\s` is written out in the secret pattern (D-14); U+0085 is not whitespace, matching V8.
+- Timing bounds are multiplied by 12 under `-race` (`race_test.go`, `norace_test.go`).
+- gosec G115 was cleared by typed arithmetic (hex digits as `byte`, code units as `rune`) and a checked `int32` conversion that panics above `math.MaxInt32`, which the budget makes unreachable; no `#nosec`.
+
+Verification on 8 December 2026:
+
+- `gofmt -l internal/browsermask`: empty. `go vet ./internal/browsermask/...`: clean.
+- `~/.local/bin/heavy go test -count=1 -race -cover ./internal/browsermask/...`: ok, coverage 99.1%. Without race: 160 tests passed.
+- `sh scripts/check.sh names vuln sec`: passed (gosec no findings). `format` and `vet` fail only on S2's in-progress files: `api/runner/v1/assistant_browser_fixtures_test.go` is not gofmt-clean and `api/runner/v1/assistant_browser_command_test.go:262:85` has an illegal byte order mark.
+
+Open questions:
+
+- **Q-S3-1.** S5 and S6 must route every reported section through `Result.Section` and turn a `false` into an empty section with `truncated: true`; the type for that flag belongs to S2.
+- **Q-S3-2.** Values are `string`; if REQ-61 keeps sign-in values as `[]byte` to zero them, `With` needs a `[]byte` variant.
+
+#### S3 repair 1
+
+Fixes S3-R1-01 (REQ-33). `redactValueWith` in `internal/browsermask/redact_text.go` returned every type other than `string`, `[]any` and `map[string]any` unchanged, so typed Go containers passed secrets through. It now fails closed: `nil`, `bool`, `float64` and `json.Number` pass through, and any other type, at any depth, returns `nil` and the new exported `ErrUnsupportedValue`. `RedactValue` keeps its signature.
+
+Decision: `int` and every other integer type return `ErrUnsupportedValue`. Results reach `RedactValue` as decoded JSON, where numbers are `float64` or `json.Number`; an `int` means a caller built the value by hand, and the safe outcome is to refuse rather than guess which Go types can hold text.
+
+Tests: `TestRedactValueRefusesUnsupportedTypes` in `redact_text_test.go` covers `[]string`, `map[string]string`, a struct, a `*string`, a `map[int]any`, `int(5)`, `[]byte`, and the `[]string`, `map[string]string` and struct cases nested inside `map[string]any` and `[]any`. Each must return `ErrUnsupportedValue` and a `nil` value. `TestRedactValuePassesThroughAllowedScalars` checks `nil`, `true`, `false`, `float64(1.5)` and `json.Number("42")` alone and nested, with a string in the same slice still masked.
+
+- Red: `go test -count=1 -run TestRedactValue ./internal/browsermask/` failed all 10 refusal cases with "no error, value = ..." showing the secret returned unchanged; the scalar test passed (existing behavior).
+- Green: the same run passed (13 passing tests and subtests).
+- `gofmt -l internal/browsermask`: empty. `go vet ./internal/browsermask/...`: clean.
+- `~/.local/bin/heavy go test -count=1 -race -cover ./internal/browsermask/...`: ok in 47.9 s, coverage 99.1%.
+
+S3 status: review_ready
+
 ## Reviewer requirement review
 
 ### S1 review
@@ -519,6 +655,190 @@ S1 review check run (8 December 2026, reviewer):
 - `sh scripts/check.sh format names vet vuln sec` passed. govulncheck found 0 reachable vulnerabilities, and gosec reported no findings.
 
 **S1 verdict: `done`.** All 13 requirements are implemented and verified.
+
+### S2 review
+
+Reviewed 8 December 2026 by a fresh `develop-reviewer` (Opus 5.5). It checked the work against the S2 contract, D-05, D-06, D-07 and D-14, the app's "16-R handoff", and the app schemas under `src/server/runner-protocol/v1/`. The app worktree was `gitlab-integration` at head `63e0d0baa`, read only. Scope: the uncommitted S2 files in `api/runner/v1/`, `internal/daemon/assistant_browser_command*.go` and the `command_receipt.go` diff. The review did not rely on the implementer's summary.
+
+Independent evidence (scratch harnesses outside the repository; nothing in the repository changed):
+
+- **Harness.** A Go harness calls `ParseAssistantBrowserCommandPayload`, the event parsers and validators, and `ValidateAssistantBrowserCapability`. tsx drives it and compares each verdict with the app's own `parseEnvelope` and `capabilityManifestSchema`.
+- **Random fuzz.** Random mutations of the 43 app fixtures, seeds 1 to 4, about 63,000 cases. No verdict differed between Go and the app for commands, session state events or action result events. When the app accepts a case, it also accepts the Go re-encoding, which is deep-equal to the input. The only re-encoding differences are lone UTF-16 surrogates, which Go's JSON decoder turns into U+FFFD. That is harmless.
+- **Boundary enumeration.** Every leaf of each valid command and event fixture was replaced by about 400 boundary values. They covered lengths at and around each limit in `a`, `é`, U+1F600, space and `/`, plus dates, hosts, ids and numbers. That made 125,715 cases: 8,535 accepted by both sides and 20 mismatches, all of them F1 below.
+- **Capability signing order.** The base was the app's `go-capability-signature.fixture.json` manifest. Four variants were compared:
+  - with `elevated_capability_transport_version`, the three browser fields and `protocol_features`;
+  - with the browser fields and without `protocol_features`;
+  - without the browser fields;
+  - the app's browser manifest fixture (see the first non-blocking note).
+
+  For the first three, Go `json.Marshal` of `v1.CapabilityManifest` with an empty signature is byte-equal to the app's `goV1CapabilitySigningPayload`. The three fields come right after `elevated_capability_transport_version` (or the field before them) and before `protocol_features`, as D-05 requires.
+- **Fixture copies.** `cmp` of all 43 app assistant browser fixtures against `api/runner/v1/testdata/assistant_browser_v1/{valid,invalid}/`: all byte-identical, none missing.
+
+| ID | Status | Source | Evidence |
+| --- | --- | --- | --- |
+| REQ-20 | implemented | `api/runner/v1/capability.go` (three `omitempty` fields after `ElevatedCapabilityTransportVersion`); `assistant_browser_capability.go` `ValidateAssistantBrowserCapability`; `assistant_browser_capability_test.go` | Go and the app both accept the valid manifest fixture and refuse the partial one. The key-order test passes, and the signing bytes equal the app's for the three complete manifests. Nothing sets the fields and no non-test code calls the validator, so nothing is advertised before REQ-64. |
+| REQ-21 | partial | `assistant_browser_session_open.go`, `assistant_browser_action.go`, `assistant_browser_sign_in.go`, `assistant_browser_wire.go`, `assistant_browser_command.go` | The 12 valid fixtures are accepted and the 14 invalid ones refused, each for its named rule. The fuzz found no mismatch. Fails F1: three text limits count UTF-16 units where the app counts code points. |
+| REQ-22 | implemented | `assistant_browser_session_state_event.go`, `assistant_browser_action_result_event.go`, `assistant_browser_event_test.go` | The 8 valid fixtures pass and the 7 invalid ones fail. Neither the fuzz nor the enumeration of every event leaf found a mismatch with the app. The screenshot also goes through the UTF-16 count, but base64 is ASCII, so the count is the same. |
+| REQ-23 | implemented | `api/runner/v1/testdata/assistant_browser_v1/`; `assistant_browser_fixtures_test.go` | All 43 files are byte-identical to the app (`cmp`), and the fixture test pins each one with a SHA-256 (43 hashes). |
+| REQ-24 | implemented (S2 scope) | `api/runner/v1/assistant_browser_receipt.go`; `internal/daemon/assistant_browser_command.go`; `internal/daemon/command_receipt.go`; `internal/daemon/assistant_browser_command_test.go` | See the REQ-24 notes after the table. |
+
+REQ-24 notes:
+
+- **Durable record.** It holds only the routing fields and the content digest. The routing fields are the command, session id, action id and kind, and each is kept only if it matches its pattern.
+- **Resend.** The digest leaves out `access`, `action.credential` and `action.text`. A resend with a new token, credential or text is therefore the same command; any other difference is `command_conflict`.
+- **Key case and hybrid payloads.** The payload probe decodes through structs, so case-variant keys such as `Access` and `CREDENTIAL` are caught and redacted too. Hybrid payloads are refused with `invalid_command`.
+- **Logs and errors.** Decode errors are not logged, and error text names only keys, never values.
+- **Sentinel test.** After `journal.Close` it scans every state-dir file (database and WAL), the debug logs and the support bundle.
+- **Forward obligation to S4.** "The latest payload is used and no second browser starts" needs a real browser. S4 REQ-43 owns it explicitly, so Q-S2-1 is accepted.
+
+Findings:
+
+- **F1 (REQ-21, blocking): three text limits count the wrong unit.**
+  - *Evidence.* `abBoundedUnits` in `api/runner/v1/assistant_browser_wire.go` measures text with `len(previewBlueprintUTF16(text))`, which counts UTF-16 units. Three command limits use it:
+    - `type` text (`assistant_browser_action.go:114`, 0 to 2000);
+    - each `select` value (`:175`, 1 to 200);
+    - `wait_for` text (`:197`, 1 to 200).
+
+    The app's zod 4.6.7 `z.string().min/max` counts Unicode code points (`node_modules/zod/v4/core/checks.js`, `util.codePointLength`). The enumeration found cases the app accepts and Go refuses as `too_long`: a `type` text of 1023, 1024, 1025, 1999 or 2000 copies of U+1F600, and a `select` value or `wait_for` text of 127 to 200 copies.
+  - *Impact.* A command that types emoji or other characters above U+FFFF can be valid for the app and still be refused by the runner with `invalid_command`.
+  - *Required correction.* Count Unicode code points for these three limits and keep the same minimums. `assistant_browser_sign_in.go` already counts code points for the credential.
+  - *Verification.* Table tests in `assistant_browser_command_test.go`:
+    - a `type` text of 2000 copies of U+1F600 is accepted and 2001 is refused;
+    - a `select` value and a `wait_for` text of 200 copies are accepted and 201 are refused.
+
+    Then rerun the boundary enumeration, which must report zero mismatches.
+
+Deviation judgments ("S2 implementation", items 1 to 8): all accepted.
+
+- `daemon.go` needs no change, because a validated browser command already falls through to `unsupported_command` (1).
+- Creating `assistant_browser_command.go` in the daemon and changing `jobs.go` both serve S2's purpose (2, 3).
+- Items 4 to 8 change no observable app contract: the refusal order, treating capability zero values as absent, refusing and redacting hybrid and case-variant payloads, the `String`/`GoString`/`LogValue` redaction, and the rule names changed for gosec.
+- Note for later slices: `LogValue` redaction does not cover a parent struct logged through a JSON handler. S4 to S6 should keep logging only ids.
+
+Non-blocking notes:
+
+- **App manifest fixture.** The app's `capability-manifest--assistant-browser.json` fixture lacks fields that Go always emits (`agent_pack_delivery_authority_version`, `trusted_agent_pack_key_ids`), so the Go signing bytes for it differ from the app's. This predates S2 and is outside its scope; the runner builds the manifest itself and always sends those fields.
+- **Case-variant secret keys.** A case-variant secret key such as `Access` is part of the digest input. The journal stores only the SHA-256, never the value.
+
+S2 review check run (8 December 2026, reviewer):
+
+- `gofmt -l .` printed nothing. `go vet ./...` was clean.
+- `heavy go test -count=1 -race ./api/runner/v1/... ./internal/daemon/...`: both packages ok (`api/runner/v1` 7.0 s, `daemon` 283.3 s).
+- `sh scripts/check.sh format names vet vuln sec` passed (exit 0). govulncheck found 0 reachable vulnerabilities, and gosec reported no findings.
+
+S2 status: changes_requested
+
+### S2 re-review
+
+Re-reviewed 8 December 2026 by a fresh `develop-reviewer` (Opus 5.5) after repair 1. It checked the full S2 contract (REQ-20 to REQ-24), D-05, D-06 and D-14 against the app worktree `gitlab-integration` at `63e0d0baa` (read only): the schemas under `src/server/runner-protocol/v1/assistant-browser/`, `commands/`, `events/` and `shared/protocol-limits.ts`, and the 43 frozen fixtures. Scope: the uncommitted S2 change on `feat/runner-16r` at `ccf2c15`. The review did not rely on the implementer's summary.
+
+**F1 check: every caller of the shared length helper against the app schema.** `abBoundedCodePoints` (`api/runner/v1/assistant_browser_wire.go`) counts with `utf8.RuneCountInString`. zod `.min`/`.max` count code points, so this is the right unit wherever the app uses them.
+
+| Runner field and call | App rule | Unit agreement |
+| --- | --- | --- |
+| `type` text, `assistant_browser_action.go:114`, 0 to 2000 | `z.string().max(2000)` | code points on both sides (F1 fixed) |
+| `select` values, `:175`, 1 to 200 each | `z.string().min(1).max(200)` | code points on both sides (F1 fixed) |
+| `wait_for` text, `:197`, 1 to 200 | `.min(1).max(200)` | code points on both sides (F1 fixed) |
+| access token, `assistant_browser_session_open.go:163`, through `abPattern`, at most 4096 | `.max(4096).regex(ASCII)` | code points; the pattern is ASCII only |
+| subresource host, `:202`, at most 255 | `egressApprovedHostSchema` `.max(255).regex(ASCII)` | code points; ASCII only |
+| origin (`abOrigin`), at most 261 | `.max(8 + 253).regex(ASCII)` | code points; ASCII only |
+| network error host, `assistant_browser_action_result_event.go:345`, 1 to 253 | `.min(1).max(253).regex(/^[\x21-\x7e]+$/)` | code points; ASCII only |
+| `engine_version`, `assistant_browser_session_state_event.go:52`, 1 to 64 | `.min(1).max(64).regex(ASCII)` | code points; ASCII only |
+| screenshot base64, `assistant_browser_action_result_event.go:232`, 4 to 1,398,104 | `.min(4).max(...)` and a strict base64 pattern; the decoded-size refine uses `value.length` after the pattern | code points; ASCII only |
+| sign-in username 3 to 254 and password 8 to 256, `assistant_browser_sign_in.go:50` (not through the helper) | refine with `Array.from(value).length` | code points on both sides |
+| title, snapshot, console text and path, network path (`abBoundedText`) | `boundedText` refine with `TextEncoder` byte length | UTF-8 bytes on both sides |
+| page and command paths (`abPathRule`) | path refine with `utf8ByteLength` at most 2048 | UTF-8 bytes on both sides |
+
+For the ASCII-only fields a non-ASCII value fails both sides; only the Go rule name can differ (`too_long` or `pattern`), and no app contract reads the runner's rule names outside the fixtures.
+
+Independent evidence (scratch harnesses under the session scratchpad `r16r-s2-rereview/`; nothing in the repository changed):
+
+- **Boundary enumeration, rerun.** The first reviewer's `enumerate.ts`, with the Go harness rebuilt against the worktree, reproduces `{"cases":125715,"accepted":8555,"mismatches":0}`.
+- **Astral and combining cases added.** Nine more units were repeated at all 39 boundary lengths on every leaf of every valid command and event fixture: `e` + U+0301, U+1D538, U+10FFFF, U+1F44D U+1F3FD, a ZWJ sequence, `a` + U+1F600, a lone U+0301, U+D55C and U+20000. Byte boundaries were added too: 341, 342, 512, 513, 682 and 683 copies of U+1F600, `é`, U+D55C and `e` + U+0301; 16,384 and 16,385 copies of U+1F600 (snapshot 65,536 bytes); 21,845 and 21,846 copies of U+D55C; paths of 511 to 1,024 astral or combining characters; and leading or trailing marks next to spaces and U+00A0 (trim rules). Result: `{"cases":229245,"accepted":13086,"mismatches":0}`.
+- **Screenshot data.** The enumeration skips the `data_base64` leaf, so 15 cases were checked separately: astral, combining and `é` inside base64, and the length and decoded-size edges at 1,398,104 and 1,398,108 characters. 0 mismatches.
+- **Random fuzz, seeds 1 to 6** (20,043 cases each). Command, session-state and action-result verdicts: 0 mismatches. All 32 to 39 differences per seed are on the `capability` kind and come from the harness, which decodes the manifest with lenient `json.Unmarshal`: the app refuses unknown manifest keys, and the runner never parses a manifest from the wire. Re-encoding differences (1 to 9 per seed): 20 hold a lone UTF-16 surrogate, which Go turns into U+FFFD, as the first review recorded. The other 6 re-encode to exactly the serialized input; the difference exists only in memory (most likely the fuzz's `-0`, which JSON writes as `0`; not traced further). The app accepts every Go re-encoding.
+
+| ID | Status | Source | Evidence |
+| --- | --- | --- | --- |
+| REQ-20 | implemented | `api/runner/v1/capability.go:77-79`; `assistant_browser_capability.go`; `assistant_browser_capability_test.go` | `signing.ts` rerun: Go signing bytes equal the app's `goV1CapabilitySigningPayload` for the three complete manifests (with `elevated_capability_transport_version` and `protocol_features`, without `protocol_features`, without the browser fields). The app browser manifest fixture still differs only by the two always-emitted agent-pack fields, as the first review noted. A grep of non-test code finds no writer of the three fields and no caller of the validator, so nothing is advertised. |
+| REQ-21 | implemented | `assistant_browser_wire.go` (`abBoundedCodePoints`), `assistant_browser_action.go`, `assistant_browser_session_open.go`, `assistant_browser_sign_in.go`, `assistant_browser_command.go`; `assistant_browser_command_test.go:201-206` | F1 fixed: code points for `type`, `select` and `wait_for`, and every other caller checked in the table above. The 12 valid and 14 invalid command fixtures give their verdicts. Enumeration and fuzz: 0 command mismatches, including astral and combining marks at 199 to 201 and 1,999 to 2,001 characters. |
+| REQ-22 | implemented | `assistant_browser_session_state_event.go`, `assistant_browser_action_result_event.go`, `assistant_browser_event_test.go` | The 8 valid event fixtures pass and the 7 invalid ones fail. Byte limits (title, snapshot, console, network, paths) match the app at astral and 3-byte boundaries. Screenshot cases: 0 mismatches. |
+| REQ-23 | implemented | `api/runner/v1/testdata/assistant_browser_v1/`; `assistant_browser_fixtures_test.go` | The pinned SHA-256 test passes. The repair touched no fixture. |
+| REQ-24 | implemented (S2 scope) | `assistant_browser_receipt.go`; `internal/daemon/assistant_browser_command.go`; `command_receipt.go` | No change since the first review. The digest leaves out only `access`, `action.credential` and `action.text`; the durable record holds only the routing fields and the digest. `TestAssistantBrowserResendWithTheSameIDIsTheSameCommand` covers a new token and a new credential as the same command, and a different session id as `command_conflict`. `TestAssistantBrowserSecretsNeverReachTheJournalLogsOrSupportBundle` scans the state files (database and WAL), the debug logs and the support bundle. Both pass under `-race`. Forward obligation kept: S4 REQ-43 still states "restarts the auth navigation with the latest token in the same browser ... No second browser starts". |
+
+Findings: none blocking.
+
+Non-blocking notes:
+
+- **Rule names for non-ASCII input to ASCII-only fields.** The Go rule can be `too_long` where the app's first issue would be the pattern. Both refuse, and no app contract reads the runner's rule names.
+- **Capability fuzz noise.** The harness's lenient capability decode explains every capability difference. A future harness should compare capability verdicts only for the fields the runner emits.
+
+S2 re-review check run (8 December 2026, reviewer):
+
+- `gofmt -l .` printed nothing. `go vet ./...` was clean.
+- `~/.local/bin/heavy go test -count=1 -race ./api/runner/v1/... ./internal/daemon/...`: both packages ok (`api/runner/v1` 6.9 s, `internal/daemon` 291.6 s).
+- `sh scripts/check.sh format names vet vuln sec`: exit 0. govulncheck found 0 reachable vulnerabilities, and gosec reported no findings.
+
+S2 status: done
+
+### S3 review
+
+Reviewed 8 December 2026 by a fresh `develop-reviewer` (Opus 5.5) against the S3 contract, D-09, D-14, the app modules under `src/server/assistants/runner-browser/policies/` (app worktree `gitlab-integration`, head `63e0d0baa`) and the app record's "16-R handoff" masking and cost bullets. Scope: the uncommitted `internal/browsermask/` at runner head `fc1ff59`. S2's in-progress `api/runner/v1` files were ignored.
+
+| ID | Status | Source | Evidence |
+| --- | --- | --- | --- |
+| REQ-30 | implemented | `source_mapped.go`, `decode_escapes.go`, `literal_matcher.go`, `value_variants.go`, `value_redactor.go`, `redact_text.go` | Line-by-line port of `source-mapped-bytes.ts`, `decode-browser-escapes.ts`, `literal-byte-matcher.ts`, `browser-value-variants.ts`, `browser-value-redactor.ts`, `redact-browser-text.ts`. The tests transcribe the six app test files (including the `forms` and `floods` tables). Reviewer differential: a tsx generator ran the app's `redactBrowserText` and `redactBrowserValue` on random texts built from 25 encoders (raw, `encodeURIComponent`, `encodeURI`, lower and mixed hex case, form-urlencoded with `+` and `%2B`, WHATWG path and query, double and triple percent, JSON escape, Go-style `\u003c` JSON, all-`\uXXXX` with surrogate pairs, JSON+percent in both orders, double JSON, `\`→`/`, space→`+`, trims, prefixes, per-character mixes of raw and escaped) mixed with adversarial noise (stray `\`, `\u`, `\u00`, `%`, `%25`, `%2525`, `%5C`, `\u005c`, lone surrogates, U+2028, U+FFFD, the token and cookie patterns) and overlapping values. A Go overlay test compared `RedactText`, `NewMasker(...).Result().Section` and `RedactValue`. With the values as the runner can receive them (well-formed after JSON transport): 240,000 texts and 1,200 nested values over six seeds, **0 mismatches**. |
+| REQ-31 | implemented | `value_variants.go`; `redact_text_test.go` rows `B16-R4-01`, `B16-R5-01`, `B16-R7-01`, `N16b-10/14/15` | Exact strings: `billing\tomitted`/`tom`, `Status:\ninactive`/`nina`, `u0074est`→`la[redacted]`, `u0032024`, `C:\u0074est%21` masked, `C:\ucafe%2Bword` and `x%25ab12%2520pass` left unmasked (gap kept), `C:\ucafe word` → `C:\u[redacted]`; values starting with `/`, `"`, `\` derive nothing (`withStrayEscapeDecoded` only acts on a leading `u` or control letter; trimming and stripping match the app's `[\u0000- ]` and trailing `\`); under 3 code points skipped, raw kept. Confirmed by the differential above. |
+| REQ-32 | implemented | `value_redactor.go` (`maxDecodePasses = 3`, early stop on unchanged length, difference array), `literal_matcher.go` (Aho-Corasick with failure links, longest match per position), `regexp_gate_test.go`, `cost_test.go` | Only regexp: the fixed literal `secretPattern` in a package variable (AST gate, and `grep regexp` on non-test files). Reviewer timing (no race, median of 5): 3 value sets (random 256-char, `a`×255 shared prefix, `%25`×85) × 8 floods (`%2525`, deep `%25`, `\u00`, `\\`, `%5C%255C`, value-prefix, `aaaa`, mixed): 256 KiB → 512 KiB ratio 1.51 to 2.18, worst 44 ms at 512 KiB; the redactor alone at 2 MiB at most 130 ms. Build: 20 × 256 mixed (4-byte included) 8 ms; 64 distinct × 4096 bytes 0.3 s. `-race` package run ok (47.8 s). |
+| REQ-33 | partial | `masker.go`, `redact_text.go` | Verified: text over 524,288 UTF-16 units → `ErrTextLimit` before any work (262,144 astral characters accepted, one more refused); `Result.Section` returns `"", false` without consuming budget, later small sections (title, path) still masked; nil masker, nil result, invalid UTF-8 value, value over 4,096 bytes, 65th distinct value → unavailable, every section dropped; `fmt` and `slog` print only the type name. **Not met:** `RedactValue` returns typed Go containers unmasked (finding S3-R1-01). |
+
+Findings:
+
+- **S3-R1-01 (REQ-33, blocking).** `redactValueWith` in `redact_text.go` walks only `string`, `[]any` and `map[string]any`; every other type falls through `return value, nil`. Reviewer overlay test: `RedactValue(map[string]any{"a": []string{"hunter22"}, "b": map[string]string{"x": "hunter22"}, "c": struct{ S string }{"hunter22"}}, []string{"hunter22"})` returned all three containers with `hunter22` intact and `err == nil`. The app's `redactBrowserValue` walks every array and object, so the Go port is not equivalent, and an S5/S6 caller passing a typed slice, map, struct or pointer would report a filled value unmasked, which REQ-33 forbids. Required correction: make `RedactValue` fail closed — return an error for any value that is not `string`, `[]any`, `map[string]any`, `nil`, `bool`, `float64` or `json.Number` (or remove the exported `RedactValue` if S5/S6 will use only `Result.Section`). Verification: a table test with `[]string`, `map[string]string`, a struct, a pointer to a string and an `int`-keyed map, each giving an error (or, if walked, masked output), never the value unchanged; the existing `TestRedactValue` cases still pass.
+
+Non-blocking notes:
+
+- **Byte offsets instead of UTF-16 indices.** Spans are internal only; every merge boundary is a rune boundary in both ports. The differential shows no output difference.
+- **U+FFFD for invalid UTF-8 and lone surrogates.** Output differs from the app only when a value holds a lone surrogate, which Go cannot represent: the gateway's JSON carries it as `\udXXX` and `encoding/json` turns it into U+FFFD before the runner sees it. In the reviewer's raw-value runs (lone surrogates kept on the app side) 9 of 240,000 cases differed, all with a value starting `u` plus a high-surrogate hex (`ud83d`) followed by a lone low surrogate: the app's `\u`-decoded derived value forms a valid pair, the Go one gives two U+FFFD. Some of those cases mask less, some more. The runner fills the U+FFFD form, so the page never holds the lone-surrogate value and the runner masks what it filled; the server redacts again with the original. Not a runner defect. Information for the app: `assistantBrowserSignInCredentialSchema` accepts non-well-formed strings; refusing them (`isWellFormed`) would remove the difference.
+- **`RedactValue` map order.** Keys walked sorted, not in insertion order; the budget error aborts the whole call, so the outcome is unchanged.
+- `MaxValues` 64 and `MaxValueBytes` 4096 are far above the app's 10 accounts × 2 values and 256 or 254 characters (at most 1,024 bytes).
+- **Forward obligations (S5, S6).** Q-S3-1: every reported section (title, path, snapshot, console text and path, network host and path) must go through one `Result` per action result and `Result.Section`; `false` becomes an empty section with `truncated: true`, masking happens before truncation (D-09), and nothing falls back to the raw text. Q-S3-2: if REQ-61 keeps credentials as `[]byte` to zero them, add a `[]byte` variant of `With`; until then the `string` copies inside `Masker` (digests and patterns hold folded forms of the value) live for the session and must never be logged. S6 also builds the masker after a sign-in and keeps it for the rest of the session, as the 16-R handoff requires.
+
+S3 review check run (8 December 2026, reviewer):
+
+- `gofmt -l internal/browsermask`: empty. `go vet ./internal/browsermask/...`: clean.
+- `~/.local/bin/heavy go test -count=1 -race -cover ./internal/browsermask/...`: ok, 99.1% coverage.
+- `sh scripts/check.sh names vuln sec`: `names` and `vuln` pass (0 reachable vulnerabilities); `sec` fails only on two G101 findings in S2's in-progress `api/runner/v1/assistant_browser_field_error.go:31-32`, none in `internal/browsermask`.
+- Reviewer scratch files (not committed): generator `gen.ts`, overlay tests `zz_diff_test.go` and `zz_cost_test.go` under the session scratchpad `r16r-s3-review/`.
+
+S3 status: changes_requested
+
+### S3 re-review
+
+Re-reviewed 8 December 2026 by a fresh `develop-reviewer` (Opus 5.5), after repair 1, against the full S3 contract, D-09, D-14 and the app modules under `src/server/assistants/runner-browser/policies/` (app head `63e0d0baa`). Scope: uncommitted `internal/browsermask/` at runner head `fc1ff59`; S2's `api/runner/v1` files ignored.
+
+| ID | Status | Source | Evidence |
+| --- | --- | --- | --- |
+| REQ-30 | implemented | `source_mapped.go`, `decode_escapes.go`, `literal_matcher.go`, `value_variants.go`, `value_redactor.go`, `redact_text.go` | Unchanged by the repair apart from `redactValueWith`. New differential with the first reviewer's `gen.ts` (25 encoders, adversarial noise, overlapping values) on four fresh seeds (123, 9001, 65537, 271828), well-formed values: 160,000 texts through `RedactText` and `NewMasker(...).Result().Section`, and 800 nested values through `RedactValue` against the app's `redactBrowserText` and `redactBrowserValue`: **0 mismatches**. A fifth seed (424242) with raw lone-surrogate values: 1 of 40,000 differs, the known lone-surrogate case already recorded as non-blocking (value `ud83d` + lone low surrogate). |
+| REQ-31 | implemented | `value_variants.go`; `redact_text_test.go` B16-R4-01, B16-R5-01, B16-R7-01 rows | Code unchanged since the first review; the exact-string tests pass in the race run and the differential above covers derived values (`u` + hex, leading control letters, trims, trailing `\`). |
+| REQ-32 | implemented | `value_redactor.go`, `literal_matcher.go`, `regexp_gate_test.go`, `cost_test.go` | Only regexp in non-test code: the fixed `secretPattern` literal (`redact_text.go:22`). Reviewer timing rerun (no race, median of 5), 3 value sets × 8 floods: 256 KiB → 512 KiB ratio 1.73 to 2.24, worst 47 ms at 512 KiB; redactor alone at 2 MiB at most 133 ms. Build: 20 × 256 mixed 5 ms; 64 × 4096 bytes 0.26 s. |
+| REQ-33 | implemented | `redact_text.go` `redactValueWith` (type switch: `string`, `[]any`, `map[string]any`, `nil`/`bool`/`float64`/`json.Number`, else `nil, ErrUnsupportedValue`), `masker.go` | S3-R1-01 fixed. Reviewer overlay probe `zz_probe_test.go`: 29 unsupported types, each at top level, inside `map[string]any` beside a masked string, inside `[]any`, and four levels deep — `*map[string]any`, `[]map[string]any`, `(*map[string]any)(nil)`, `(*string)(nil)`, typed nil `[]string`, named `type M map[string]any`, named `[]any`, named `string`/`bool`/`float64`, `float32`, `int`, `int64`, `uint8`, `[]byte`, `[]rune`, `*string`, `[1]string`, `[1]any`, `chan`, `func`, struct, `*struct`, `json.RawMessage`, `error`, `map[any]any`, `map[string]string`, `*any`, `complex128` — all return `nil` and `ErrUnsupportedValue`, never the value. Allowed scalars pass alone and nested; `json.Decoder.UseNumber` output is masked; the result does not alias the input; the text budget is shared across values (`ErrTextLimit`, `nil`). Earlier REQ-33 evidence re-confirmed: 262,144 astral characters accepted, one more refused; 65th value, 4,097-byte value, invalid UTF-8, nil `With`, nil `Result` all unavailable; `Section` returns `"", false` and later small sections still mask; `fmt` prints only type names. |
+
+Findings: none blocking.
+
+Non-blocking notes:
+
+- The repair's `TestRedactValueRefusesUnsupportedTypes` does not include named types, pointer-to-map, `[]map[string]any` or typed nil pointers; the reviewer probe shows they are refused, because a Go type switch matches only the exact types listed. Adding a few such rows would guard against a future switch to reflection.
+- Map keys are not masked, the same as the app's `redactBrowserValue`. S5/S6 should not put filled values in keys.
+- The first review's notes (lone surrogates, sorted key walk, limits, forward obligations Q-S3-1 and Q-S3-2) still apply.
+
+S3 re-review check run (8 December 2026, reviewer):
+
+- `gofmt -l internal/browsermask`: empty. `go vet ./internal/browsermask/...`: clean.
+- `~/.local/bin/heavy go test -count=1 -race -cover ./internal/browsermask/...`: ok in 48.3 s, coverage 99.1%.
+- Reviewer scratch (not committed): `r16r-s3-rereview/zz_probe_test.go`, `overlay.json` and the generated case files, under the session scratchpad; applied with `go test -overlay`, so no source file was touched.
+
+S3 status: done
 
 ## Review findings and repair
 

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "type": "command",
+  "id": "assistant-browser-action-open-nul-1",
+  "sent_at": "2030-08-25T12:00:00Z",
+  "runner_id": "runner-1",
+  "payload": {
+    "command": "assistant_browser_action",
+    "assistant_browser_action": {
+      "schema_version": 1,
+      "browser_session_id": "assistant_browser_0123456789abcdef0123456789abcdef",
+      "action_id": "assistant_browser_action_0123456789abcdef0123456789abcdef",
+      "action_index": 1,
+      "deadline_at": "2030-08-25T12:00:30Z",
+      "action": {
+        "kind": "open",
+        "path": "/dash\u0000board"
+      }
+    }
+  }
+}
