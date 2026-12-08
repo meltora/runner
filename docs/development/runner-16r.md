@@ -6,7 +6,7 @@
 | --- | --- |
 | ID | RUNNER-16R `runner-16r` |
 | Kind | feature (runner half of app features; six slices S1 to S6) |
-| Status | in progress. S1 `done` (reviewed 8 December 2026; see "S1 review"); S2 `done` (re-reviewed 8 December 2026 after repair 1; F1 fixed, see "S2 re-review"); S3 per its own sections; S4 `done` (re-reviewed 8 December 2026 after repair 1; S4-R1-01 fixed, see "S4 re-review"; S5 must mask before truncating); S5 `done` (re-reviewed 8 December 2026 after repair 1 and the OQ-S5-1 planner correction; S5-F1 and S5-F2 fixed, see "S5 re-review"); S6 `done` (reviewed 8 December 2026, `changes_requested` with S6-F1; repaired 8 December 2026, see "S6 repair 1"; re-reviewed 8 December 2026: S6-F1 fixed, new blocking S6R-F1 on the exported `Config.ExtraArgs`, see "S6 re-review"; planner takeover 8 December 2026 corrected S6R-F1 and S6R-N1, see "S6 planner takeover"; takeover reviewed 8 December 2026 by a fresh reviewer, `done`, no blocking findings, see "S6 takeover review") |
+| Status | in progress. S1 `done` (reviewed 8 December 2026; see "S1 review"); S2 `done` (re-reviewed 8 December 2026 after repair 1; F1 fixed, see "S2 re-review"); S3 per its own sections; S4 `done` (re-reviewed 8 December 2026 after repair 1; S4-R1-01 fixed, see "S4 re-review"; S5 must mask before truncating); S5 `done` (re-reviewed 8 December 2026 after repair 1 and the OQ-S5-1 planner correction; S5-F1 and S5-F2 fixed, see "S5 re-review"); S6 `done` (reviewed 8 December 2026, `changes_requested` with S6-F1; repaired 8 December 2026, see "S6 repair 1"; re-reviewed 8 December 2026: S6-F1 fixed, new blocking S6R-F1 on the exported `Config.ExtraArgs`, see "S6 re-review"; planner takeover 8 December 2026 corrected S6R-F1 and S6R-N1, see "S6 planner takeover"; takeover reviewed 8 December 2026 by a fresh reviewer, `done`, no blocking findings, see "S6 takeover review"); follow-ups FU-1 to FU-3 `done` (reviewed 8 December 2026 by a fresh reviewer, no blocking findings, see "Follow-ups review") |
 | Risk | critical. S1 checks out untrusted customer repositories with a repository credential and must never run anything from them or copy a secret out of them. S2 to S6 run a real browser against untrusted preview pages, carry a short-lived preview access token and fake sign-in credentials, must keep both out of every log, journal row and report, and must enforce a network policy. |
 | Complexity | complex. One new command with a deterministic detector and an exact Go port of a JavaScript credential detector (S1); a new browser engine integration with no existing code in the runner (S4, S5); an exact Go port of the app's linear-time redaction (S3). |
 | Parent scope | App `docs/development/org-assistants-runner-browser.md` ("Runner protocol v1 additions", "16-R handoff", D-14, D-21, D-25, D-29 to D-31; 16a and 16b app sides `done`). App `docs/development/preview-blueprint-draft.md` ("Runner repo requirements (16-R)", items 1 to 12; PBD-01 to PBD-05, PBD-18; S5 live check waits for this release). App `docs/development/org-assistants-subscriptions.md` (14-R) and `org-assistants-preview-leases.md` (15-R): measured here and deferred (see "14-R and 15-R"). |
@@ -1663,6 +1663,185 @@ Checks (8 December 2026):
 - `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome ~/.local/bin/heavy go test -count=1 -race -v -run Real ./internal/assistantbrowser/`: 7 of 7 pass on Google Chrome 153.0.8010.36 (9.3 s): actions, viewport screenshot, sign-in, shadow-root sign-in, isolation, auth without redirect, unreachable edge.
 
 S6 status: done
+
+### Follow-ups before 0.5.4
+
+8 December 2026, `develop-implementer`, Opus 5.5, on `be5fdc0` (uncommitted). The three items share only this record; their source files do not overlap.
+
+Contract:
+
+- **FU-1 (S6T-N1).** `Page.Call` cannot send CDP methods that could narrow or lift the document policy. At minimum `Fetch.*`, `Target.*`, `Network.setRequestInterception` and `Browser.*` are refused before they reach the browser process. A test proves `Fetch.enable` and `Target.createTarget` cannot be sent.
+- **FU-2 (S6R-N3).** The browser proxy and `internal/netclass` share one address classifier core. Every existing `netclass` caller (`previewgateway`, `previewhost`, `previewobserver`) keeps exactly its current results. The proxy keeps its full S6 refusal set. All existing table tests stay green, and a parity test is added.
+- **FU-3 (S6-N1).** A daemon sentinel test gated on `MELTORA_RUNNER_REAL_CHROMIUM` drives a real `assistantbrowser.Manager` and real Chromium against a local TLS login page. It runs `open`, then `sign_in` with a unique sentinel, then more actions. It scans the state dir (journal, WAL, closed state), the debug logs and the support bundle for the sentinel and its encoded forms, with no production exception. A red proof uses an overlay that logs the credential.
+
+#### FU-1 decision and evidence
+
+- Decision: `Page.Call` has its own allowlist of the 12 methods the page actions use (`internal/assistantbrowser/page_methods.go:9-22`). It is checked first in `Page.Call` (`session_action.go:26-29`) and refuses with `cdp.ErrMethodNotAllowed` (`page_methods.go:24-29`). This was chosen over unexporting `Config.ExecuteAction`:
+  - it closes the path for any executor, including one inside the package;
+  - every action call site already goes through `Page.Call`, while session start and event handling call the process directly and are unaffected;
+  - it is one new file plus three lines, whereas unexporting would change about 12 test sites and the daemon config.
+- Tests (`page_methods_test.go`):
+  - `TestThePageRefusesMethodsThatCouldLiftTheDocumentPolicy` (`:20`) covers 22 methods, including `Fetch.enable`, `Fetch.disable`, `Target.createTarget`, `Target.createBrowserContext`, `Network.setRequestInterception`, `Browser.*` and `Page.setDownloadBehavior`. Each one must return `ErrMethodNotAllowed`, and the browser call count must not change.
+  - `TestThePageAllowsOnlyTheMethodsTheActionsUse` (`:60`) pins the exact set, which is a subset of `cdp.AllowedMethods()` with no `Fetch.`, `Target.`, `Browser.` or `Network.` prefix.
+  - `TestAnAllowedPageCallStillReachesThePageSession` (`:89`).
+- Red:
+  - first, the build failed with `undefined: pageMethods`;
+  - with the map present but not enforced, every refused method returned `<nil>` and "refused page calls reached the browser: 15 calls before, 28 after".
+- Green: `go test ./internal/assistantbrowser/ ./internal/daemon/` passed (2602).
+- Changed paths:
+  - `internal/assistantbrowser/page_methods.go` (new)
+  - `internal/assistantbrowser/page_methods_test.go` (new)
+  - `internal/assistantbrowser/session_action.go`
+
+#### FU-2 decision and evidence
+
+- Decision: one classifier is not possible without changing `netclass.Public`, because the two callers treat embedded IPv4 forms differently. So there is one shared core with two policies:
+  - `policy.public` in `internal/netclass/policy.go:31-48` does the shared checks: unmap, zone, the special classes, `IsGlobalUnicast` and the denied ranges. It then unwraps the policy's embedded IPv4 forms recursively.
+  - `netclass.Public` (`netclass.go:32-34`) uses the denied ranges from `DeniedSpecialRanges` (the same set, now built as `specialUseRanges` plus NAT64 and 6to4) and no unwrapping, so its results are exactly as before.
+  - `netclass.PublicUnwrappingIPv4` (`policy.go:27-29`) adds `fec0::/10` and unwraps IPv4-compatible, IPv4-mapped, IPv4-translated, NAT64 `/96` and 6to4. Teredo stays refused through `2001::/32`.
+  - The proxy's `publicAddress` (`proxy_address.go:9`) is now a thin call to it.
+- Only behaviour change: the proxy now refuses a zoned IPv6 literal such as `2606:4700::1111%eth0`. Before, it stripped the zone and accepted it. This is stricter and not user-visible. `netclass.Public` already refused zones.
+- Tests (`internal/netclass/policy_test.go`):
+  - `TestDeniedSpecialRangesKeepTheirExactSet` (`:10`).
+  - `TestPublicKeepsItsBehaviourOnTheFormsThePoliciesTreatDifferently` (`:27`) pins today's `Public` results on every form where the policies differ.
+  - `TestPublicUnwrappingIPv4RefusesTheBrowserProxyClasses` (`:51`).
+  - `TestPublicUnwrappingIPv4AcceptsPublicAddressesAndTheirEmbeddedForms` (`:74`).
+  - Parity test `TestThePoliciesAgreeOutsideTheEmbeddedFormsAndSiteLocal` (`:145`) uses a seeded PCG with 200 random addresses per prefix. Outside the embedded forms and `fec0::/10` the two policies agree. Inside an embedded form, the unwrapping result equals `Public(inner)`.
+  - The existing `TestPublicAddress*`, `TestProxy*` and netclass tables are unchanged and pass.
+- Red and characterization:
+  - The build failed with `undefined: PublicUnwrappingIPv4`.
+  - Against the original `netclass.go`, with a stub `PublicUnwrappingIPv4` overlaid, every netclass and characterization test passed. Only the new-API tests failed, which proves the pinned `Public` values are the pre-change behaviour.
+  - With the old proxy algorithm overlaid verbatim, every table and the parity test passed, except the zoned literal above.
+- Mutation proofs (`go test -overlay`):
+  - With `Public` routed through the unwrapping policy, `TestPublicKeepsItsBehaviour...` fails.
+  - With the IPv4 guard removed and the proxy denied set swapped for `DeniedSpecialRanges`, `TestPublicAddressAcceptsOrdinaryPublicAddresses`, `TestProxyRefusesAllowedHostsThatResolveToNonPublicAddresses`, both `TestPublicUnwrappingIPv4*` and the parity test fail.
+- Green: `go test ./internal/netclass/ ./internal/previewgateway/ ./internal/previewobserver/ ./internal/previewhost/` passed (215). `-run 'TestPublicAddress|TestProxy' ./internal/assistantbrowser/` passed (24).
+- Netclass questions, not acted on because `Public` must stay unchanged. Today `netclass.Public` accepts:
+  - IPv4-compatible `::a.b.c.d` with a non-public inner address (`::127.0.0.1`, `::10.0.0.1`);
+  - IPv4-translated `::ffff:0:a.b.c.d` (`::ffff:0:127.0.0.1`);
+  - site-local `fec0::/10`;
+  - a zoned IPv4-mapped literal (`::ffff:93.184.216.34%eth0`), because `Unmap` drops the zone.
+
+  Switching the preview callers to `PublicUnwrappingIPv4` would close all four, and it is a one-line change per caller. That is for the owner to decide.
+- Changed paths:
+  - `internal/netclass/netclass.go`
+  - `internal/netclass/policy.go` (new)
+  - `internal/netclass/policy_test.go` (new)
+  - `internal/assistantbrowser/proxy_address.go`
+
+#### FU-3 decision and evidence
+
+- Test: `TestRealChromiumDaemonKeepsTheSignInSentinelOutOfStateLogsAndSupportBundle` (`internal/daemon/assistant_browser_real_sentinel_test.go:276`, `//go:build linux`). It skips without `MELTORA_RUNNER_REAL_CHROMIUM`.
+- Setup: the test builds the real manager with `newAssistantBrowserSessions` and asserts it is an `*assistantbrowser.Manager`. Readiness runs through the real probe.
+- Commands: `open`, then the actions `open /`, `snapshot`, `type` (unique non-credential text), `sign_in` (submit). It checks that the server received all three values. Then it runs `snapshot` (must contain `[redacted]`), `console`, `network_errors`, `screenshot` and `wait_for`, followed by `close`.
+- Sentinel: a unique 12-byte value in an edge-token-shaped string, the username and the password (with `&`, `"`, `<` and `/`). The search forms are raw, query, path, HTML and JSON escapes, four base64 variants and hex, plus the bare unique part.
+- Where it scans:
+  - the live state dir, outside the profile root (the WAL must exist);
+  - the journaled events;
+  - the closed state dir after shutdown;
+  - the profile temp root;
+  - the debug logs;
+  - a `supportbundle.Create` archive.
+- Failures report only the form index, never the value.
+- The login page echoes the credentials in the title, the body, an input value, the URL, `console.log`, `console.error` and a fetch.
+- Decision on reaching the local server without a production exception: `chromium_path` points at a 0500 wrapper script that passes `ValidateChromiumPath`. Chromium honours the last duplicate switch, so the wrapper appends `--proxy-server=direct://`, a host-resolver rule for `edge.example.com` and the test SPKI pin. No code seam or exported option was added. The limitation is that the runner proxy is bypassed in this test. The proxy has its own tests, and the CDP document policy still applies.
+- Red, each overlay making exactly one production change:
+  - `sign_in` debug-logs the password: fails with "debug logs carry a form of the sentinel".
+  - `sign_in` emits the username in an event: fails with the journal, WAL and closed state carrying forms 1 and 5.
+  - The daemon command handler debug-logs `credential.Username` and `credential.Password`: fails with "debug logs carry a form of the sentinel" (forms 1 and 5). A first variant that logged `%+v` of the credential passed, because `AssistantBrowserSignInCredential.String` masks it. That is a production defence, not a gap in the test.
+- Green: 1 of 1 pass on Google Chrome through heavy (1.8 s).
+- Changed paths: `internal/daemon/assistant_browser_real_sentinel_test.go` (new).
+
+#### Checks
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0. govulncheck: 0 reachable vulnerabilities. gosec: clean.
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome ~/.local/bin/heavy go test -count=1 -race ./internal/assistantbrowser/... ./internal/netclass/... ./internal/previewgateway/... ./internal/previewobserver/... ./internal/previewhost/... ./internal/daemon/... ./internal/browsermask/... ./internal/capability/... ./internal/doctor/... ./cmd/meltora-runner/...`: all ok, no data race. Times: assistantbrowser 89.1 s, netclass 1.0 s, previewgateway 2.5 s, previewobserver 1.7 s, previewhost 3.1 s, daemon 271.1 s, browsermask 7.5 s, capability 1.7 s, doctor 1.2 s, cmd/meltora-runner 9.5 s.
+- Every heavy run waited behind other sessions' `pnpm` jobs, for up to about 70 minutes in total. The lock was never bypassed.
+
+CHANGELOG: no change. The only behaviour change (FU-2, a zoned IPv6 literal refused by the browser proxy) is not user-visible.
+
+Follow-ups status: done (reviewed 8 December 2026; see "Follow-ups review")
+
+### Follow-ups review
+
+8 December 2026, fresh `develop-reviewer`, Opus 5.5. Scope: FU-1 to FU-3 on the uncommitted tree on `be5fdc0` (`git diff be5fdc0` plus the untracked files), plus regressions in S1 to S6. The verdict is based on the contract, the source and my own probes, not on the implementation summary. Probes lived only in the session scratchpad and ran with `go test -overlay`. No source file was changed. Real-Chromium and race runs went only through `heavy`. The lock waited about 73 minutes behind another session's `pnpm test`, whose workers were still active, and it was never bypassed.
+
+| ID | Status | Source | Evidence |
+| --- | --- | --- | --- |
+| FU-1 (S6T-N1) | implemented | `internal/assistantbrowser/page_methods.go:9-29`; `session_action.go:26-29` | See below. |
+| FU-2 (S6R-N3) | implemented | `internal/netclass/policy.go:10-48`; `netclass.go:8-43`; `assistantbrowser/proxy_address.go:9-11` | See below. |
+| FU-3 (S6-N1) | implemented | `internal/daemon/assistant_browser_real_sentinel_test.go:276-392` | See below. |
+
+FU-1:
+
+- The allowlist holds 12 methods and has no `Fetch.`, `Target.`, `Browser.` or `Network.` entry. The check runs before the process is read (`session_action.go:26-29`), so a refused method never reaches the browser.
+- I listed every CDP method literal in the non-test package files. The page actions (`action_elements.go`, `action_navigation.go`, `action_run.go`, `action_screenshot.go`, `action_sign_in.go`) use exactly the 12 allowlisted methods. Session start (`session_start.go`), the event handlers (`session_events.go:71`), the probe (`probe.go`) and the landing navigation (`session.go:240`) call `s.process` directly and do not go through `Page`, so none of them needs a method that is missing from the list.
+- Other ways out of an executor: `Page` exposes only `Call`, `Origin`, `Policy`, `CurrentURL`, `ReportedPath` and `Masker`.
+  - `Policy` is a value whose fields are all unexported (`policy.go:17-21`). An executor outside the package therefore cannot reach the session, the process, the connection or the proxy, and it cannot mutate the policy.
+  - `Runtime.callFunctionOn` runs page JavaScript, which has no access to CDP.
+  - Code inside the package can still reach `s.process`. That is code authority, not an attack surface.
+- Tests: `page_methods_test.go` passes, and the full assistantbrowser race run passes with real Chromium (84.1 s).
+
+FU-2:
+
+- `netclass.Public` is unchanged. I overlaid the `be5fdc0` `Public` verbatim as `oldPublic` and compared it with the new one on 199,588 addresses:
+  - the edges and 5,000 random addresses of 33 seed prefixes;
+  - every embedded form (compatible, mapped, translated, NAT64, 6to4 and Teredo) around nine inner IPv4 ranges;
+  - zoned variants and the zero `Addr`.
+
+  There were 0 differences.
+- Proxy parity: I overlaid the `be5fdc0` proxy `publicAddress` verbatim on the same set. The only differences were 6,355 zoned IPv6 literals, which the new code refuses and the old code accepted. There was no other difference, and nothing the old code refused is now accepted.
+  - Teredo `2001::/32` is refused before any unwrapping (`specialUseRanges`, `policy.go:15`, checked at `:33-35` before the embedded loop).
+  - NAT64, 6to4, compatible, mapped and translated forms unwrap to their inner IPv4 address, which is classified by the same rules.
+  - `fec0::/10` and the special-use ranges are refused.
+- Zone refusal is correct and harmless. The proxy dials `addr.WithZone("").Unmap()` (`proxy_target.go:47`), so a zone never selected an interface. The hosts are allowlisted DNS names, and a zone on a global address has no meaning for a public target. The new code also adds an `IsGlobalUnicast` guard. It removes `IsInterfaceLocalMulticast`, but `IsMulticast` covers that case. Neither changes a result outside zones, as the comparison shows.
+- The parity test is not a tautology. It checks a relation between two implementations whose denied sets differ, and the implementer's mutation (swapping the proxy set for `DeniedSpecialRanges`) makes it fail. It does not compare against the old code; the characterization test `TestPublicKeepsItsBehaviour...` and my overlay cover that.
+- The `Public` gaps the implementer lists (compatible and translated forms with a non-public inner address, `fec0::/10`, and a zoned mapped literal) are real today and unchanged. Changing them is a decision for the owner, as recorded.
+
+FU-3:
+
+- The test uses the real `newAssistantBrowserSessions`, checks for `*assistantbrowser.Manager`, runs the real readiness probe and drives real Chromium. The diff contains no production change.
+- Coverage of the scan:
+  - the live state dir outside the profile, with the WAL required;
+  - the journaled events;
+  - the whole closed state dir, including the profile root, after shutdown;
+  - the temp root;
+  - the debug logs;
+  - a real `supportbundle.Create` archive;
+  - 34 forms (raw, query, path, HTML, JSON, four base64 variants and hex for each value, plus the token parts).
+- My mutants, which differ from the implementer's:
+  - (A) `sign_in` registers only the password with the masker. The test fails because the journaled events, the live journal and WAL, and the closed state carry forms 1, 5 and 6.
+  - (B) `sign_in` debug-logs `hex(password)`. The test fails because the debug logs carry form 24, the hex encoding, so encoded forms are caught.
+  - The unchanged baseline passes (1.8 s).
+- Wrapper ruling: this is acceptable test design, not a production weakness.
+  - `chromium_path` is host-local only. It comes from `runner.local.yaml` (`remoteconfig/local.go:37`), and `remoteconfig.Merge` copies `local.AssistantBrowser` (`merge.go:62`). No remote field sets it.
+  - An operator who controls it already controls the binary that is executed.
+  - The proxy bypass is limited to this one test. The proxy sees only `CONNECT host:443`, so it cannot observe the path or the form values, and it has its own tests.
+
+Findings:
+
+- No blocking findings.
+- **FU-N1 (non-blocking, pre-existing since S4).**
+  - Evidence: `ValidateChromiumPath` (`launch_spec.go:63-75`) checks only `access(W_OK)` on the file. The FU-3 wrapper shows that a runner-owned 0500 file in a runner-writable directory passes. The owner can `chmod` it, or replace it through the directory.
+  - Impact: this is host-local only and needs runner-uid code execution on the host. In practice that means direct isolation, where the runner uid can already do most things.
+  - Correction: also refuse a file owned by the runner uid, and a parent directory the runner can write to.
+  - Verification: a test where a 0500 file owned by the runner uid in a `t.TempDir()` is refused, while `/usr/bin/google-chrome` still passes.
+- **FU-N2 (non-blocking, cosmetic).** In the FU-3 test, `indexOf` reports the first equal form, so the username's query, path and HTML forms all report as form 5. This only makes diagnosis less precise.
+
+Checks (8 December 2026):
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0, with 0 reachable vulnerabilities.
+- Targeted tests:
+  - `go test ./internal/netclass/ ./internal/previewgateway/ ./internal/previewobserver/ ./internal/previewhost/`: 215 passed.
+  - `-run 'TestThePage|TestAnAllowedPage|TestPublicAddress|TestProxy' ./internal/assistantbrowser/`: 27 passed.
+- Race run with `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome` through `heavy`, on the contract's package list: all ok, no data race. Times: assistantbrowser 84.1 s, netclass 1.0 s, previewgateway 2.5 s, previewobserver 1.9 s, previewhost 3.1 s, daemon 289.8 s, browsermask 7.4 s, capability 1.8 s, doctor 1.3 s, cmd/meltora-runner 7.9 s.
+- No regressions in S1 to S6 in this run.
+- CHANGELOG unchanged. This is correct: FU-1 is internal hardening, FU-3 is a test, and the zoned-literal refusal in FU-2 is not observable through the hosts on the allowlist.
+- There is no tag, `feat/runner-16r` is not on the remote, and the follow-ups are uncommitted.
+
+Verdict: `done`.
 
 ## Review findings and repair
 
