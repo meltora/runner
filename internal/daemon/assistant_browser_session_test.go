@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -14,7 +15,6 @@ import (
 
 	v1 "github.com/example/app-runner/api/runner/v1"
 	"github.com/example/app-runner/internal/assistantbrowser"
-	"github.com/example/app-runner/internal/cdp"
 	"github.com/example/app-runner/internal/config"
 )
 
@@ -95,7 +95,7 @@ func (r browserAck) rejectedFor(reason v1.CommandAckReasonCode) bool {
 func TestAssistantBrowserCommandsReachTheSessionManager(t *testing.T) {
 	d, _ := browserDaemon(t)
 	fake := &fakeBrowserSessions{}
-	d.assistantBrowser = fake
+	useReadyAssistantBrowser(d, fake)
 	if r := sendBrowserCommand(t, d, "open-1", "command--assistant-browser-session-open.json", nil); !r.accepted() {
 		t.Fatalf("open receipt=%+v", r)
 	}
@@ -133,7 +133,7 @@ func TestAssistantBrowserManagerErrorsMapToAckReasons(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			d, _ := browserDaemon(t)
-			d.assistantBrowser = &fakeBrowserSessions{openErr: tc.open, actionErr: tc.action}
+			useReadyAssistantBrowser(d, &fakeBrowserSessions{openErr: tc.open, actionErr: tc.action})
 			if r := sendBrowserCommand(t, d, "cmd-1", tc.fixture, nil); !r.rejectedFor(tc.want) {
 				t.Fatalf("receipt=%+v want %s", r, tc.want)
 			}
@@ -153,7 +153,7 @@ func TestAssistantBrowserPausedOrDrainingRunnerRefusesOpenAndActionButClosesSess
 		t.Run(tc.name, func(t *testing.T) {
 			d, _ := browserDaemon(t)
 			fake := &fakeBrowserSessions{}
-			d.assistantBrowser = fake
+			useReadyAssistantBrowser(d, fake)
 			tc.setup(d)
 			if r := sendBrowserCommand(t, d, "open-1", "command--assistant-browser-session-open.json", nil); !r.rejectedFor(tc.want) {
 				t.Fatalf("open receipt=%+v", r)
@@ -174,7 +174,7 @@ func TestAssistantBrowserPausedOrDrainingRunnerRefusesOpenAndActionButClosesSess
 func TestAssistantBrowserResentOpenHandsTheLatestTokenToTheRunningSession(t *testing.T) {
 	d, logs := browserDaemon(t)
 	fake := &fakeBrowserSessions{}
-	d.assistantBrowser = fake
+	useReadyAssistantBrowser(d, fake)
 	sendBrowserCommand(t, d, "open-1", "command--assistant-browser-session-open.json", nil)
 	r := sendBrowserCommand(t, d, "open-1", "command--assistant-browser-session-open.json", func(op map[string]any) {
 		op["access"] = map[string]any{"token": browserTokenSentinel, "expires_at": "2030-08-25T12:05:00Z"}
@@ -206,7 +206,7 @@ func TestAssistantBrowserShutdownClosesSessionsBeforeTheJournalCloses(t *testing
 		_, _, err := d.journal.LoadRecord(context.Background(), "probe")
 		journalOpen = err == nil
 	}
-	d.assistantBrowser = fake
+	useReadyAssistantBrowser(d, fake)
 	d.shutdownAfterRun()
 	if fake.shutdowns != 1 || !journalOpen {
 		t.Fatalf("shutdowns=%d journal open at shutdown=%v", fake.shutdowns, journalOpen)
@@ -240,8 +240,9 @@ func TestAssistantBrowserManagerExistsOnlyWhenEnabledAndSweepsLeftovers(t *testi
 
 func TestAssistantBrowserManagerExecutesActions(t *testing.T) {
 	cfg := config.Config{StateDir: t.TempDir(), AssistantBrowser: config.AssistantBrowserConfig{Enabled: true, ChromiumPath: "/usr/bin/chromium", MaxSessions: 1}}
-	if mc := assistantBrowserManagerConfig(cfg, t.TempDir(), slog.New(slog.DiscardHandler), func(any) {}); mc.ExecuteAction == nil {
-		t.Fatal("the manager has no action executor")
+	mc := assistantBrowserManagerConfig(cfg, t.TempDir(), slog.New(slog.DiscardHandler), func(any) {})
+	if mc.ExecuteAction == nil || reflect.ValueOf(mc.ExecuteAction).Pointer() != reflect.ValueOf(assistantbrowser.ExecuteAction).Pointer() {
+		t.Fatal("the manager does not run the package's own action executor")
 	}
 }
 
@@ -260,13 +261,9 @@ func TestAssistantBrowserUnsupportedHostFailsTheSessionWithoutKeepingTheToken(t 
 	d, logs := browserDaemon(t)
 	events := &capturedEvents{}
 	d.eventSink = events.sink
-	d.cfg.AssistantBrowser = config.AssistantBrowserConfig{Enabled: true, ChromiumPath: "/usr/bin/chromium", MaxSessions: 1}
-	mc := assistantBrowserManagerConfig(d.cfg, t.TempDir(), d.logger, d.emitAssistantBrowserEvent)
-	mc.Launch = func(assistantbrowser.LaunchSpec, func(cdp.Event)) (assistantbrowser.BrowserProcess, error) {
-		return nil, assistantbrowser.ErrUnsupportedHost
-	}
-	manager := assistantbrowser.NewManager(mc)
-	d.assistantBrowser = manager
+	d.cfg.AssistantBrowser = config.AssistantBrowserConfig{Enabled: true, ChromiumPath: filepath.Join(t.TempDir(), "missing-chromium"), MaxSessions: 1}
+	manager := assistantbrowser.NewManager(assistantBrowserManagerConfig(d.cfg, t.TempDir(), d.logger, d.emitAssistantBrowserEvent))
+	useReadyAssistantBrowser(d, manager)
 	r := sendBrowserCommand(t, d, "open-1", "command--assistant-browser-session-open.json", func(op map[string]any) {
 		op["access"] = map[string]any{"token": browserTokenSentinel, "expires_at": "2030-08-25T12:05:00Z"}
 	})

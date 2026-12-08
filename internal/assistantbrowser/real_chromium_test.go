@@ -3,11 +3,9 @@
 package assistantbrowser
 
 import (
-	"context"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
-	"errors"
 	"io/fs"
 	"net"
 	"net/http"
@@ -139,22 +137,14 @@ func realManager(t *testing.T, chromium string, routes map[string]string, spki s
 	if err := os.Mkdir(temp, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	dial := func(ctx context.Context, network, address string) (net.Conn, error) {
-		target, ok := routes[address]
-		if !ok {
-			return nil, errors.New("no test route")
-		}
-		var dialer net.Dialer
-		return dialer.DialContext(ctx, network, target)
-	}
 	cfg := Config{
-		ChromiumPath: chromium,
-		MaxSessions:  1,
-		ProfileRoot:  root,
-		TempRoot:     temp,
-		Dial:         dial,
-		Emit:         events.emit,
-		ExtraArgs:    []string{"--ignore-certificate-errors-spki-list=" + spki},
+		ChromiumPath:       chromium,
+		MaxSessions:        1,
+		ProfileRoot:        root,
+		TempRoot:           temp,
+		network:            publicTestNetwork(routes).seam(),
+		Emit:               events.emit,
+		testCertificatePin: spki,
 	}
 	for _, change := range adjust {
 		change(&cfg)

@@ -6,15 +6,15 @@
 | --- | --- |
 | ID | RUNNER-16R `runner-16r` |
 | Kind | feature (runner half of app features; six slices S1 to S6) |
-| Status | in progress. S1 `done` (reviewed 8 December 2026; see "S1 review"); S2 `done` (re-reviewed 8 December 2026 after repair 1; F1 fixed, see "S2 re-review"); S3 per its own sections; S4 `done` (re-reviewed 8 December 2026 after repair 1; S4-R1-01 fixed, see "S4 re-review"; S5 must mask before truncating); S5 `done` (re-reviewed 8 December 2026 after repair 1 and the OQ-S5-1 planner correction; S5-F1 and S5-F2 fixed, see "S5 re-review"); S6 ready (contract concrete; D-15 confirmed D-10 to D-12) |
+| Status | in progress. S1 `done` (reviewed 8 December 2026; see "S1 review"); S2 `done` (re-reviewed 8 December 2026 after repair 1; F1 fixed, see "S2 re-review"); S3 per its own sections; S4 `done` (re-reviewed 8 December 2026 after repair 1; S4-R1-01 fixed, see "S4 re-review"; S5 must mask before truncating); S5 `done` (re-reviewed 8 December 2026 after repair 1 and the OQ-S5-1 planner correction; S5-F1 and S5-F2 fixed, see "S5 re-review"); S6 `done` (reviewed 8 December 2026, `changes_requested` with S6-F1; repaired 8 December 2026, see "S6 repair 1"; re-reviewed 8 December 2026: S6-F1 fixed, new blocking S6R-F1 on the exported `Config.ExtraArgs`, see "S6 re-review"; planner takeover 8 December 2026 corrected S6R-F1 and S6R-N1, see "S6 planner takeover"; takeover reviewed 8 December 2026 by a fresh reviewer, `done`, no blocking findings, see "S6 takeover review") |
 | Risk | critical. S1 checks out untrusted customer repositories with a repository credential and must never run anything from them or copy a secret out of them. S2 to S6 run a real browser against untrusted preview pages, carry a short-lived preview access token and fake sign-in credentials, must keep both out of every log, journal row and report, and must enforce a network policy. |
 | Complexity | complex. One new command with a deterministic detector and an exact Go port of a JavaScript credential detector (S1); a new browser engine integration with no existing code in the runner (S4, S5); an exact Go port of the app's linear-time redaction (S3). |
 | Parent scope | App `docs/development/org-assistants-runner-browser.md` ("Runner protocol v1 additions", "16-R handoff", D-14, D-21, D-25, D-29 to D-31; 16a and 16b app sides `done`). App `docs/development/preview-blueprint-draft.md` ("Runner repo requirements (16-R)", items 1 to 12; PBD-01 to PBD-05, PBD-18; S5 live check waits for this release). App `docs/development/org-assistants-subscriptions.md` (14-R) and `org-assistants-preview-leases.md` (15-R): measured here and deferred (see "14-R and 15-R"). |
 | Product sources | App `PRODUCT.md` via the two app records above: customer-owned execution, isolation baseline (egress denied by default, forced cleanup), DAT-02 (untrusted runner-reported data), secrets never in model, transcript or logs. |
 | Planner | Opus 5.5 (`claude-opus-5-5`), `develop-planner` subagent, 8 December 2026 |
-| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer`; S1 implemented 8 December 2026 (`review_ready`); S2 implemented 8 December 2026 (`review_ready`); S4 implemented 8 December 2026 (`review_ready`); S5 implemented 8 December 2026 (`review_ready`) |
-| Reviewer | Opus 5.5 (`claude-opus-5-5`), fresh `develop-reviewer` per slice; S1 reviewed 8 December 2026 (`done`, no blocking findings); S2 reviewed 8 December 2026 (`changes_requested`, F1), re-reviewed 8 December 2026 by a fresh reviewer after repair 1 (`done`, no blocking findings); S4 reviewed 8 December 2026 (`changes_requested`, S4-R1-01), re-reviewed 8 December 2026 by a fresh reviewer after repair 1 (`done`, no blocking findings); S5 reviewed 8 December 2026 (`changes_requested`, S5-F1 and S5-F2), re-reviewed 8 December 2026 by a fresh reviewer after repair 1 and the OQ-S5-1 planner correction (`done`, no blocking findings) |
-| Repair attempt | 0 |
+| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer`; S1 implemented 8 December 2026 (`review_ready`); S2 implemented 8 December 2026 (`review_ready`); S4 implemented 8 December 2026 (`review_ready`); S5 implemented 8 December 2026 (`review_ready`); S6 implemented 8 December 2026 (`review_ready`) |
+| Reviewer | Opus 5.5 (`claude-opus-5-5`), fresh `develop-reviewer` per slice; S1 reviewed 8 December 2026 (`done`, no blocking findings); S2 reviewed 8 December 2026 (`changes_requested`, F1), re-reviewed 8 December 2026 by a fresh reviewer after repair 1 (`done`, no blocking findings); S4 reviewed 8 December 2026 (`changes_requested`, S4-R1-01), re-reviewed 8 December 2026 by a fresh reviewer after repair 1 (`done`, no blocking findings); S5 reviewed 8 December 2026 (`changes_requested`, S5-F1 and S5-F2), re-reviewed 8 December 2026 by a fresh reviewer after repair 1 and the OQ-S5-1 planner correction (`done`, no blocking findings); S6 reviewed 8 December 2026 (`changes_requested`, S6-F1), re-reviewed after repair 1 (`changes_requested`, S6R-F1), planner takeover reviewed 8 December 2026 by a fresh reviewer (`done`, no blocking findings) |
+| Repair attempt | S6: 1 (S6-F1, S6-N1 to S6-N4); repair failed re-review (S6R-F1), planner takeover done 8 December 2026 |
 | Updated | 8 December 2026 |
 | Baseline | Runner worktree `app-runner.worktrees/runner-16r`, branch `feat/runner-16r`, base `origin/main` `900b7f5` (v0.5.3 code; `packaging/release-version` and `internal/daemon.Version` still `0.5.2`). Clean apart from this record. App repository read only at `63e0d0baa` (`app/.worktrees/gitlab-integration`). |
 | Release | 0.5.4 (master decision, 8 December 2026; D-01) |
@@ -159,6 +159,7 @@ Verification for every requirement runs in this repository with `go test` (race 
 | REQ-64 | REQ-01, 16-R "Advertise ... only when" | **Advertising.** The three manifest fields are set only when `assistant_browser.enabled` is true, the OS is Linux, `chromium_path` is valid and a probe launch at start and at configuration reload succeeded with the sandbox on (launch, `Browser.getVersion`, close). Engines `["chromium"]`; max sessions from configuration, 1 to 4, default 1. Otherwise all three are absent. `doctor` gains an `assistant-browser` check that runs the same probe and names the failing step without printing paths from the environment. | Unit for the gate table; doctor test with a fake binary. |
 | REQ-65 | D-01 | **Release 0.5.4.** `packaging/release-version` and `internal/daemon.Version` are `0.5.4`; CHANGELOG has a `v0.5.4` section naming both features and their default-off configuration; `config.example.yaml`, `docs/configuration.md` (`preview_blueprint_draft`, `assistant_browser`), `docs/security.md` (draft read guarantees, browser isolation, network policy, secret handling) and `docs/operations.md` (installing Chromium, enabling, doctor) are updated; `docs/development/release-0.5.4.md` follows the `release-0.4.4.md` shape (compatibility, release notes, operator guidance, known issues). | Version unit test; doc review. |
 | REQ-66 | 16-R handoff overall | **Real-Chromium suite.** Tests that need Chromium run only when `MELTORA_RUNNER_REAL_CHROMIUM` names a Chromium binary, as the existing real Docker tests are gated, and use only local `httptest` TLS servers with a test-only host mapping; they never reach the internet. The suite covers REQ-41 to REQ-44, REQ-50 to REQ-55 and REQ-60 at least once each. | Run by the implementer on a host with Chromium; results recorded with the Chromium version. |
+| REQ-67 | Master decision, 8 December 2026 (coordinator scope addition to S6; closes the S4 review private-address residual risk) | **Proxy refuses non-public destinations.** The CONNECT proxy resolves the allowed host itself and refuses (403, recorded as `blocked_by_policy`) when any resolved address is loopback, private (including `fc00::/7`), link-local (including `169.254.169.254` and `fe80::/10`), CGNAT `100.64.0.0/10`, unspecified, multicast or broadcast, including IPv4-mapped, IPv4-compatible, NAT64 and 6to4 forms. It then dials only the verified IP literal, so DNS rebinding between check and dial cannot pass. Refusals are logged by browser session id only. The resolver and dialer seam exists for tests only; no production flag, option or exception allows loopback or private targets. The app has no explicit exception for local or private preview hosts (checked before implementing). | Unit tests with a scripted resolver (each class, mixed answers, rebinding, ordered dial, IP-literal dial); production default has no seam; real Chromium through a scripted public mapping. |
 
 Inapplicable dimensions: UI and prototype matching (no runner UI; the app owns the screens); persistence migrations (the runner journal schema does not change; only what is written to it); billing.
 
@@ -273,11 +274,11 @@ Commands (runner worktree root, Go toolchain from `go.mod`):
 | --- | --- | --- |
 | `go test -race ./api/runner/v1/...` | REQ-02, REQ-04, REQ-10, REQ-12, REQ-13, REQ-20 to REQ-23 | S1: passed 8 December 2026 (race; coverage 88.3%). S2: passed 8 December 2026 with `-race` (coverage 90.7%) |
 | `go test -race ./internal/previewdraft/... ./internal/repo/... ./internal/capability/... ./internal/config/...` | S1 | passed 8 December 2026 with `-race`, together with `./internal/remoteconfig/... ./internal/validation/... ./cmd/meltora-runner/...`. Coverage: previewdraft 98.4%, repo 86.9%, validation 88.7%, capability 93.1% |
-| `go test -race ./internal/browsermask/...` | S3 | not run |
-| `go test -race ./internal/cdp/... ./internal/assistantbrowser/...` | S4, S5, S6 (fake CDP) | S4: passed 8 December 2026 with `-race` (cdp 14 tests, assistantbrowser 68 tests; the 3 real-Chromium tests skip without the variable). S5: passed 8 December 2026 with `-count=1 -race -cover` together with `api/runner/v1` (90.7%), `internal/browsermask` (99.1%) and `internal/daemon`: cdp 93.1%, assistantbrowser 105 tests, 83.9% (the 4 real-Chromium tests skip without the variable) |
-| `MELTORA_RUNNER_REAL_CHROMIUM=<path> go test -race -run Real ./internal/assistantbrowser/...` | REQ-66 | S4: ran and passed 8 December 2026 with `/usr/bin/google-chrome` (engine 153.0.8010.36), 3 of 3 tests, about 0.7 s each; rerun after the gosec fixes also passed. S5: ran through `heavy` and passed 8 December 2026 with `/usr/bin/google-chrome` (engine 153.0.8010.36), 4 of 4 tests, including `TestRealChromiumActions` (19 actions, 2.29 s) |
-| `go test -race ./internal/daemon/...` | REQ-03 to REQ-05, REQ-24, REQ-43 to REQ-45, REQ-56, REQ-63 | S1: passed 8 December 2026 with `-race` (333 s). Draft handler functions are 67% to 100% covered. S2: passed 8 December 2026 with `-race` (283 s, coverage 88.0%), including the three REQ-24 tests. S4: passed 8 December 2026 with `-race` (302.9 s), including the eight new assistant browser session tests. S5: passed 8 December 2026 with `-race` (283.8 s, coverage 88.0%), including `TestAssistantBrowserManagerExecutesActions` |
-| `sh scripts/check.sh` (format, vet, test, govulncheck, gosec) | every slice | S1: `format names vet vuln sec` passed 8 December 2026. The `test` step was replaced by `heavy go test -count=1 ./...` (61 packages ok) plus `-race` over the touched packages. S2: `format names vet vuln sec` passed 8 December 2026 after two gosec G101 false positives on rule names were fixed by renaming. `heavy go test -count=1 ./...` passed for all packages, with S3's `internal/browsermask` present in the tree. S4: `format names vet vuln sec` passed 8 December 2026 after gosec G302 and G204 were fixed in code (no `#nosec`); `test` replaced by `-race` over the touched packages. S5: `format names vet vuln sec` passed 8 December 2026 at the first run (0 reachable vulnerabilities); `test` replaced by `-race` over the touched packages |
+| `go test -race ./internal/browsermask/...` | S3 | S6: passed 8 December 2026 with `-count=1 -race -cover` (99.2%, including the `WithBytes` tests) |
+| `go test -race ./internal/cdp/... ./internal/assistantbrowser/...` | S4, S5, S6 (fake CDP) | S4: passed 8 December 2026 with `-race` (cdp 14 tests, assistantbrowser 68 tests; the 3 real-Chromium tests skip without the variable). S5: passed 8 December 2026 with `-count=1 -race -cover` together with `api/runner/v1` (90.7%), `internal/browsermask` (99.1%) and `internal/daemon`: cdp 93.1%, assistantbrowser 105 tests, 83.9% (the 4 real-Chromium tests skip without the variable). S6: passed 8 December 2026 with `-count=1 -race -cover`: cdp 93.1%, assistantbrowser 85.7% (77.8 s) |
+| `MELTORA_RUNNER_REAL_CHROMIUM=<path> go test -race -run Real ./internal/assistantbrowser/...` | REQ-66 | S4: ran and passed 8 December 2026 with `/usr/bin/google-chrome` (engine 153.0.8010.36), 3 of 3 tests, about 0.7 s each; rerun after the gosec fixes also passed. S5: ran through `heavy` and passed 8 December 2026 with `/usr/bin/google-chrome` (engine 153.0.8010.36), 4 of 4 tests, including `TestRealChromiumActions` (19 actions, 2.29 s). S6: ran through `heavy` and passed 8 December 2026 on Google Chrome 153.0.8010.36, 6 of 6 tests (8.5 s), including `TestRealChromiumSignInFillsSubmitsAndMasksTheCredential` (1.10 s) |
+| `go test -race ./internal/daemon/...` | REQ-03 to REQ-05, REQ-24, REQ-43 to REQ-45, REQ-56, REQ-63 | S1: passed 8 December 2026 with `-race` (333 s). Draft handler functions are 67% to 100% covered. S2: passed 8 December 2026 with `-race` (283 s, coverage 88.0%), including the three REQ-24 tests. S4: passed 8 December 2026 with `-race` (302.9 s), including the eight new assistant browser session tests. S5: passed 8 December 2026 with `-race` (283.8 s, coverage 88.0%), including `TestAssistantBrowserManagerExecutesActions`. S6: passed 8 December 2026 with `-race` (285.9 s, coverage 88.0%), including the readiness, sentinel (REQ-63) and version tests |
+| `sh scripts/check.sh` (format, vet, test, govulncheck, gosec) | every slice | S1: `format names vet vuln sec` passed 8 December 2026. The `test` step was replaced by `heavy go test -count=1 ./...` (61 packages ok) plus `-race` over the touched packages. S2: `format names vet vuln sec` passed 8 December 2026 after two gosec G101 false positives on rule names were fixed by renaming. `heavy go test -count=1 ./...` passed for all packages, with S3's `internal/browsermask` present in the tree. S4: `format names vet vuln sec` passed 8 December 2026 after gosec G302 and G204 were fixed in code (no `#nosec`); `test` replaced by `-race` over the touched packages. S5: `format names vet vuln sec` passed 8 December 2026 at the first run (0 reachable vulnerabilities); `test` replaced by `-race` over the touched packages. S6: `format names vet vuln sec` passed 8 December 2026 (exit 0, 0 reachable vulnerabilities); `test` replaced by `-race -cover` over the ten touched packages |
 | `go test -coverpkg=./... -coverprofile=coverage.out ./... && go tool cover -func=coverage.out` | coverage ≥ 80% for new packages | not run |
 | `sha256sum` of each copied file against the app path | REQ-13, REQ-23 | S1: passed 8 December 2026. The vectors and 12 of 12 fixtures equal the app files at `63e0d0baa`. S2: passed 8 December 2026. `cmp` of 43 of 43 assistant browser fixtures (21 valid, 22 invalid) against `src/server/runner-protocol/v1/fixtures/{valid,invalid}/` at `63e0d0baa` found no difference, and `TestAssistantBrowserFixturesArePinnedCopiesOfTheAppFiles` pins each SHA-256. |
 | App side, read only: `pnpm previews:blueprint-draft-vectors:check` in the app worktree | proves the copied PBD vector file is the app's current one | passed 8 December 2026 at `63e0d0baa` ("is current") |
@@ -1262,6 +1263,406 @@ Checks (8 December 2026; every heavy run went through `~/.local/bin/heavy`; the 
 - `sh scripts/check.sh format names vet vuln sec`: exit 0, 0 reachable vulnerabilities.
 
 S5 status: done
+
+### S6 implementation
+
+S6 status: review_ready
+
+8 December 2026, `develop-implementer`, Opus 5.5. Not committed, not tagged, not pushed. Before REQ-67 was built, the app was checked for an explicit exception for local or private preview hosts. None was found. A local V-LIVE edge host that resolves to loopback or private addresses is now refused by the proxy (`blocked_by_policy`).
+
+| REQ | Status | Tests | Evidence |
+| --- | --- | --- | --- |
+| REQ-60 | implemented | `action_sign_in_test.go` (`TestSignInFillsTheCheckedFieldsAndSubmits`, `TestSignInWithoutUsernameOrSubmitFillsOnlyThePassword`, `TestSignInRefusesFieldsItCannotTrustAndFillsNothing`, `TestSignInFailsWhenTheFieldLosesFocusBeforeTheFill`), `TestSignInWithoutACredentialFillsNothing`, real `TestRealChromiumSignInFillsSubmitsAndMasksTheCredential` | `action_sign_in.go`. The main frame origin must equal the navigation origin. Each ref is checked by `signInFieldFunction` (tag, type, visible, enabled, same-origin document). Every refusal case answers `sign_in_field_invalid` and fills nothing: wrong origin, a `type=text` password ref, hidden, disabled, cross-origin frame, a `textarea` username ref. The fill is focus, then clear, then `Input.insertText`. After focus, `activeElementFunction` confirms that the checked element holds focus, and if it does not, nothing is inserted. With `submit`, the action sends Enter in the password field and waits as a click does. The outcome is `completed`. Real Chromium: a textarea username and an email password are both refused and nothing reaches the server; a correct `sign_in` lands on `/welcome/`, and the server got both values. |
+| REQ-61 | implemented | `TestMaskerWithBytesMasksLikeWithAndKeepsNoReferenceToTheBuffers`, `TestMaskerWithBytesRefusesValuesItCannotMask`, `secret_text_test.go`, REQ-63 tests | Corrected in S6 repair 1 (S6-N2): the credential decodes into the v1 `string` fields of `v1.AssistantBrowserSignInCredential` (`api/runner/v1/assistant_browser_sign_in.go`), not into `SecretText`. That is the limit accepted under Q-S3-2. `sign_in` takes the pointer off the operation, copies the two values into `[]byte` buffers, and clears those buffers with a deferred `clear` when it returns. `secretText` is only the `Input.insertText` parameter type (`String`, `GoString` and `Format` print `[redacted]`). `browsermask.Masker.WithBytes` (Q-S3-2) adds the values to the masker before the fill; the masker converts them to `string` and keeps those forms for the session. The session swaps in the new immutable masker under `s.mu`. Known limit, documented in `docs/security.md`: the decoded strings, the masker's string forms and `encoding/json` copies may stay in memory until garbage collection. |
+| REQ-62 | implemented | `TestSignInMasksTheCredentialInEveryLaterReport` | The fake page echoes both values in title, path, snapshot (input value), console text and path, and network host and path. The `sign_in` result and every later result are masked: snapshot, console, network_errors, wait_for, screenshot, click, type (with the password as the text), select and open (`/echo/<user>?p=<pass>`). |
+| REQ-63 | implemented | `TestAPanickingActionReportsPageCrashedWithoutItsMessage`, `TestSignInMasksTheCredentialInEveryLaterReport`, daemon `TestAssistantBrowserReadyRunnerKeepsSentinelsOutOfTheJournalWALLogsAndSupportBundle`, real `TestRealChromiumSignInFillsSubmitsAndMasksTheCredential` | This is a composition of three layers. Package level, fake CDP: events and debug logs, plus a forced panic in the action goroutine. `executeGuarded` recovers, logs ids only and answers `failed` `page_crashed`. The panic value (`Pan1cSentinel-7f3a`) is in no log or event, and the next action is still accepted. Daemon level, with a fake session manager that records the credential: open, `sign_in`, `type` and a re-sent open with sentinels and the token. No sentinel and no token appear in the live state directory (including the `-wal` file), the closed journal, the debug logs or the support bundle. Real Chromium: the page reflects the credentials into its title, URL path (with `\`), query, `console.log(JSON.stringify(body))`, a failing fetch URL and an input value. No raw, query-escaped, path-escaped, HTML-escaped, JSON-escaped or base64 form appears in any event or debug log line. |
+| REQ-64 | implemented | `TestAssistantBrowserFieldsFollowTheReadinessGate`, `TestCollectAdvertisesTheAssistantBrowserOnlyWhenReady`, `probe_test.go`, daemon `TestAssistantBrowserIsAdvertisedOnlyAfterASuccessfulProbe`, `TestAssistantBrowserOpenIsRefusedWhileTheProbeFails`, `TestReloadProbesTheAssistantBrowserAgainBeforePublishing`, `doctor/assistant_browser_test.go` | `assistantbrowser.Probe` launches with the sandbox on, reads `Browser.getVersion`, closes the browser and removes the profile. Its proxy refuses every destination. The daemon keeps `assistantBrowserReady` (atomic). It is set at start and set again by each configuration reload before the manifest is published. The three manifest fields are set only when the browser is enabled, the OS is Linux, the path is valid and the probe has passed. `open` is refused while the probe fails. The `doctor` `assistant-browser` check runs the same probe and names the failing step without printing paths; a fake binary test runs the real probe code. |
+| REQ-65 | implemented | `TestSourceVersionIsTheDeclaredReleaseVersion` | `packaging/release-version` and `internal/daemon.Version` are `0.5.4`. Also updated: `CHANGELOG.md` (`v0.5.4`), `config.example.yaml` (commented `assistant_browser` block), `docs/configuration.md`, `docs/security.md` ("Preview blueprint drafts", "Assistant browser" with known limits), `docs/operations.md` (install, enable, doctor, log lines), and the new `docs/development/release-0.5.4.md`. |
+| REQ-66 | implemented | `real_chromium_test.go`, `real_chromium_actions_test.go`, `real_chromium_sign_in_test.go` | The tests are gated on `MELTORA_RUNNER_REAL_CHROMIUM` and use local `httptest` TLS servers only. With REQ-67, they reach the loopback server through a scripted public mapping in the test seam. Results are under Verification below. |
+| REQ-67 | implemented | `proxy_address_test.go`, `proxy_test.go` (`TestProxyRefusesAllowedHostsThatResolveToNonPublicAddresses`, `TestProxyRefusesTheWholeRequestWhenAnyResolvedAddressIsNotPublic`, `TestProxyDialsTheVerifiedPublicAddressNotTheHostname`, `TestProxyTriesEachVerifiedAddressInOrder`, `TestProxyCannotBeRedirectedByARebindingResolver`, `TestProxyAnswersBadGatewayWhenTheHostDoesNotResolve`, `TestProductionProxyNetworkHasNoTestSeams`, `TestPublicAddressRefusesSpecialUseRanges` (repair 1)), daemon `TestProductionAssistantBrowserHasNoLaunchSeam` (renamed in repair 1) | `proxy_target.go` resolves once. A single non-public answer refuses the whole request: 403, `blocked_by_policy`, logged by session id. Then only the verified IP literals are dialled, in order. `proxy_address.go` refuses these classes: loopback, private (including `fc00::/7`), link-local (including `169.254.169.254` and `fe80::/10`), site-local `fec0::/10`, CGNAT, `0.0.0.0/8`, `240.0.0.0/4` (which includes broadcast), multicast, unspecified, and local-use NAT64 `64:ff9b:1::/48`; since repair 1 (S6-N4) also `192.0.0.0/24`, `198.18.0.0/15`, `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`, `100::/64` and Teredo `2001::/32`. The IPv4 inside an IPv4-mapped, IPv4-compatible, NAT64 `64:ff9b::/96` or 6to4 address is unwrapped and checked by the same rules. Corrected in S6 repair 1 (S6-F1): as first implemented, the seam was exported (`Config.Network ProxyNetwork`, `ProxyNetwork`, `ResolveFunc`, `DialFunc`, `StartProxy`), contrary to what this row said. It is now the unexported `Config.network proxyNetwork` field with unexported `proxyNetwork`, `resolveFunc`, `dialFunc` and `startProxy`; only in-package `_test.go` files set it, and production always uses the system resolver and dialer. |
+
+Red and green:
+
+- `WithBytes` and `SecretText` were written test-first. They first failed `go vet` on undefined symbols.
+- The two guard tests were red before the fix:
+  - `TestTheDeadlineDuringStartReportsClosedPromptly` failed with "no 1 state events within 2s", because `start` ignored `deadline_at`;
+  - `TestAPanickingActionReportsPageCrashedWithoutItsMessage` crashed the test binary, and its output contained the sentinel.
+- `start` now watches the deadline and the close signal, and an action panic is recovered. Both tests are green.
+- The first real `sign_in` run failed: the action completed on `/` with the title "Sign in". The test page had two text-like fields and no submit button, so HTML implicit submission did not happen. This was a test page defect, and adding a submit button fixed it. The runner sends Enter and does not judge whether the login worked (REQ-60).
+- The red runs of the proxy, probe, capability, readiness and doctor tests are not recorded separately here; only their green runs are. The extended REQ-62 coverage, the daemon sentinel test and the real sign-in test were added after `sign_in` worked.
+
+Changed paths:
+
+- New:
+  - `internal/assistantbrowser/`: `action_sign_in.go`, `secret_text.go`, `probe.go`, `proxy_address.go`, `proxy_target.go`;
+  - tests in `internal/assistantbrowser/`: `action_sign_in_test.go`, `secret_text_test.go`, `probe_test.go`, `proxy_address_test.go`, `session_guard_test.go`, `real_chromium_sign_in_test.go`;
+  - `internal/browsermask/masker_bytes_test.go`;
+  - `internal/capability/assistant_browser.go` and its test;
+  - `internal/daemon/assistant_browser_readiness.go` and its test, `internal/daemon/assistant_browser_sentinel_test.go`;
+  - `internal/doctor/assistant_browser.go` and its test;
+  - `docs/development/release-0.5.4.md`.
+- Edited:
+  - `internal/assistantbrowser/`: `action_elements.go`, `action_run.go`, `manager.go`, `proxy.go`, `runtime_functions.go`, `session.go`, `session_action.go`, `session_start.go`; tests `action_envelope_test.go`, `proxy_test.go`, `real_chromium_test.go`;
+  - `internal/browsermask/masker.go`, `internal/capability/capability.go`;
+  - `internal/daemon/`: `assistant_browser_session.go`, `configuration_reload.go`, `daemon.go`, and the test `assistant_browser_session_test.go`;
+  - `internal/doctor/doctor.go`, `internal/doctor/setup.go`, `cmd/meltora-runner/doctor_command.go`;
+  - `packaging/release-version`, `CHANGELOG.md`, `config.example.yaml`, `docs/configuration.md`, `docs/security.md`, `docs/operations.md`, and this record.
+
+Decisions:
+
+- **Configuration reload.** The browser's local options are fixed when the runner starts. A reload only runs the probe again and updates the readiness gate. The manager is not rebuilt. Older runners refuse the new local keys because `KnownFields` is strict, which `release-0.5.4.md` states.
+- **The REQ-63 proof is a composition.** No single test drives a real browser through the daemon journal. Events, logs and the panic are proved with fake CDP. The journal, the WAL and the support bundle are proved with a daemon-level fake session manager. Events and logs are proved again with real Chromium.
+- **`hasFocus()` removed from `activeElementFunction`.** Headless and background windows report `document.hasFocus() === false` even when the element is the active element, so typing would fail. The check is now `ownerDocument.activeElement === this` (replaced in S6 repair 1 by `getRootNode().activeElement === this`, see S6-N3).
+- **A deadline during start reports `closed`.** If the deadline passes during start, the session reports `closed` and kills the browser. If it passes just as start succeeds, the session reports one `closed` and no `ready`.
+- **An action panic reports `page_crashed`.** It logs ids only, and the session stays usable.
+- **Documented limits**, not changed, per the coordinator, in `docs/security.md` "Known limits":
+  - requests that only the proxy refuses are not reported;
+  - the deadline result arrives about 2 s late on a hung page;
+  - the 500 ms wait after a click or submit;
+  - refs wrap after `e999999`;
+  - Linux only;
+  - non-public addresses are refused;
+  - screenshots are not masked;
+  - `encoding/json` copies may remain until garbage collection.
+
+Candidate coverage, for the reviewer (statement coverage, `-race -cover`, fake CDP, the real tests skip): api/runner/v1 90.7%, browsermask 99.2%, cdp 93.1%, assistantbrowser 85.7% (S5: 83.9%), config 93.7%, remoteconfig 93.4%, daemon 88.0%, capability 93.2%, cmd/meltora-runner 82.0%, doctor 92.3%. Every package is at or above 80%. Paths with no dedicated test, worth probing:
+
+- `sign_in` when the frame navigates between the field check and the fill;
+- a configuration reload whose probe fails while a session is already open;
+- an AAAA-only resolution where every answer is a NAT64-wrapped public IPv4.
+
+Verification on 8 December 2026. Every heavy run went through `~/.local/bin/heavy`; the lock was waited for and never bypassed.
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `heavy go test -count=1 -race -cover ./api/runner/v1/... ./internal/browsermask/... ./internal/cdp/... ./internal/assistantbrowser/... ./internal/config/... ./internal/remoteconfig/... ./internal/daemon/... ./internal/capability/... ./cmd/meltora-runner/... ./internal/doctor/...`: all ok (assistantbrowser 77.8 s, daemon 285.9 s). Coverage is listed above.
+- `heavy go test -count=1 -race -run 'AssistantBrowser|SourceVersion' ./internal/daemon/`: ok. This includes `TestSourceVersionIsTheDeclaredReleaseVersion` (0.5.4) and the sentinel test.
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome heavy go test -count=1 -race -v -run Real ./internal/assistantbrowser/`: 6 of 6 pass on Google Chrome 153.0.8010.36 (engine 153.0.8010.36), 8.5 s in total:
+  - `TestRealChromiumActions`: 2.40 s;
+  - viewport screenshot: 2.07 s;
+  - sign-in: 1.10 s, and `sign_in` itself took 26 ms;
+  - isolation: 0.68 s;
+  - auth without redirect: 0.62 s;
+  - unreachable edge: 0.62 s.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0. govulncheck: 0 vulnerabilities reachable from the code. gosec: clean.
+
+S6 open questions: none blocking. For review: the daemon-level REQ-63 test uses a fake session manager (see Decisions).
+
+### S6 review
+
+8 December 2026, fresh `develop-reviewer`, Opus 5.5. Scope: the uncommitted S6 tree on `e810c22` (`git diff e810c22` plus the untracked files), REQ-60 to REQ-67, the master's scope items for S6 and regressions in S1 to S5. Judged from the contract, the app record (`app/.worktrees/gitlab-integration` at `63e0d0baa`, read only; "16-R handoff" `sign_in` rule, D-30, D-31), the source and reviewer probes, not from the implementer's summary. Reviewer probes lived only in the session scratchpad and ran with `go test -overlay`; no source file was changed.
+
+| ID | Status | Source | Evidence |
+| --- | --- | --- | --- |
+| REQ-60 | implemented | `internal/assistantbrowser/action_sign_in.go` (`signIn`, `checkSignInField`, `fillSignInField`, `pressEnter`), `runtime_functions.go` (`signInFieldFunction`, `activeElementFunction`), `action_run.go:95`, `manager.go:160` (the S5 `sign_in` refusal removed) | Origin check `policy.DocumentAllowed(currentURL)` is the app's "current page origin equals the navigation origin". Both refs are checked before any fill (tag `input` in the XHTML namespace, `type` attribute and IDL type, size, `visibility`, `display`, `:disabled`, `readOnly`, frame chain to `top` with the same origin, cross-origin access caught). Fill is `DOM.focus`, focus check, clear, `Input.insertText`; Enter in the password field and the click settle when `submit`; outcome `completed`. `TestSignInRefusesFieldsItCannotTrustAndFillsNothing` (16 cases incl. wrong origin, `type=text` password, hidden, disabled, read-only, `textarea` username, cross-origin frame) asserts no focus, clear, insert or key event. Real Chromium (`TestRealChromiumSignInFillsSubmitsAndMasksTheCredential`): textarea username and email-as-password refused with nothing posted; the real sign-in posts both values and lands on `/welcome/`. See note S6-N3 for shadow-DOM fields. |
+| REQ-61 | implemented | `action_sign_in.go:22-31` (credential pointer dropped from the run, `[]byte` copies, deferred `clear`), `secret_text.go` (`secretText` marshals for CDP, prints `[redacted]` through `fmt` and `slog`), `internal/browsermask/masker.go` `WithBytes` | Masker extended under `s.mu` before any fill (`addSecrets`). No ack, event, log or error path carries the value (REQ-63 evidence). The decoded credential is still the S2 `v1.AssistantBrowserSignInCredential` with `string` fields (`api/runner/v1/assistant_browser_sign_in.go:5-8`), held by the operation until `runAction` returns, and `WithBytes` converts to `string` for the masker, which keeps it for the session as Q-S3-2 foresaw. This sits inside the contract's stated known limit; the implementation record's wording is corrected by S6-N2. |
+| REQ-62 | implemented | `session.go` masker swap, S5 `Result.Section` and `PrefixSection` wiring | `TestSignInMasksTheCredentialInEveryLaterReport`: title, path (path- and query-escaped), snapshot input value (raw and query-escaped), console JSON body and exception text, network error path, and the `sign_in` result itself, then snapshot, console, network_errors, wait_for, screenshot, click, type, select and open; events and debug logs carry no fragment. The form coverage of the masker itself is S3's transcribed app tests. |
+| REQ-63 | implemented (composition accepted) | `session_action.go` `executeGuarded`, daemon `assistant_browser_sentinel_test.go`, `daemon.go:867-894` | See "REQ-63 judgment" below. Panic: `TestAPanickingActionReportsPageCrashedWithoutItsMessage` recovers, logs ids only, answers a valid `page_crashed`, keeps the session usable. Daemon: journal, `-wal`, closed state, debug logs and support bundle free of token, username, password and typed text. Real Chromium: no raw, query, path, HTML, JSON or base64 form in events or debug logs. |
+| REQ-64 | implemented | `internal/assistantbrowser/probe.go`, `internal/daemon/assistant_browser_readiness.go`, `daemon.go:484,746-748`, `configuration_reload.go:206`, `assistant_browser_session.go:78-80`, `internal/capability/assistant_browser.go`, `internal/doctor/assistant_browser.go` | Fields only when enabled (manager non-nil), probe passed (launch with sandbox, `Browser.getVersion`, close, profile removed; its proxy has an empty policy), Linux and `max_sessions` 1 to 4 (default 1 in `internal/config/assistant_browser.go`). Probe runs in `newDaemon` and after each applied reload, before `publishCapability`. `open` refused `unsupported_command` while not ready. Doctor names only the step. Reload ruling: see "REQ-64 reload" below. |
+| REQ-65 | implemented | `packaging/release-version` `0.5.4`, `internal/daemon/daemon.go:46`, `CHANGELOG.md` `## v0.5.4` above `## Unreleased / v0.5.3` (D-15), `config.example.yaml`, `docs/configuration.md` (`preview_blueprint_draft` from S1 at line 881, new "Assistant browser"), `docs/security.md`, `docs/operations.md`, `docs/development/release-0.5.4.md` | `release-0.5.4.md` has the `release-0.4.4.md` sections (Compatibility, Release notes, Tests, Operator guidance, Known issues). No `v0.5.3` or `v0.5.4` tag exists; branch is 5 commits ahead of `origin/main` and not pushed. |
+| REQ-66 | implemented | `real_chromium_test.go`, `real_chromium_actions_test.go`, `real_chromium_sign_in_test.go` | Gated on `MELTORA_RUNNER_REAL_CHROMIUM`; local TLS `httptest` servers reached through a scripted public mapping and an SPKI pin; reviewer run under "Checks". |
+| REQ-67 | implemented (master item "unexported seam" not met, S6-F1) | `proxy_target.go` (`verifiedTargets`, `connect`), `proxy_address.go` (`publicAddress`), `proxy.go:120-130` | One resolution; any non-public answer refuses the whole request with 403 and the `blocked_by_policy` refusal path (session id only); only verified IP literals are dialled, in order. Reviewer probe `TestReviewerS6PublicAddressClasses`: 47 addresses refused, including `169.254.169.254`, `100.64.0.1`, `fd00:ec2::254`, `fe80::1%eth0`, `255.255.255.255`, `::ffff:169.254.169.254`, `::127.0.0.1`, `::ffff:0:127.0.0.1`, `64:ff9b::a9fe:a9fe`, `64:ff9b:1::8.8.8.8`, `2002:a9fe:a9fe::1`. `TestReviewerS6ProxyEdgeCases`: public plus `::ffff:10.0.0.1` answer 403, public plus NAT64 metadata answer 403, port 8443 403, IP literals `127.0.0.1` and `[::1]` 403 (host rule), zero dials. `TestReviewerS6EmptyAnswerDoesNotDial`: empty answer is 502 and never dials. |
+
+Master scope items:
+
+| Item | Verdict | Evidence |
+| --- | --- | --- |
+| 1 credential only as call arguments; sentinel proof | met | `Input.insertText` params only (`secretText`); REQ-61, REQ-63. |
+| 2 `[]byte` `With` variant | met | `Masker.WithBytes`, `masker_bytes_test.go`; refuses values over `MaxValueBytes`. |
+| 3 advertising gate, default off, doctor | met | REQ-64. |
+| 4 reload rebuilds the manager | not required by REQ-64 as written; accepted | See "REQ-64 reload". |
+| 5 `deadline_at` during start | met | `session_start.go` `start(deadline)`, `session.go:142-154`; `TestTheDeadlineDuringStartReportsClosedPromptly`, `TestTheDeadlineAtTheEndOfStartReportsOneClosed` (exactly one `closed`). |
+| 6 proxy resolves, refuses classes incl. mapped forms, any-refused refuses all, dials verified IP, logs by id | met | REQ-67 probes. |
+| 6 seam unexported, tests only, no production exception | partly met | No production flag or option, and `TestProductionAssistantBrowserHasNoNetworkSeam` guards the daemon, but the seam is exported: `Config.Network ProxyNetwork`, `ProxyNetwork`, `ResolveFunc` (`manager.go:48`, `proxy_target.go:15-20`). S6-F1. |
+| 7 `activeElementFunction` | accepted with note | `ownerDocument.activeElement === this` after `DOM.focus` cannot route text to a cross-origin document (frame chain checked; cross-origin documents cannot load under REQ-42). S6-N3. |
+| 8 docs, version, CHANGELOG, no tag or push | met | REQ-65. |
+| 9 S1 to S5 regressions | no regression found | Reviewer race run below (refs, `PrefixSection` masking, close, deadline, crash, close during start). |
+
+REQ-63 judgment. The contract asks for one end-to-end test; the implementation proves it in three layers. The composition is sufficient for the current code, because the only path from the browser manager to durable state is `Config.Emit` → `emitAssistantBrowserEvent` → `sendEventWithID`, which journals `json.Marshal` of the emitted payload unchanged (`daemon.go:874-884`), and the emitted payloads are proved masked with fake CDP and real Chromium; command receipts hold only routing fields (S2, re-checked by the daemon sentinel test with the WAL); logs are checked at both layers. The residual gap is that no test runs a real `Manager` inside the daemon, so a future change in that seam (for example logging a validation error with the event) would not be caught. Recorded as S6-N1, not blocking.
+
+REQ-64 reload. REQ-64 requires the probe "at start and at configuration reload", which the code does. It does not require rebuilding the manager, and a rebuild would change nothing: the reload is a remote delivery reload, and `remoteconfig.Reloader` keeps the `Local` block it was built with (`internal/remoteconfig/reload.go:30,38-40,75`), so `assistant_browser.*` cannot change without a restart. `docs/configuration.md` says "Changing the block itself needs a restart." Accepted.
+
+Findings:
+
+- **S6-F1 (blocking; master scope item 6).** Evidence: `internal/assistantbrowser/manager.go:48` `Network ProxyNetwork` is an exported field of the exported `Config`, and `ProxyNetwork` and `ResolveFunc` are exported (`proxy_target.go:15-20`). Any package in the module can install a resolver or dialer that reaches loopback or private targets; only a daemon test notices. The S6 implementation table says the seam "is unexported", which is not true. Required correction: make the seam unreachable outside `internal/assistantbrowser` (for example an unexported `network proxyNetwork` field on `Config` set only by in-package tests, with unexported types), keep `StartProxy`'s production default the system resolver and dialer, and correct the record. Verification: `go doc ./internal/assistantbrowser Config` shows no network seam; `grep -rn 'Resolve\|proxyNetwork' internal --include='*.go'` outside `internal/assistantbrowser` finds nothing; the proxy and real-Chromium tests still pass through `heavy`.
+- **S6-N1 (non-blocking).** No single daemon-level test drives a real `Manager` with reflected credentials through the journal and WAL. Suggested follow-up: one daemon test that builds `assistantBrowserManagerConfig`, runs the real-Chromium login page (gated like REQ-66) and scans the state directory, logs and support bundle.
+- **S6-N2 (non-blocking, record accuracy).** The S6 REQ-61 row says the credential values "decode into `SecretText`". They decode into the `string` fields of `v1.AssistantBrowserSignInCredential`; `secretText` is only the CDP parameter type, and `WithBytes` converts back to `string`. Correct the row.
+- **S6-N3 (non-blocking).** `activeElementFunction` compares `ownerDocument.activeElement`, which is retargeted to the shadow host for a field inside a shadow root, so `sign_in` on a web-component login form always fails `sign_in_field_invalid` (safe direction). The focus check also runs before `clearFunction`, whose `input` event lets page script move focus before `Input.insertText`; the text can then reach another element of the same page or a `data:`/`blob:` frame that the page itself created, never a different network origin. A fill-time failure after the username was inserted leaves the username filled. Suggested: compare `this.getRootNode().activeElement`, and check focus again after the clear.
+- **S6-N4 (non-blocking).** `publicAddress` accepts special-use ranges outside the contract list: `192.0.0.0/24`, `198.18.0.0/15`, the TEST-NETs, `2001:db8::/32`, `100::/64` and Teredo `2001::/32` (whose embedded IPv4 is not unwrapped). Consider refusing them.
+
+Checks (8 December 2026; heavy runs only through `~/.local/bin/heavy`, the lock was waited for and never bypassed):
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0, 0 reachable vulnerabilities, gosec clean.
+- Reviewer probes: `go test -count=1 -overlay <scratchpad overlay> -run TestReviewerS6 ./internal/assistantbrowser/`: 3 of 3 pass.
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome heavy go test -count=1 -race ./internal/assistantbrowser/... ./internal/browsermask/... ./internal/capability/... ./internal/doctor/... ./internal/daemon/... ./cmd/meltora-runner/...`: all ok (assistantbrowser 83.8 s including the real-Chromium tests, browsermask 7.2 s, capability 1.7 s, doctor 1.2 s, daemon 279.0 s, cmd/meltora-runner 8.1 s). The run waited for another session's heavy lock and did not bypass it.
+
+S6 status: changes_requested
+
+### S6 repair 1
+
+8 December 2026, `develop-implementer`, Opus 5.5, one directed repair pass on the uncommitted S6 tree on `e810c22`. Not committed, not tagged, not pushed. Scope: S6-F1, S6-N1 to S6-N4 only.
+
+| Finding | Change | Where |
+| --- | --- | --- |
+| S6-F1 (blocking) | The proxy network seam is unexported. `Config.Network ProxyNetwork` is now the unexported field `Config.network proxyNetwork`. `ProxyNetwork`, `ResolveFunc`, `DialFunc` and `StartProxy` are now `proxyNetwork` (fields `resolve`, `dial`), `resolveFunc`, `dialFunc` and `startProxy`. Production code never sets the field, so `startProxy` always applies `withDefaults` (the system resolver and a `net.Dialer`). The probe passes `proxyNetwork{}`. Only in-package `_test.go` files set it (`scriptedNetwork.seam()`, `realManager`). The daemon test can no longer see the field: it is renamed `TestProductionAssistantBrowserHasNoLaunchSeam` and checks only `Launch`. Coverage of the production default stays in the package (`TestProductionProxyNetworkHasNoTestSeams`). No exported setter, option or build tag was added. | `manager.go:56`, `proxy_target.go:15-32,57,63`, `proxy.go:28,33,42`, `probe.go:59`, `session_start.go:47`; tests `proxy_address_test.go:75-82,220-229`, `proxy_test.go:61`, `real_chromium_test.go:145`, `internal/daemon/assistant_browser_readiness_test.go:121-127` |
+| S6-N1 (record only) | No daemon-level test runs a real `Manager` with real Chromium through the journal, WAL, logs and support bundle. REQ-63 stays a three-layer composition (fake CDP, daemon fake session manager, real Chromium at package level). Not built, as directed; carried as a follow-up. | this record |
+| S6-N2 (record) | The REQ-61 row in "S6 implementation" is corrected. The credential decodes into the v1 `string` fields, not into `SecretText`, which is the limit accepted under Q-S3-2. `docs/security.md` "Secret handling" now says the same: the decoded strings and the masker's string forms may stay in memory until garbage collection. | REQ-61 row; `docs/security.md` |
+| S6-N3 | The focus check is now `this.getRootNode().activeElement===this`, so fields inside a shadow root work. `fillSignInField` checks focus after `DOM.focus` and again after `clearFunction`, immediately before `Input.insertText`. If focus moved, it answers `sign_in_field_invalid` and inserts nothing. Cheap extra: if a later fill fails after the username was inserted, `clearSignInFields` runs `clearFunction` on the fields already filled. | `runtime_functions.go:36`, `action_sign_in.go:49-54,100-127` |
+| S6-N4 | `publicAddress` now also refuses `192.0.0.0/24`, `198.18.0.0/15`, `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`, `100::/64` and Teredo `2001::/32`. `240.0.0.0/4` was already refused and stays. Teredo is matched as a prefix before any embedded-IPv4 unwrapping, so it is refused outright. Proxy test fixtures that used TEST-NET-3 (`203.0.113.x`) and `2001:db8::10` as "public" now use `93.184.216.x` and `2606:4700::10`. The dialler is scripted, so nothing is contacted. | `proxy_address.go:5-19`; `proxy_address_test.go:124-209,232`, `proxy_test.go:78` |
+
+Red and green:
+
+- **S6-N4.** I added `TestPublicAddressRefusesSpecialUseRanges` first: one table case per range, with addresses at the start and end of each range and IPv4-mapped forms. It failed on `192.0.0.0`, `198.18.0.0`, `192.0.2.0`, `198.51.100.0`, `203.0.113.0`, `2001:db8::`, `100::` and `2001::`, all `accepted`. Its `240.0.0.0/4` case passed, because that range was already refused. After the prefixes were added, six existing proxy tests failed with 403, because their fixtures used TEST-NET-3 addresses as public ones. I moved those fixtures to public addresses. `TestPublicAddress*` and `TestProxy*` then passed, 15 of 15. `TestPublicAddressAcceptsTheNeighboursOfTheSpecialUseRanges` guards the range edges.
+- **S6-N3.**
+  - I wrote the tests first: `TestSignInInsertsNothingWhenTheClearHandlerMovesFocus` (the username's clear moves focus) and `TestSignInClearsTheFilledUsernameWhenThePasswordFillFails` (the password's clear moves focus). The fake page reports lost focus once `clearFunction` has run on a field marked `clearMovesFocus`.
+  - Both failed: `sign_in` returned `completed` and the text was inserted.
+  - After the fix, all 8 `TestSignIn*` tests pass.
+  - The first test asserts no `Input.insertText` and no key event.
+  - The second test asserts that only the username was inserted and that the username was cleared twice: once before its fill and once after the failed password fill.
+- **Shadow DOM, real Chromium.** `TestRealChromiumSignInFillsFieldsInsideAShadowRoot` fills an email and password field inside an open shadow root and submits; it expects `/welcome/` and both values posted. Red run with the old `ownerDocument` check restored through a scratchpad `-overlay`: `sign_in -> failed sign_in_field_invalid`, `--- FAIL: TestRealChromiumSignInFillsFieldsInsideAShadowRoot (0.85s)`. Green with the new check: see Checks.
+- **S6-F1.** This is a refactor with no behaviour change. The proof is structural (below).
+
+Checks (heavy runs only through `~/.local/bin/heavy`; the lock was waited for and never bypassed):
+
+- `go doc ./internal/assistantbrowser Config`: fields `ChromiumPath`, `MaxSessions`, `ProfileRoot`, `TempRoot`, `Launch`, `Clock`, `Emit`, `Logger`, `ExecuteAction`, `ExtraArgs`, `OpenTimeout`, `CloseGrace`, `CloseLimit`, then "Has unexported fields". There is no network seam. `go doc -all` lists no `ProxyNetwork`, `ResolveFunc`, `DialFunc` or `StartProxy`.
+- `grep -rln 'proxyNetwork\|ProxyNetwork\|StartProxy\|assistantbrowser\.ResolveFunc\|assistantbrowser\.DialFunc\|\.Network\.Resolve\|\.Network\.Dial' --include='*.go' .` outside `internal/assistantbrowser`: only `internal/daemon/job_proxy_test.go` and `internal/validation/run_provider_proxy_test.go`, whose unrelated test names contain `ProviderProxyNetwork`. There is no use of the seam.
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- Targeted: `go test -count=1 -run 'TestPublicAddress|TestProxy|TestSignIn|TestProductionAssistantBrowser|TestProductionProxy|TestProbe' ./internal/assistantbrowser/ ./internal/daemon/`: ok.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0. The legacy name check passed; govulncheck found 0 vulnerabilities reachable from the code; gosec is clean.
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome heavy go test -count=1 -race ./internal/assistantbrowser/... ./internal/browsermask/... ./internal/capability/... ./internal/doctor/... ./internal/daemon/... ./cmd/meltora-runner/...`: all ok (assistantbrowser 84.4 s including the real-Chromium tests, browsermask 7.2 s, capability 1.7 s, doctor 1.2 s, daemon 282.0 s, cmd/meltora-runner 9.1 s). The runs waited about 1.5 hours for the heavy lock behind other sessions, including a `node` script that held it for over an hour; the lock was not bypassed.
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome heavy go test -count=1 -race -v -run Real ./internal/assistantbrowser/`: 7 of 7 pass on Google Chrome (9.2 s): actions 2.40 s, viewport screenshot 2.04 s, sign-in 1.09 s, shadow-root sign-in 0.78 s, isolation 0.67 s, auth without redirect 0.61 s, unreachable edge 0.62 s.
+
+Follow-ups (out of scope, not acted on):
+
+- S6-N1: one daemon-level test that drives a real `Manager` with real Chromium through the journal, WAL, logs and support bundle.
+- `Config.Launch` and `Config.ExtraArgs` are still exported. Both date from S4, and S6-F1 did not name them. `ExtraArgs` could add Chromium flags such as `--proxy-server`. Production sets neither, and the daemon test guards `Launch`. Consider giving them the same unexported treatment.
+
+S6 status: review_ready (repair 1)
+
+### S6 re-review
+
+8 December 2026, fresh `develop-reviewer`, Opus 5.5. Scope: the full S6 contract (REQ-60 to REQ-67) on the uncommitted tree on `e810c22` (`git diff e810c22` plus untracked files), S6-F1 and S6-N1 to S6-N4, the master's question about `Config.Launch` and `Config.ExtraArgs`, and regressions in S1 to S5. Judged from the contract, the source and reviewer probes, not from the repair summary. Probes lived only in the session scratchpad and ran with `go test -overlay`; no source file was changed. Real-Chromium probes ran only through `heavy`.
+
+| ID | Status | Source | Evidence |
+| --- | --- | --- | --- |
+| REQ-60 | implemented | `action_sign_in.go:21-63` (`signIn`), `:87-99` (`checkSignInField`), `:101-121` (`fillSignInField`, `focused`), `:123-127` (`clearSignInFields`); `runtime_functions.go:22-36` | Origin check before any fill (`:41`); both refs checked before either fill (`:44-48`); fill is `DOM.focus`, focus check, `clearFunction`, focus check again, `Input.insertText` (`:103-115`); a later failure clears fields already filled (`:51`). `TestSignInRefusesFieldsItCannotTrustAndFillsNothing`, `TestSignInInsertsNothingWhenTheClearHandlerMovesFocus`, `TestSignInClearsTheFilledUsernameWhenThePasswordFillFails`, real `TestRealChromiumSignInFillsSubmitsAndMasksTheCredential` and `TestRealChromiumSignInFillsFieldsInsideAShadowRoot` pass (heavy run below). |
+| REQ-61 | implemented | `action_sign_in.go:22-31`, `secret_text.go`, `browsermask/masker.go` `WithBytes` | Credential pointer dropped from the operation, `[]byte` copies cleared by `defer`, masker extended under `s.mu` before any fill. Record and `docs/security.md` now state the Q-S3-2 limit correctly (S6-N2 closed). |
+| REQ-62 | implemented | `session.go` masker swap; S5 `Result.Section`/`PrefixSection` | `TestSignInMasksTheCredentialInEveryLaterReport` passes; the real sign-in test finds no raw, query, path, HTML, JSON or base64 form in events or debug logs. |
+| REQ-63 | implemented (three-layer composition, accepted in the first review) | `session_action.go:101-115` `executeGuarded`; daemon `assistant_browser_sentinel_test.go` | Panic, daemon journal/WAL/logs/support bundle and real-Chromium tests pass. S6-N1 remains a follow-up. |
+| REQ-64 | implemented | `capability/assistant_browser.go`, `daemon/assistant_browser_readiness.go`, `daemon.go:484,746-748`, `configuration_reload.go:206`, `assistant_browser_session.go:78-80`, `doctor/assistant_browser.go` | Gate off by default (manager nil unless `enabled`), probe at start and after each applied reload before publishing, Linux and 1 to 4 only, `open` refused while not ready, doctor names only the step. Tests pass. |
+| REQ-65 | implemented | `packaging/release-version` `0.5.4`, `daemon.go:46`, `CHANGELOG.md:3` `## v0.5.4`, docs, `docs/development/release-0.5.4.md` | No `v0.5.3`/`v0.5.4` tag; no remote `feat/runner-16r` branch; 5 commits ahead of `origin/main`, S6 uncommitted. |
+| REQ-66 | implemented | `real_chromium_test.go`, `real_chromium_actions_test.go`, `real_chromium_sign_in_test.go` | Gated on `MELTORA_RUNNER_REAL_CHROMIUM`; local `httptest` TLS only; all pass in the heavy run below. |
+| REQ-67 | partial (S6R-F1) | `proxy_target.go`, `proxy_address.go`, `proxy.go:120-126`, `session_events.go:161-163`; `manager.go:52`, `launch_spec.go:43`, `session_start.go:57` | Proxy rules hold (see below) and the resolver/dialer seam is now unexported (S6-F1 fixed). But the exported production `Config.ExtraArgs` is appended after the policy flags and lets a caller replace the proxy entirely: reviewer probe `TestReviewerS6RExtraArgsBypassProxy` opened a session against a loopback `httptest` server with an empty proxy route table by adding `--proxy-server=direct://` and `--host-resolver-rules` (result `opened`). That is a production option that allows a loopback target, which REQ-67 forbids. |
+
+S6-F1 verification:
+
+- `go doc ./internal/assistantbrowser Config` lists `ChromiumPath`, `MaxSessions`, `ProfileRoot`, `TempRoot`, `Launch`, `Clock`, `Emit`, `Logger`, `ExecuteAction`, `ExtraArgs`, `OpenTimeout`, `CloseGrace`, `CloseLimit` and "Has unexported fields". No network seam; `go doc -all` shows no `ProxyNetwork`, `ResolveFunc`, `DialFunc` or `StartProxy`.
+- Every `assistantbrowser.` symbol used outside the package: `BrowserProcess`, `Config`, the `Err*` values, `ExecuteAction`, `LaunchSpec`, `NewManager`, `Probe`, `ProbeConfig`, `ProbeError`, `ProbeStep*`, `ProfileRootName`, `SweepProfiles`. None reaches the proxy network. `startProxy` always applies `withDefaults` (system resolver, `net.Dialer`); production never sets `Config.network`; the probe passes `proxyNetwork{}`. The S4 exported `Config.Dial` is also gone. **S6-F1 fixed.**
+
+`Config.Launch` and `Config.ExtraArgs` (master question):
+
+- Production builds `assistantbrowser.Config` only in `internal/daemon/assistant_browser_session.go:22-32`, and `ProbeConfig` in `daemon/assistant_browser_readiness.go:30` and `doctor/assistant_browser.go:16`; none sets `Launch` or `ExtraArgs`. `config.AssistantBrowserConfig` has only `enabled`, `chromium_path` and `max_sessions`, and YAML decoding is strict, so no operator or remote configuration can reach either field.
+- `ExtraArgs` is a test seam (its only user is `real_chromium_test.go:147`, for the SPKI pin), yet it is an exported field of the production `Config`. It is appended after `--proxy-server` and `--proxy-bypass-list` (`launch_spec.go:43`), and no test guards that production leaves it empty. It can disable the proxy (`--proxy-server=direct://`, proved above), add `--no-sandbox`, or open `--remote-debugging-port`. This is the same exposure the first review ruled blocking for S6-F1, with a stronger effect (it removes the proxy rather than redirecting it), and REQ-67 says no production option may allow loopback or private targets. Ruled **blocking** as S6R-F1.
+- `Launch` is equally powerful in principle. But it is the process seam that cross-package daemon tests need (`daemon/assistant_browser_session_test.go:265`), it was accepted in S4, and `TestProductionAssistantBrowserHasNoLaunchSeam` guards that production leaves it nil. `ProbeConfig.Launch` is unguarded, but the probe's proxy has an empty policy and the probe never navigates. Ruled non-blocking (S6R-N1).
+
+S6-N3 verification:
+
+- `activeElementFunction` is `function(){return this.getRootNode().activeElement===this}` (`runtime_functions.go:36`).
+- Focus is checked after `DOM.focus` and again after `clearFunction`, immediately before `Input.insertText` (`action_sign_in.go:106-115`).
+- A failed later fill clears the fields already filled (`:49-54`, `:123-127`); `TestSignInClearsTheFilledUsernameWhenThePasswordFillFails` passes.
+- `TestRealChromiumSignInFillsFieldsInsideAShadowRoot` exists and passes on real Chrome.
+- Paths where the text could reach another element: (a) a field in a same-origin iframe whose page moves focus to the parent document after the clear would still pass the iframe-local check. Reviewer probe `TestReviewerS6RFrameFocusMove` shows the snapshot gives no refs inside iframes (`- Iframe [ref=e5]` only), so this is unreachable today. (b) Page script on a timer can move focus between the last focus check and `Input.insertText`. This cannot be made atomic with `Input.insertText`, and the target is always in the same allowed origin (REQ-42 blocks cross-origin documents). Recorded as S6R-N2, non-blocking.
+
+S6-N4 verification:
+
+- `proxy_address.go:5-19` adds `192.0.0.0/24`, `192.0.2.0/24`, `198.18.0.0/15`, `198.51.100.0/24`, `203.0.113.0/24`, `100::/64`, `2001::/32` and `2001:db8::/32`. The prefix loop (`:40-44`) runs before the embedded-IPv4 unwrap (`:48-54`), so Teredo is refused outright.
+- Reviewer probe `TestReviewerS6RAddressClasses`: 36 addresses refused, including range edges, `::ffff:192.0.2.1`, `64:ff9b::c000:0201`, `2002:c612:0001::1`, `::ffff:0:192.0.2.1` and `2001:0:0a00:1::`. Neighbours accepted: `191.255.255.255`, `192.0.1.0`, `198.17.0.1`, `198.20.0.1`, `100:0:0:1::1`, `2001:1::1`, `2001:200::1`, `2001:4860:4860::8888`, `2606:4700:4700::1111`, `2a00:1450:4001::1`, `2400:cb00::1`, `64:ff9b::808:808`, `2002:0808:0808::1` and `::ffff:1.1.1.1`. No legitimate public range is over-refused; the only global addresses refused are the `192.0.0.9` and `192.0.0.10` anycast addresses inside `192.0.0.0/24`, which is acceptable.
+- Fixtures `93.184.216.x` and `2606:4700::10`: the scripted dialler (`proxy_address_test.go:56-67`) returns "no route" for any address without a route, and otherwise dials only the mapped local `echoServer`. The real-Chromium tests map through `publicTestNetwork` to the loopback `httptest` listener. These fixtures are never dialled for real.
+
+Master proxy rules, all of which hold:
+
+- The proxy resolves names itself: `verifiedTargets` does one lookup per request (`TestProxyCannotBeRedirectedByARebindingResolver`).
+- Any refused answer refuses the whole request with 403 and zero dials. `TestReviewerS6RTeredoAndNat64ProxyRefusals`: a public answer paired with Teredo, NAT64 metadata, `198.18.0.1` or `::ffff:0:10.0.0.1` gives 403, 0 dials and `blocked_by_policy`.
+- Only verified IP literals are dialled (`TestProxyDialsTheVerifiedPublicAddressNotTheHostname`). A NAT64-only public answer is dialled as `[64:ff9b::5db8:d80a]:443`.
+- IPv4-mapped, -compatible, -translated, NAT64 and 6to4 forms are unwrapped or refused.
+- Refusals log only `browser_session_id` (`session_events.go:162`).
+
+Regressions (S1 to S5 and the rest of S6): none found. All of these pass or check out:
+
+- `sign_in` sentinel and masking, refs and `PrefixSection` masking;
+- close, deadline and crash each giving one `closed`;
+- a deadline during start (`session_start.go` watcher; `TestTheDeadlineDuringStartReportsClosedPromptly`, `TestTheDeadlineAtTheEndOfStartReportsOneClosed`);
+- the advertising gate (off by default) and the reload probe;
+- the docs, and version 0.5.4 with its CHANGELOG.
+
+Findings:
+
+- **S6R-F1 (blocking; REQ-67, master rule on test seams).**
+  - Evidence: `manager.go:52` is an exported `Config.ExtraArgs []string`, passed through `session_start.go:57` and appended after the policy flags at `launch_spec.go:43`, with no production guard. Reviewer probe `TestReviewerS6RExtraArgsBypassProxy` (real Chrome, through heavy) added `--proxy-server=direct://` and `--host-resolver-rules=MAP edge.example.com 127.0.0.1:<port>` with an empty proxy route table; the session reached the loopback server and reported `opened`.
+  - Correction: make the field unexported (for example `extraArgs`, set only by in-package tests such as `realManager`), or replace it with an unexported in-package test hook. Add an in-package test that `NewManager` with a production-shaped config launches with exactly the policy flags and no extra arguments. Keep `docs/security.md` "No production option allows a non-public address" true.
+  - Verification: `go doc ./internal/assistantbrowser Config` shows no `ExtraArgs`; `grep -rn ExtraArgs --include='*.go' .` finds only `launch_spec.go` internals and in-package tests; the real-Chromium suite, which needs the SPKI pin, still passes through `heavy`.
+- **S6R-N1 (non-blocking).** `Config.Launch` and `ProbeConfig.Launch` are exported seams that could start a browser without the policy flags. `Config.Launch` is guarded by `TestProductionAssistantBrowserHasNoLaunchSeam`. `ProbeConfig.Launch` is not, but the probe never navigates and its proxy refuses everything. Suggested: guard the probe configs built in `daemon` and `doctor`, or move the daemon test that needs a failing launch behind a fake session manager so that `Launch` can become unexported.
+- **S6R-N2 (non-blocking).** The focus check cannot be atomic with `Input.insertText`: a page timer can move focus in between, and a same-origin iframe field is checked only against its own document. Both cases stay within the allowed origin, and iframe fields get no refs today (probe above). If snapshots ever descend into frames, the focus check must also confirm that the field's frame chain is the focused frame chain.
+- **S6R-N3 (non-blocking, maintainability).** `proxy_address.go` repeats most of the existing `internal/netclass` (`DeniedSpecialRanges`, `Public`), with slightly different NAT64 and 6to4 handling. Consider one shared classifier.
+- S6-N1 remains an open follow-up (a daemon-level sentinel test with a real `Manager`).
+
+Checks (8 December 2026). Heavy runs waited for the lock behind other sessions and never bypassed it.
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0. govulncheck: 0 reachable vulnerabilities. gosec: clean.
+- Targeted (no race): `go test -count=1 -run 'TestPublicAddress|TestProxy|TestSignIn|TestProductionAssistantBrowser|TestProductionProxy|TestProbe|TestMasker|TestSecret|TestAPanicking|TestTheDeadline|TestAssistantBrowser|TestSourceVersion|TestCollect' ./internal/assistantbrowser/ ./internal/daemon/ ./internal/browsermask/ ./internal/capability/ ./internal/doctor/`: 158 passed.
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome heavy go test -count=1 -race ./internal/assistantbrowser/... ./internal/browsermask/... ./internal/capability/... ./internal/doctor/... ./internal/daemon/... ./cmd/meltora-runner/...`: all ok (assistantbrowser 84.2 s, browsermask 7.3 s, capability 1.7 s, doctor 1.2 s, daemon 284.4 s, cmd/meltora-runner 7.9 s).
+- Reviewer probes, run through the overlay:
+  - with plain `go test`: `TestReviewerS6RAddressClasses`, `TestReviewerS6RTeredoAndNat64ProxyRefusals`, `TestReviewerS6RNat64OnlyPublicIsDialledAsIPv6`;
+  - with real Chrome through heavy: `TestReviewerS6RFrameFocusMove`, `TestReviewerS6RExtraArgsBypassProxy`.
+
+S6 status: changes_requested
+
+### S6 planner takeover
+
+8 December 2026, `develop-planner`, Opus 5.5. Repair 1 failed re-review on S6R-F1, so the planner made the corrections itself on the uncommitted S6 tree on `e810c22`. Not committed, not tagged, not pushed. A fresh reviewer must verify this diff; this section does not mark S6 `done`.
+
+| Finding | Change | Where |
+| --- | --- | --- |
+| S6R-F1 (blocking) | `Config.ExtraArgs []string` and `LaunchSpec.ExtraArgs` are removed. They are replaced by one unexported, typed field `testCertificatePin string`, on both `Config` and `LaunchSpec`. It can produce only the single argv element `--ignore-certificate-errors-spki-list=<pin>`, placed before `about:blank`. It is set only by `realManager` in `real_chromium_test.go`. The session builds its spec through the unexported `Config.launchSpec`. There is no exported setter, option or build tag. | `manager.go:42-57,98-100`, `launch_spec.go:14-19,43-45`, `session_start.go:57`; tests `launch_test.go` (`policyLaunchArgs`, `TestTheTestCertificatePinIsTheOnlyLaunchArgumentBeyondThePolicy`), `production_seams_test.go` (`TestProductionConfigLaunchesChromiumWithOnlyThePolicyFlags`, `TestTheProbeLaunchesWithOnlyThePolicyFlags`), `real_chromium_test.go:140-148` |
+| S6R-N1 | `Config.Launch` and `ProbeConfig.Launch` are now the unexported `launch` fields. `ProbeConfig.withDefaults` sets the probe defaults, and `NewManager` and `withDefaults` both default to `LaunchChromium`. The only test outside the package that used the seam was `TestAssistantBrowserUnsupportedHostFailsTheSessionWithoutKeepingTheToken`. It now drives the real `LaunchChromium` with a Chromium path that does not exist, which returns `ErrUnsupportedHost` before anything is executed. The test is closer to production and needs no seam. The daemon guard `TestProductionAssistantBrowserHasNoLaunchSeam` could no longer see the field. It is replaced by `TestProductionAssistantBrowserConfigComesOnlyFromHostLocalKeys`. In-package tests set `launch` directly. | `manager.go:54,68-70`, `probe.go:21-27,41-55,69`; `internal/daemon/assistant_browser_session_test.go:260-265`, `internal/daemon/assistant_browser_readiness_test.go:122-132`; `production_seams_test.go` (`TestProductionProbeLaunchesChromium`); `manager_harness_test.go`, `manager_start_close_test.go`, `session_guard_test.go`, `probe_test.go` |
+| S6R-N2 (record only) | Recorded, no code. The focus check cannot be atomic with `Input.insertText`. If snapshots ever give refs inside frames, the focus check must also confirm that the field's frame chain is the focused frame chain. | this record |
+| S6R-N3 (record only) | Recorded as a follow-up, not refactored. `proxy_address.go` and `internal/netclass` treat NAT64 and 6to4 differently. Merging them would change the behaviour of the other `netclass` callers, so it is not a trivial and safe change for this pass. | this record |
+| `docs/security.md` | "No production option allows a non-public address" stays true. It now also says that the browser always starts with the fixed policy flags, and that nothing outside the browser package can add Chromium flags, replace the launcher, or replace the proxy resolver and dialer. | `docs/security.md` "Network policy" |
+
+Decision on flag order versus refusing flags. Neither is needed. The generic argument list is gone, and the only remaining channel is one typed value that becomes one argv element. Even in-package code therefore cannot pass `--proxy-server`, `--proxy-bypass-list`, `--host-resolver-rules`, `--no-sandbox` or `--remote-debugging-port` through it. A value such as `abc --proxy-server=direct://` stays inside the value of the SPKI switch, as `TestTheTestCertificatePinIsTheOnlyLaunchArgumentBeyondThePolicy` shows. Moving the policy flags last would depend on Chromium's rule that the last duplicate switch wins, and it would still not stop new flags. A deny-list of prefixes can never be complete. The typed field is both simpler and stricter than either option.
+
+Audit of the remaining exported fields. Every production value comes from the three host-local keys or from fixed defaults:
+
+- `Config`:
+  - `ChromiumPath` comes from `assistant_browser.chromium_path` and is checked by `ValidateChromiumPath`.
+  - `MaxSessions` comes from `assistant_browser.max_sessions`, which is 1 to 4.
+  - `ProfileRoot` is `state_dir` plus the fixed `ProfileRootName`.
+  - `TempRoot` is `os.TempDir()`.
+  - `Emit` and `Logger` are the daemon's own.
+  - `ExecuteAction` is the package's own `ExecuteAction`.
+  - `Clock`, `OpenTimeout`, `CloseGrace` and `CloseLimit` are left unset, so the fixed defaults apply.
+  - None of these fields reaches the launch arguments, the launcher or the proxy network. `TestProductionAssistantBrowserConfigComesOnlyFromHostLocalKeys` pins the daemon values. `TestAssistantBrowserManagerExecutesActions` now asserts that the executor is exactly `assistantbrowser.ExecuteAction`, not merely non-nil.
+- `ProbeConfig`: `ChromiumPath`, `ProfileRoot` and `TempRoot` come from the same sources, and `CloseLimit` is left unset, in both `daemon/assistant_browser_readiness.go:30` and `doctor/assistant_browser.go:16`.
+- `ExecuteAction`, `Clock` and the timings stay exported because the daemon wires them or production leaves them at their defaults. They affect only action behaviour and timing, not where the browser can connect.
+- Uncertainty, flagged. `Page.Call` sends a CDP method on the page's target session. I did not verify whether Chromium refuses browser-level `Target.createBrowserContext` (which accepts a `proxyServer`) on a page-attached session. Only `ExecuteAction` reaches `Page.Call`, and production pins it to the package's own executor, which never sends that method. A follow-up could add a method allowlist to `Page.Call`.
+
+Red and green:
+
+- Outside-package probe, run with `go test -overlay` and a scratchpad file in package `daemon` that sets `assistantbrowser.Config{ExtraArgs: ...}`, `Config{Launch: ...}`, `ProbeConfig{Launch: ...}` and `LaunchSpec{ExtraArgs: ...}`.
+  - Before the change it compiled and passed (`ok internal/daemon`), so the bypass could be built from outside the package.
+  - After the change the build fails with `unknown field ExtraArgs in struct literal of type assistantbrowser.Config`, `unknown field Launch ... but does have unexported launch`, the same for `ProbeConfig`, and `unknown field ExtraArgs in struct literal of type assistantbrowser.LaunchSpec`.
+  - The reviewer's probe `reviewer_s6r_real_test.go` is in package `assistantbrowser`, so it cannot show this from outside. It no longer compiles, because `ExtraArgs` is gone.
+- New in-package tests, written first. They failed to build before the change: `unknown field testCertificatePin in struct literal of type LaunchSpec`, `manager.cfg.launch undefined`, `manager.cfg.launchSpec undefined`, `ProbeConfig{…}.withDefaults undefined`. After the change they pass.
+- Mutation. With a scratchpad overlay in which `launchSpec` adds a pin in production, `TestProductionConfigLaunchesChromiumWithOnlyThePolicyFlags` fails (`spec {... testCertificatePin:mutant}`).
+
+Checks (heavy runs only through `~/.local/bin/heavy`; the lock was waited for and never bypassed):
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `go doc ./internal/assistantbrowser Config` lists `ChromiumPath`, `MaxSessions`, `ProfileRoot`, `TempRoot`, `Clock`, `Emit`, `Logger`, `ExecuteAction`, `OpenTimeout`, `CloseGrace` and `CloseLimit`, then "Has unexported fields". `ProbeConfig` lists `ChromiumPath`, `ProfileRoot`, `TempRoot` and `CloseLimit`. `LaunchSpec` lists `ChromiumPath`, `Profile` and `ProxyAddr`.
+- Targeted: `go test -count=1 -run 'TestProduction|TestTheProbeLaunches|TestTheTestCertificatePin|TestLaunchArguments|TestProbe|TestAssistantBrowser' ./internal/assistantbrowser/ ./internal/daemon/ ./internal/doctor/`: 51 passed.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0. The legacy name check passed. govulncheck found 0 reachable vulnerabilities. gosec is clean.
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome heavy go test -count=1 -race ./internal/assistantbrowser/... ./internal/browsermask/... ./internal/capability/... ./internal/doctor/... ./internal/daemon/... ./cmd/meltora-runner/...`: all ok. Times: assistantbrowser 84.8 s, browsermask 7.2 s, capability 1.7 s, doctor 1.2 s, daemon 284.0 s, cmd/meltora-runner 9.2 s. The run waited for another session's heavy lock, held by a `node` flaky-loop script, and did not bypass it.
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome heavy go test -count=1 -race -v -run Real ./internal/assistantbrowser/`: 7 of 7 pass on Google Chrome 153.0.8010.36 (9.3 s). These tests reach their local TLS servers only through `testCertificatePin`, so the pin path works end to end.
+
+Follow-ups (out of scope, not acted on):
+
+- S6-N1: one daemon-level sentinel test with a real `Manager` and real Chromium.
+- S6R-N3: a single shared address classifier for `proxy_address.go` and `internal/netclass`.
+- Consider a CDP method allowlist on `Page.Call` (see the audit above).
+
+S6 status: review_ready (planner takeover)
+
+### S6 takeover review
+
+8 December 2026, fresh `develop-reviewer`, Opus 5.5. Scope: the full S6 contract (REQ-60 to REQ-67) on the uncommitted tree on `e810c22` (`git diff e810c22` plus untracked files), S6R-F1, S6R-N1, the CDP allowlist question, and regressions in S1 to S6. Judged from the contract, the source and reviewer probes, not from the takeover summary. Probes lived only in the session scratchpad and ran through `go test -overlay`; no source file was changed. Heavy runs went only through `~/.local/bin/heavy`; both waited behind another session's `node flaky-loop.cjs` lock and did not bypass it.
+
+| ID | Status | Source | Evidence |
+| --- | --- | --- | --- |
+| REQ-60 | implemented | `action_sign_in.go:21-63,87-127`; `runtime_functions.go` `signInFieldFunction`, `activeElementFunction` (`getRootNode().activeElement`), `clearFunction` | Unchanged by the takeover. Origin check (`:41`) and both field checks (`:44-48`) come before any fill. Focus is checked after `DOM.focus` and again after the clear (`:103-114`). Filled fields are cleared on a later failure (`:49-53`). `TestSignIn*` (fake CDP, every refusal case) pass. Real `TestRealChromiumSignInFillsSubmitsAndMasksTheCredential` and `TestRealChromiumSignInFillsFieldsInsideAShadowRoot` pass. |
+| REQ-61 | implemented | `action_sign_in.go:22-33`, `secret_text.go`, `browsermask/masker.go` `WithBytes` | The credential pointer is dropped from the operation, the `[]byte` copies are cleared by `defer`, and the masker is extended under `s.mu` before any fill. The Q-S3-2 limit is documented in `docs/security.md`. `TestMasker*` and `TestSecret*` pass. |
+| REQ-62 | implemented | `session.go` masker swap; S5 `Result.Section` and `PrefixSection` | `TestSignInMasksTheCredentialInEveryLaterReport` passes. The real sign-in test finds no raw or encoded form in events or debug logs. |
+| REQ-63 | implemented (three-layer composition, accepted in the first review) | `session_action.go` `executeGuarded`; `internal/daemon/assistant_browser_sentinel_test.go` | The panic, daemon journal, WAL, logs and support bundle, and real-Chromium sentinel tests pass. S6-N1 stays a follow-up. |
+| REQ-64 | implemented | `capability/assistant_browser.go`, `daemon/assistant_browser_readiness.go`, `daemon/assistant_browser_session.go:34-36` (nil unless `enabled`), `probe.go`, `doctor/assistant_browser.go` | The gate is off by default. The probe runs at start and after each applied reload, before publishing. `open` is refused while not ready, and doctor names only the step. The probe still launches with `LaunchChromium` by default (`probe.go:41-44`) and an empty-policy proxy (`:64`). `TestAssistantBrowser*`, `TestCollect*`, `TestProbe*` and the doctor tests pass. |
+| REQ-65 | implemented | `packaging/release-version` `0.5.4`, `daemon.go:46`, `CHANGELOG.md:3` `## v0.5.4`, `docs/security.md:481-485`, `docs/development/release-0.5.4.md` (Compatibility, Release notes, Operator guidance, Known issues) | No `v0.5.3` or `v0.5.4` tag exists, and there is no remote `feat/runner-16r`. The branch is 5 commits ahead of `origin/main`; S6 is uncommitted. `TestSourceVersionIsTheDeclaredReleaseVersion` passes. |
+| REQ-66 | implemented | `real_chromium_test.go`, `real_chromium_actions_test.go`, `real_chromium_sign_in_test.go` | Gated on `MELTORA_RUNNER_REAL_CHROMIUM`. Local `httptest` TLS only, reached through `publicTestNetwork` and `testCertificatePin`. 7 of 7 pass on Google Chrome 153.0.8010.36. |
+| REQ-67 | implemented | `proxy_address.go`, `proxy_target.go`, `proxy.go`; `manager.go:42-57,98-100`; `launch_spec.go:14-19,43-45`; `probe.go:21-27,41-44` | The proxy rules are unchanged since the re-review: one resolution; any non-public answer refuses with 403 and `blocked_by_policy`; only verified IP literals are dialled; the full special-use set, including mapped, compatible, NAT64, 6to4 and Teredo forms. S6R-F1 is fixed: no production option can add flags, replace the launcher or replace the resolver and dialer (see below). `TestPublicAddress*`, `TestProxy*` and `TestProductionProxyNetworkHasNoTestSeams` pass. |
+
+S6R-F1 verification:
+
+- **Outside-package probe (compile failure).** A scratchpad file overlaid as `internal/daemon/zz_reviewer_outside_test.go` sets `Config{ExtraArgs}`, `Config{Launch}`, `Config{launch}`, `Config{testCertificatePin}`, `Config{network}`, `ProbeConfig{launch}`, `ProbeConfig{Launch}`, `LaunchSpec{testCertificatePin}` and `LaunchSpec{ExtraArgs}`, and assigns `c.testCertificatePin`. `go vet -overlay` fails on every line with `unknown field ExtraArgs`, `unknown field Launch ... but does have unexported launch`, or `cannot refer to unexported field launch|testCertificatePin|network`.
+- **No other entry.** In `go doc -all ./internal/assistantbrowser`, no exported function accepts a `Launcher`, a `LaunchSpec` or a proxy network, and none returns a `Config` or `ProbeConfig`. `LaunchChromium` is exported, but calling it builds a separate browser and cannot change a `Manager` or the probe. The exported fields are:
+  - `Config`: `ChromiumPath`, `MaxSessions`, `ProfileRoot`, `TempRoot`, `Clock`, `Emit`, `Logger`, `ExecuteAction`, `OpenTimeout`, `CloseGrace`, `CloseLimit`;
+  - `ProbeConfig`: `ChromiumPath`, `ProfileRoot`, `TempRoot`, `CloseLimit`;
+  - `LaunchSpec`: `ChromiumPath`, `Profile`, `ProxyAddr`.
+- **Pin confinement.** `launchArgs` appends exactly one element, `"--ignore-certificate-errors-spki-list="+pin`, before `about:blank` (`launch_spec.go:43-45`). `LaunchChromium` passes argv directly through `exec.Cmd.Args` with a fixed environment (`launcher_linux.go:43-44`), so nothing re-tokenizes the value. Reviewer probe `TestReviewerTakeoverPinStaysOneArgument` (in-package overlay) tried pins with spaces, `a=b=c --proxy-server=direct://`, a leading `--proxy-server=direct://`, `-- --no-sandbox`, embedded newlines, a NUL byte, and a tab with `--remote-debugging-port`. Each gives exactly the policy flags plus one argument, with the policy prefix unchanged. Pass.
+- **Set only by in-package tests.** `grep -rn testCertificatePin --include='*.go'`: production code only declares and forwards it (`manager.go:56,99`, `launch_spec.go:18,43-44`). It is set only in `real_chromium_test.go:147` and `launch_test.go:52`, and read in `production_seams_test.go:40`.
+- **Production shape.** `TestProductionConfigLaunchesChromiumWithOnlyThePolicyFlags` and `TestTheProbeLaunchesWithOnlyThePolicyFlags` pass. Reviewer probe `TestReviewerTakeoverProductionDaemonShapeHasNoSeams` builds the daemon's config shape and confirms there is no pin and no network seam, and that both the manager and the probe use `LaunchChromium`. Pass.
+
+S6R-N1 verification:
+
+- `Config.launch` and `ProbeConfig.launch` are unexported and default to `LaunchChromium` (`manager.go:68-70`, `probe.go:42-44`).
+- The daemon test `TestAssistantBrowserUnsupportedHostFailsTheSessionWithoutKeepingTheToken` now uses the real `LaunchChromium` with a missing path. `LaunchChromium` returns `ErrUnsupportedHost` from `ValidateChromiumPath` before it creates pipes or calls `exec` (`launcher_linux.go:29-32`), so nothing runs.
+- `TestProductionAssistantBrowserConfigComesOnlyFromHostLocalKeys` and `TestAssistantBrowserManagerExecutesActions` (the executor is pinned by function pointer) pass.
+- Closed.
+
+Remaining exported surface (S6R-N1 audit):
+
+- `Clock`, `OpenTimeout`, `CloseGrace`, `CloseLimit`: timing only. Production leaves them unset, which `TestProductionAssistantBrowserConfigComesOnlyFromHostLocalKeys` guards.
+- `Emit`, `Logger`: daemon-owned. They receive already-masked events and id-only logs.
+- `ChromiumPath`, `ProfileRoot`, `TempRoot`, `MaxSessions`: from the three host-local keys. `ChromiumPath` is validated at launch; `ProfileRoot` is swept with symlink refusal.
+- `ExecuteAction` is the one exported field that hands code a `*Page`, and `Page.Call` sends a CDP method on the page session. It cannot add flags, replace the launcher or replace the resolver or dialer (see the allowlist below). Production pins it to `assistantbrowser.ExecuteAction`.
+- `internal/cdp` exports `Conn`, `NewConn`, `AllowedMethods` and error values. `Conn.Call` enforces the allowlist itself (`conn.go:93-96`), so no exported path bypasses it.
+
+CDP method allowlist:
+
+- **What is true.** Both earlier statements are partly right.
+  - `internal/cdp` has a fixed allowlist (`methods.go:5-38`). `Conn.Call` enforces it before anything is written (`conn.go:93-96`, `ErrMethodNotAllowed`).
+  - The real launcher's `chromiumProcess.Call` goes only through `conn.Call` (`launcher_linux.go:77-79`).
+  - `Page.Call` (`session_action.go:26-31`) has no list of its own, but it can send only allowlisted methods.
+- **Blocked methods.** `Conn.Call` refuses these, and every other unlisted method:
+  - `Target.createBrowserContext`;
+  - `Browser.*`, except `close`, `getVersion`, `resetPermissions` and `setDownloadBehavior`;
+  - `Network.setRequestInterception`;
+  - `Fetch.disable`.
+
+  No allowed method can carry a proxy or a command-line change.
+- **Reachable from production?** No.
+  - Every `Page.Call` and `r.call` site in the actions passes a string-literal method: `Accessibility.getFullAXTree`, `DOM.*`, `Input.*`, `Page.captureScreenshot`, `Page.getLayoutMetrics`, `Page.navigate`, `Runtime.callFunctionOn`.
+  - No protocol field and no page content selects a method.
+  - Not blocking.
+- **Residual risk (Go code only).** A custom `ExecuteAction` could do either of these:
+  - re-send the allowlisted `Fetch.enable` with a pattern that matches nothing;
+  - use `Target.createTarget` to open a tab outside the page session's interception.
+
+  Either would lift the CDP-level document and path policy. The proxy's host allowlist and its refusal of non-public addresses would still hold. Production cannot do this. Recorded as S6T-N1.
+
+Regressions: none found.
+
+- `sign_in`: masking, the double focus check, shadow-root fields and clearing filled fields on failure. The code is unchanged, and the fake and real tests pass.
+- Proxy: refusal classes, dialling only verified IPs, and rebinding. Unchanged, and the tests pass.
+- S1 to S5: refs, `PrefixSection` masking, exactly one `closed` on close, deadline and crash, close during start, and a deadline during start. The tests pass in the race run.
+- The advertising gate is off by default. Also confirmed above: the reload probe, the docs, 0.5.4 with its CHANGELOG entry, no tag and no push.
+
+Findings:
+
+- No blocking findings.
+- **S6T-N1 (non-blocking, follow-up).**
+  - Evidence: `session_action.go:26-31` `Page.Call` forwards any method on the cdp allowlist, which includes `Fetch.enable` and `Target.createTarget`. `Config.ExecuteAction` is exported. Only Go code in the module that installs its own executor could use these to narrow the document interception. Production pins the executor (`TestAssistantBrowserManagerExecutesActions`).
+  - Correction: give `Page.Call` a page-action allowlist (the literal methods the actions use), or make `ExecuteAction` unexported and have the daemon use the package default.
+  - Verification: an in-package test shows that `Page.Call` refuses `Fetch.enable` and `Target.createTarget` without reaching the process.
+- S6-N1, S6R-N2 and S6R-N3 stay open follow-ups as recorded.
+
+Checks (8 December 2026):
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0. govulncheck: 0 reachable vulnerabilities. gosec: clean.
+- Targeted (no race): `go test -count=1 -run 'TestPublicAddress|TestProxy|TestSignIn|TestProduction|TestTheProbe|TestTheTestCertificatePin|TestLaunch|TestProbe|TestMasker|TestSecret|TestAPanicking|TestTheDeadline|TestAssistantBrowser|TestSourceVersion|TestCollect|TestClose|TestRef|TestPrefix' ./internal/assistantbrowser/ ./internal/daemon/ ./internal/browsermask/ ./internal/capability/ ./internal/doctor/`: 185 passed.
+- Reviewer probes: the outside-package overlay fails to compile, as required. In-package `TestReviewerTakeover*`: 2 of 2 pass.
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome ~/.local/bin/heavy go test -count=1 -race ./internal/assistantbrowser/... ./internal/browsermask/... ./internal/capability/... ./internal/doctor/... ./internal/daemon/... ./cmd/meltora-runner/...`: all ok. Times: assistantbrowser 84.7 s, browsermask 7.4 s, capability 1.7 s, doctor 1.2 s, daemon 287.3 s, cmd/meltora-runner 24.5 s.
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome ~/.local/bin/heavy go test -count=1 -race -v -run Real ./internal/assistantbrowser/`: 7 of 7 pass on Google Chrome 153.0.8010.36 (9.3 s): actions, viewport screenshot, sign-in, shadow-root sign-in, isolation, auth without redirect, unreachable edge.
+
+S6 status: done
 
 ## Review findings and repair
 

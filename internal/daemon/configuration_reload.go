@@ -203,6 +203,7 @@ func (d *Daemon) reloadConfiguration(ctx context.Context) bool {
 	hot := d.hotConfiguration()
 	d.logger.Info("applied runner configuration without a restart", "digest", hot.digest,
 		"repositories", len(hot.repositories), "agent_pack_keys", len(hot.agentPackPublicKeys))
+	d.refreshAssistantBrowserReadiness(ctx)
 	if d.controlReady.Load() {
 		if err := d.publishCapability(ctx); err != nil && ctx.Err() == nil {
 			d.logger.Warn("publish capability manifest after configuration change", "err", err)

@@ -893,6 +893,45 @@ saved block; there is no flag for it yet. The runner advertises
 configuration scan is available (Git present, a supported OS and at least one
 repository). Changing it needs a restart.
 
+### Assistant browser
+
+The assistant browser lets the app's assistant open a disposable Chromium on
+this runner, look at a preview and act on it (open a path, read the page, click,
+type, select, wait, take a screenshot, read console and network errors, and
+sign in with a test account). It is a host decision and off by default. Add
+
+```yaml
+assistant_browser:
+  enabled: true
+  chromium_path: /usr/bin/chromium
+  max_sessions: 1
+```
+
+to `runner.local.yaml` (or to `config.yaml` for a runner configured without the
+dashboard). `configure` keeps the saved block; there is no flag for it.
+
+- `chromium_path` is required when the browser is enabled. It must be a clean
+  absolute path to a regular, executable Chromium or Google Chrome binary that
+  the runner user cannot change.
+- `max_sessions` is how many browser sessions may run at once, 1 to 4. It
+  defaults to 1.
+- The browser runs on Linux only.
+
+The runner offers the browser to the app (the `assistant_browser_*` fields of
+the capability manifest) only after a probe succeeds: it launches Chromium with
+the sandbox on, reads its version and closes it. The probe runs when the daemon
+starts and again after every configuration reload. If it fails, the runner logs
+the step that failed, does not offer the browser, and refuses an open with
+`unsupported_command`. `doctor` runs the same probe as the `assistant-browser`
+check. Changing the block itself needs a restart.
+
+The browser reaches only public addresses. A preview whose host resolves to a
+loopback, private, link-local, shared, multicast or other non-public address is
+refused, and there is no option to allow one. A local development edge that
+resolves to `127.0.0.1` or a LAN address therefore cannot be opened. See
+[security.md](security.md#assistant-browser) for the isolation and secret
+handling.
+
 ### Local checks
 
 Check commands stay on the host. The dashboard cannot define, replace or remove

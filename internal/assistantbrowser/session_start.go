@@ -3,6 +3,7 @@ package assistantbrowser
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	v1 "github.com/example/app-runner/api/runner/v1"
@@ -13,16 +14,28 @@ type browserCall struct {
 	params any
 }
 
-func (s *session) start() string {
+func (s *session) start(deadline Timer) (string, bool) {
 	ctx, cancel := context.WithCancel(s.ctx)
-	defer cancel()
+	var expired atomic.Bool
+	watched := make(chan struct{})
 	go func() {
+		defer close(watched)
 		select {
 		case <-s.closeSignal:
+			cancel()
+		case <-deadline.C():
+			expired.Store(true)
 			cancel()
 		case <-ctx.Done():
 		}
 	}()
+	code := s.launch(ctx)
+	cancel()
+	<-watched
+	return code, expired.Load()
+}
+
+func (s *session) launch(ctx context.Context) string {
 	cfg := s.manager.cfg
 	profile, err := CreateProfile(cfg.ProfileRoot, cfg.TempRoot)
 	if err != nil {
@@ -31,7 +44,7 @@ func (s *session) start() string {
 	s.mu.Lock()
 	s.profile = profile
 	s.mu.Unlock()
-	proxy, err := StartProxy(s.policy, cfg.Dial, s.onProxyRefusal)
+	proxy, err := startProxy(s.policy, cfg.network, s.onProxyRefusal)
 	if err != nil {
 		return failureBrowserLaunchFailed
 	}
@@ -41,7 +54,7 @@ func (s *session) start() string {
 	if ctx.Err() != nil {
 		return failureBrowserLaunchFailed
 	}
-	process, err := cfg.Launch(LaunchSpec{ChromiumPath: cfg.ChromiumPath, Profile: profile, ProxyAddr: proxy.Addr(), ExtraArgs: cfg.ExtraArgs}, s.onEvent)
+	process, err := cfg.launch(cfg.launchSpec(profile, proxy.Addr()), s.onEvent)
 	if errors.Is(err, ErrUnsupportedHost) {
 		return failureBrowserUnsupported
 	}

@@ -12,10 +12,10 @@ import (
 var errChromiumPath = errors.New("assistant browser: chromium path must be an absolute, executable regular file the runner cannot write")
 
 type LaunchSpec struct {
-	ChromiumPath string
-	Profile      Profile
-	ProxyAddr    string
-	ExtraArgs    []string
+	ChromiumPath       string
+	Profile            Profile
+	ProxyAddr          string
+	testCertificatePin string
 }
 
 func launchArgs(spec LaunchSpec) []string {
@@ -40,7 +40,9 @@ func launchArgs(spec LaunchSpec) []string {
 		"--disable-popup-blocking",
 		"--window-size=" + strconv.Itoa(v1.AssistantBrowserViewportWidth) + "," + strconv.Itoa(v1.AssistantBrowserViewportHeight),
 	}
-	args = append(args, spec.ExtraArgs...)
+	if spec.testCertificatePin != "" {
+		args = append(args, "--ignore-certificate-errors-spki-list="+spec.testCertificatePin)
+	}
 	return append(args, "about:blank")
 }
 

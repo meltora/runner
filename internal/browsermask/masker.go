@@ -56,6 +56,20 @@ func (masker *Masker) With(values ...string) (*Masker, error) {
 	return next, nil
 }
 
+func (masker *Masker) WithBytes(values ...[]byte) (*Masker, error) {
+	if masker == nil {
+		return nil, ErrMaskerUnavailable
+	}
+	text := make([]string, 0, len(values))
+	for _, value := range values {
+		if len(value) > MaxValueBytes {
+			return nil, ErrMaskerUnavailable
+		}
+		text = append(text, string(value))
+	}
+	return masker.With(text...)
+}
+
 func (masker *Masker) Result() *Result {
 	return &Result{masker: masker, budget: budget{remaining: MaxTextCharacters}}
 }

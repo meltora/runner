@@ -138,15 +138,8 @@ func (r *actionRun) typeText() string {
 		return ""
 	}
 	before := r.s.page.mark()
-	for _, kind := range []string{"keyDown", "keyUp"} {
-		params := map[string]any{"type": kind, "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13}
-		if kind == "keyDown" {
-			params["text"] = "\r"
-			params["unmodifiedText"] = "\r"
-		}
-		if r.call("Input.dispatchKeyEvent", params, nil) != nil {
-			return failureElementNotInteractable
-		}
+	if !r.pressEnter() {
+		return failureElementNotInteractable
 	}
 	return r.settle(before)
 }

@@ -41,12 +41,14 @@ func TestAnActionIndexPastTheLimitIsInvalid(t *testing.T) {
 	}
 }
 
-func TestSignInIsNotSupportedYet(t *testing.T) {
+func TestSignInWithoutACredentialFillsNothing(t *testing.T) {
 	h := newActionHarness(t, nil)
-	op := actionOperation(testSessionID, actionIDFor(1), 1)
-	op.Action = v1.AssistantBrowserAction{Kind: "sign_in", AccountID: "acct"}
-	if err := h.manager.Action(op); !errors.Is(err, ErrActionsUnsupported) {
-		t.Fatalf("err %v", err)
+	result := h.act(v1.AssistantBrowserAction{Kind: "sign_in", AccountID: "acct", PasswordRef: "e1"})
+	if result.Outcome != v1.AssistantBrowserActionFailed || result.FailureCode != v1.AssistantBrowserFailureSignInFieldInvalid {
+		t.Fatalf("result %+v", result)
+	}
+	if calls := h.browser.callsTo("Input.insertText"); len(calls) != 0 {
+		t.Fatalf("insert %+v", calls)
 	}
 }
 

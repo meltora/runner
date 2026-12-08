@@ -26,6 +26,7 @@ import (
 type Detector struct {
 	AgentConfigScanRepositoryIDs                          []string
 	PreviewBlueprintDraft                                 bool
+	AssistantBrowserMaxSessions                           int
 	RunnerID                                              string
 	RunnerVersion                                         string
 	Labels                                                map[string]string
@@ -243,6 +244,7 @@ func (d *Detector) Collect(ctx context.Context) v1.CapabilityManifest {
 		}
 	}
 	withPreviewBlueprintDraftFeature(&m, d.PreviewBlueprintDraft)
+	withAssistantBrowser(&m, d.AssistantBrowserMaxSessions, runtime.GOOS)
 	for _, eng := range []string{"docker", "podman"} {
 		if _, err := d.LookPath(eng); err == nil {
 			m.ContainerEngine = eng

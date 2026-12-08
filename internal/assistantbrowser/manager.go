@@ -40,20 +40,20 @@ var (
 type ActionExecutor func(ctx context.Context, page *Page, op v1.AssistantBrowserActionOperation) v1.AssistantBrowserActionResultEvent
 
 type Config struct {
-	ChromiumPath  string
-	MaxSessions   int
-	ProfileRoot   string
-	TempRoot      string
-	Launch        Launcher
-	Dial          DialFunc
-	Clock         Clock
-	Emit          func(event any)
-	Logger        *slog.Logger
-	ExecuteAction ActionExecutor
-	ExtraArgs     []string
-	OpenTimeout   time.Duration
-	CloseGrace    time.Duration
-	CloseLimit    time.Duration
+	ChromiumPath       string
+	MaxSessions        int
+	ProfileRoot        string
+	TempRoot           string
+	Clock              Clock
+	Emit               func(event any)
+	Logger             *slog.Logger
+	ExecuteAction      ActionExecutor
+	OpenTimeout        time.Duration
+	CloseGrace         time.Duration
+	CloseLimit         time.Duration
+	launch             Launcher
+	network            proxyNetwork
+	testCertificatePin string
 }
 
 type Manager struct {
@@ -65,8 +65,8 @@ type Manager struct {
 }
 
 func NewManager(cfg Config) *Manager {
-	if cfg.Launch == nil {
-		cfg.Launch = LaunchChromium
+	if cfg.launch == nil {
+		cfg.launch = LaunchChromium
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = systemClock{}
@@ -93,6 +93,10 @@ func NewManager(cfg Config) *Manager {
 		cfg.CloseLimit = max(defaultCloseLimit, 2*cfg.CloseGrace)
 	}
 	return &Manager{cfg: cfg, sessions: map[string]*session{}}
+}
+
+func (cfg Config) launchSpec(profile Profile, proxyAddr string) LaunchSpec {
+	return LaunchSpec{ChromiumPath: cfg.ChromiumPath, Profile: profile, ProxyAddr: proxyAddr, testCertificatePin: cfg.testCertificatePin}
 }
 
 func (m *Manager) Active() int {
@@ -157,7 +161,7 @@ func (m *Manager) Action(op v1.AssistantBrowserActionOperation) error {
 	if s == nil {
 		return ErrUnknownSession
 	}
-	if m.cfg.ExecuteAction == nil || op.Action.Kind == signInActionKind {
+	if m.cfg.ExecuteAction == nil {
 		return ErrActionsUnsupported
 	}
 	return s.startAction(op)

@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.5.4
+
+### Added
+
+- Preview blueprint drafts. With `preview_blueprint_draft.enabled: true` in
+  `runner.local.yaml` the runner advertises `preview_blueprint_draft_v1` and,
+  on the app's request, reads a fixed list of setup files from a configured
+  repository branch and returns a suggested preview blueprint with findings.
+  Nothing from the repository runs, no working tree is written, env values are
+  never copied (key names only), and a read stops at 200 files, 4 MiB or 30
+  seconds. Off by default.
+- The assistant browser. With `assistant_browser.enabled: true` and a
+  `chromium_path` in `runner.local.yaml`, a Linux runner lets the app's
+  assistant open a disposable, sandboxed Chromium on a preview and open paths,
+  read snapshots, click, type, select, wait, take screenshots, read console
+  and network errors, and sign in with a test account. Each session has its
+  own profile, deleted at the end. Requests are limited to the preview and the
+  hosts the app allows, through the browser and a loopback proxy that refuses
+  non-public addresses. The access token and any sign-in credential are masked
+  in everything the runner reports. `max_sessions` is 1 to 4 (default 1). Off
+  by default.
+- The runner offers the assistant browser only after a sandboxed probe launch
+  succeeds at start and after each configuration reload. `doctor` has an
+  `assistant-browser` check that runs the same probe and names the failing
+  step.
+
 ## Unreleased / v0.5.3
 
 ### Added

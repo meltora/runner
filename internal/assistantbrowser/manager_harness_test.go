@@ -99,7 +99,7 @@ func newHarness(t *testing.T, adjust func(*Config)) *harness {
 		MaxSessions:  2,
 		ProfileRoot:  h.root,
 		TempRoot:     temp,
-		Launch:       h.engine.launch,
+		launch:       h.engine.launch,
 		Clock:        h.clock,
 		Emit:         h.events.emit,
 		CloseGrace:   200 * time.Millisecond,

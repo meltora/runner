@@ -126,3 +126,16 @@ labels:
 #     max_extension_ms: 2592000000
 #     timeout_seconds: 20
 #     max_response_bytes: 65536
+
+# The assistant browser lets the app's assistant open a disposable Chromium on
+# this runner to look at a preview and act on it. It is off by default and
+# Linux only. chromium_path must be an absolute path to a Chromium or Google
+# Chrome binary that only root can change; the sandbox stays on. The runner
+# offers the browser to the app only after a launch probe succeeds at start
+# and after each configuration reload. The browser reaches only public
+# addresses: a preview host that resolves to a loopback, private, link-local
+# or other non-public address is refused. max_sessions is 1 to 4.
+# assistant_browser:
+#   enabled: true
+#   chromium_path: /usr/bin/chromium
+#   max_sessions: 1

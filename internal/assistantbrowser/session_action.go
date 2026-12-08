@@ -77,7 +77,7 @@ func (s *session) startAction(op v1.AssistantBrowserActionOperation) error {
 
 func (s *session) runAction(ctx context.Context, cancel context.CancelFunc, op v1.AssistantBrowserActionOperation) {
 	defer cancel()
-	result := s.manager.cfg.ExecuteAction(ctx, &Page{s: s}, op)
+	result := s.executeGuarded(ctx, op)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.running = nil
@@ -96,6 +96,22 @@ func (s *session) runAction(ctx context.Context, cancel context.CancelFunc, op v
 	s.last = &storedAction{id: op.ActionID, index: op.ActionIndex, result: result}
 	s.manager.cfg.Emit(result)
 	s.manager.cfg.Logger.Info("assistant browser action finished", "browser_session_id", s.id, "action_id", op.ActionID, "outcome", result.Outcome)
+}
+
+func (s *session) executeGuarded(ctx context.Context, op v1.AssistantBrowserActionOperation) (result v1.AssistantBrowserActionResultEvent) {
+	started := s.manager.cfg.Clock.Now()
+	defer func() {
+		if recover() == nil {
+			return
+		}
+		s.manager.cfg.Logger.Error("assistant browser action panicked", "browser_session_id", s.id, "action_id", op.ActionID)
+		result = v1.AssistantBrowserActionResultEvent{
+			Outcome:     v1.AssistantBrowserActionFailed,
+			DurationMS:  durationMS(s.manager.cfg.Clock.Now().Sub(started)),
+			FailureCode: failurePageCrashed,
+		}
+	}()
+	return s.manager.cfg.ExecuteAction(ctx, &Page{s: s}, op)
 }
 
 func fallbackActionResult(result v1.AssistantBrowserActionResultEvent) v1.AssistantBrowserActionResultEvent {

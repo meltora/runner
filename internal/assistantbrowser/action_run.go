@@ -92,6 +92,8 @@ func (r *actionRun) execute() actionOutput {
 		return actionOutput{failure: r.typeText()}
 	case "select":
 		return actionOutput{failure: r.selectValues()}
+	case signInActionKind:
+		return actionOutput{failure: r.signIn()}
 	case "wait_for":
 		return actionOutput{failure: r.waitFor()}
 	case "screenshot":

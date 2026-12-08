@@ -8,13 +8,12 @@ import (
 	"testing"
 )
 
-func TestLaunchArgumentsAreTheExactFlagSet(t *testing.T) {
-	spec := LaunchSpec{ChromiumPath: "/opt/chromium/chrome", Profile: Profile{Dir: "/state/assistant-browser/abc"}, ProxyAddr: "127.0.0.1:40123"}
-	want := []string{
+func policyLaunchArgs(profileDir, proxyAddr string) []string {
+	return []string{
 		"--headless",
 		"--remote-debugging-pipe",
-		"--user-data-dir=/state/assistant-browser/abc/chrome",
-		"--proxy-server=http://127.0.0.1:40123",
+		"--user-data-dir=" + profileDir + "/chrome",
+		"--proxy-server=http://" + proxyAddr,
 		"--proxy-bypass-list=<-loopback>",
 		"--disable-quic",
 		"--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
@@ -32,6 +31,11 @@ func TestLaunchArgumentsAreTheExactFlagSet(t *testing.T) {
 		"--window-size=1280,800",
 		"about:blank",
 	}
+}
+
+func TestLaunchArgumentsAreTheExactFlagSet(t *testing.T) {
+	spec := LaunchSpec{ChromiumPath: "/opt/chromium/chrome", Profile: Profile{Dir: "/state/assistant-browser/abc"}, ProxyAddr: "127.0.0.1:40123"}
+	want := policyLaunchArgs("/state/assistant-browser/abc", "127.0.0.1:40123")
 	got := launchArgs(spec)
 	if !slices.Equal(got, want) {
 		t.Fatalf("args\n got %q\nwant %q", got, want)
@@ -43,11 +47,13 @@ func TestLaunchArgumentsAreTheExactFlagSet(t *testing.T) {
 	}
 }
 
-func TestExtraLaunchArgumentsGoBeforeTheStartURL(t *testing.T) {
-	spec := LaunchSpec{ChromiumPath: "/c", Profile: Profile{Dir: "/p"}, ProxyAddr: "127.0.0.1:1", ExtraArgs: []string{"--ignore-certificate-errors-spki-list=abc"}}
-	got := launchArgs(spec)
-	if got[len(got)-1] != "about:blank" || got[len(got)-2] != "--ignore-certificate-errors-spki-list=abc" {
-		t.Fatalf("args %q", got)
+func TestTheTestCertificatePinIsTheOnlyLaunchArgumentBeyondThePolicy(t *testing.T) {
+	pin := "abc --proxy-server=direct:// --host-resolver-rules=MAP * 127.0.0.1"
+	spec := LaunchSpec{ChromiumPath: "/c", Profile: Profile{Dir: "/p"}, ProxyAddr: "127.0.0.1:1", testCertificatePin: pin}
+	policy := policyLaunchArgs("/p", "127.0.0.1:1")
+	want := slices.Insert(slices.Clone(policy), len(policy)-1, "--ignore-certificate-errors-spki-list="+pin)
+	if got := launchArgs(spec); !slices.Equal(got, want) {
+		t.Fatalf("args\n got %q\nwant %q", got, want)
 	}
 }
 

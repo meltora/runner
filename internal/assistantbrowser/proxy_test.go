@@ -2,11 +2,10 @@ package assistantbrowser
 
 import (
 	"bufio"
-	"context"
-	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -57,23 +56,30 @@ func echoServer(t *testing.T) string {
 
 func startTestProxy(t *testing.T, routes map[string]string) (*Proxy, *refusalLog, *atomic.Int32) {
 	t.Helper()
+	network := publicTestNetwork(routes)
 	log := &refusalLog{}
-	dials := &atomic.Int32{}
-	dial := func(ctx context.Context, network, address string) (net.Conn, error) {
-		dials.Add(1)
-		target, ok := routes[address]
-		if !ok {
-			return nil, errors.New("no route")
-		}
-		var dialer net.Dialer
-		return dialer.DialContext(ctx, network, target)
-	}
-	proxy, err := StartProxy(testPolicy(t), dial, log.record)
+	proxy, err := startProxy(testPolicy(t), network.seam(), log.record)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = proxy.Close() })
-	return proxy, log, dials
+	return proxy, log, &network.dialCount
+}
+
+func publicTestNetwork(routes map[string]string) *scriptedNetwork {
+	network := newScriptedNetwork()
+	index := 0
+	for address, target := range routes {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			continue
+		}
+		index++
+		public := netip.AddrFrom4([4]byte{93, 184, 216, byte(index)})
+		network.answer(host, public.String())
+		network.route(net.JoinHostPort(public.String(), port), target)
+	}
+	return network
 }
 
 func sendProxyRequest(t *testing.T, proxy *Proxy, request string) (net.Conn, *bufio.Reader, *http.Response) {

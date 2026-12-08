@@ -417,6 +417,113 @@ by the runner's host user); the message names the path, its mode and owner, and
 suggests `chmod 0755`. An installed runner is `0755`. The row is Skip for other
 Docker user mappings, which do not use the helper.
 
+## Preview blueprint drafts
+
+A draft read (`preview_blueprint_draft.enabled`) looks at a repository branch
+and returns a suggested preview blueprint. Nothing from the repository runs:
+
+- Only `git` is executed, with the same fixed options as the agent
+  configuration scan: a bare, depth-1 clone with an empty template and a pinned
+  fetch, then `ls-tree` and `cat-file`. No working tree is written, and hooks,
+  filter drivers, `core.fsmonitor`, submodules and LFS are never run or
+  fetched. The temporary directory is removed after the result, on failure, on
+  timeout and on panic.
+- Only allowlisted setup files at most 3 directories deep are read. Symlinks,
+  gitlinks, other non-regular entries and blobs over 256 KiB are counted and
+  never read. A read stops at 200 files, 4 MiB or 30 seconds and then returns
+  no draft at all.
+- From `.env.example` and similar files only key names are kept. A key with a
+  value gives a `secret_value_not_copied` finding with the key and file only.
+  Every output string passes the app's live-credential detector; a match is
+  dropped or turned into `needs_human`, never sent.
+- Results carry a closed failure code and no Git output, URL or credential.
+
+## Assistant browser
+
+The assistant browser (`assistant_browser.enabled`, Linux only) runs Chromium
+on the runner host for the app's assistant.
+
+### Isolation
+
+- One Chromium process and one fresh profile directory per session, under
+  `<state_dir>/assistant-browser/<random>/` with mode `0700`. The profile is
+  deleted when the session ends and swept when the daemon starts. No host
+  cookies, extensions, password stores or autofill are used.
+- Chromium runs with its own sandbox; the runner never passes `--no-sandbox`
+  and does not offer the browser when the sandboxed probe launch fails. The
+  DevTools protocol runs over a pipe (file descriptors 3 and 4); there is no
+  debugging port. The environment holds only `HOME`, `XDG_*` and `TMPDIR`
+  inside the profile, `LANG` and a fixed `PATH`.
+- The browser process runs as the runner's own user, in its own process group,
+  which is killed when the session closes.
+- Downloads and permission prompts are denied, JavaScript dialogs are
+  dismissed, and popups and new windows are closed at once.
+- A session ends at its deadline, on a close command, on daemon shutdown, and
+  when the browser exits.
+
+### Network policy
+
+Two layers decide where the browser may connect:
+
+- In the browser, every request is checked: documents and frames only to the
+  preview origin, other requests only to the preview host or the subresource
+  hosts the app allowed, `https` or `wss` on port 443. Anything else fails and
+  is reported as a `blocked_by_policy` network error.
+- Chromium can only reach the network through a loopback proxy that the runner
+  starts for the session. The proxy accepts only `CONNECT` to an allowed
+  host on port 443. It resolves the name itself, refuses the connection when
+  any resolved address is loopback, private, link-local, shared
+  (`100.64.0.0/10`), multicast, unspecified, reserved, special-use
+  (`192.0.0.0/24`, benchmarking `198.18.0.0/15`, the documentation ranges
+  `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` and `2001:db8::/32`,
+  discard-only `100::/64`, Teredo `2001::/32`) or an IPv6 form that embeds one
+  of these, and then dials the checked address, so a DNS answer
+  that changes between check and connect cannot redirect it. No production
+  option allows a non-public address. The browser is always started with the
+  fixed policy flags; no configuration key or code outside the browser
+  package can add Chromium flags, replace the launcher or replace the proxy's
+  resolver and dialer.
+
+### Secret handling
+
+- The preview access token is removed from every reported URL and masked in
+  every text the runner sends, including its encoded forms.
+- `sign_in` fills a test account only into a visible, enabled
+  `input[type=password]` (and an optional text, email or tel input for the
+  username) in a document with the preview origin; any other target fails with
+  `sign_in_field_invalid` and nothing is filled. The field must hold focus
+  (checked against its own document or shadow root) both before and after it
+  is cleared; if page script moves focus, nothing is inserted. The text is
+  inserted at once, without key events. If the password fill fails after the
+  username was inserted, the runner clears the username field again.
+- The username and password are added to the session's masker before the
+  fill, so every later title, path, snapshot, console entry and network error
+  in that session shows `[redacted]` instead. The runner's byte copies used
+  for the fill are cleared afterwards. The credential is never logged,
+  journaled, echoed in an acknowledgement or an event, or written to a support
+  bundle. The command decodes it into ordinary Go strings, and the masker keeps
+  string forms of it for the rest of the session; Go may keep these and other
+  copies made while decoding until garbage collection.
+- Screenshots are images and are not masked. A page that prints the
+  credential as visible text shows it in a screenshot.
+- An action that panics is reported as `page_crashed`; the runner logs only
+  the session and action ids, never the panic value.
+
+### Known limits
+
+- Requests that only the proxy refuses (for example a connection Chromium
+  opens without a page request) are logged by session id but are not reported
+  to the app as network errors.
+- On a hung page, an action's `action_timeout` result arrives about 2 seconds
+  after its deadline, because reading the page title has its own 2-second
+  limit. The app already fails the action at the deadline.
+- After a click or submit the runner waits 500 ms for a navigation to start.
+  This adds 500 ms to a click that navigates nowhere, and a navigation that
+  starts later is not awaited (use `wait_for`).
+- Element refs wrap to `e1` after `e999999`.
+- A preview that resolves to a non-public address cannot be opened, including
+  a local development edge.
+
 Further hardening notes live in
 [elevated-capabilities.md](elevated-capabilities.md) and
 [preview-job-network.md](preview-job-network.md).

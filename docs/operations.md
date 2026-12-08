@@ -356,6 +356,50 @@ schema version 2 (offered only to runners that advertise the
 rules digest and approved hosts in the `egress_rules` field of the
 `run_network_policy` event.
 
+## Assistant browser
+
+The assistant browser is off by default and runs on Linux only. To offer it to
+the app:
+
+1. Install Chromium or Google Chrome from a system package so that only root
+   can change the binary. Release 0.5.4 was tested with Google Chrome
+   153.0.8010.36 from Google's apt repository (`/usr/bin/google-chrome`). A
+   Debian `chromium` package (`/usr/bin/chromium`) is expected to work. A snap
+   wrapper, such as Ubuntu's `chromium-browser`, was not tested.
+2. Chromium's sandbox must be able to start on the host. If it cannot (for
+   example because the host restricts unprivileged user namespaces and the
+   package brings no profile that allows them), the probe fails at `launch`
+   or `version`. Fix the host; the runner never turns the sandbox off.
+3. Add the block to `<state-dir>/runner.local.yaml` (see
+   [configuration.md](configuration.md#assistant-browser)):
+
+   ```yaml
+   assistant_browser:
+     enabled: true
+     chromium_path: /usr/bin/google-chrome
+     max_sessions: 1
+   ```
+
+4. Run `meltora-runner doctor --state-dir <state-dir>`. The `assistant-browser`
+   row is OK with
+   `Chromium <version> launched with the sandbox on; at most 1 sessions at once; offered to the app`,
+   Skip when the block is off, and Fail with
+   `probe failed at step <step>; the browser is not offered to the app`.
+   The steps are `chromium_path` (missing, relative, not executable or
+   writable by the runner user), `profile` (the profile directory under the
+   state directory cannot be created), `proxy`, `launch`, `version` (Chromium
+   started but did not answer) and `close` (it had to be killed). No path is
+   printed.
+5. Restart the service: `sudo systemctl restart meltora-runner`.
+
+At start and after each configuration reload the daemon runs the same probe
+and logs `assistant browser probe succeeded; the browser is offered to the app`
+or `assistant browser probe failed; the browser is not offered to the app` with
+the step. The browser reaches only public addresses, so a preview edge that
+resolves to a loopback or private address cannot be opened. Each session's
+profile lives under `<state-dir>/assistant-browser/` and is removed when the
+session ends; leftovers are removed at the next start.
+
 ## Certificate renewal
 
 Runner certificates are valid for 30 days. The daemon renews its certificate

@@ -19,6 +19,22 @@ const (
 		`editable:e.isContentEditable||tag==="textarea"||(tag==="input"&&!fixed.includes(type)),` +
 		`readOnly:!!e.readOnly,covered:t!==e,x:x,y:y}}`
 
+	signInFieldFunction = `function(kind,origin){` +
+		`const e=this;` +
+		`if(!e||e.nodeType!==1||!e.isConnected||e.localName!=="input"||e.namespaceURI!=="http://www.w3.org/1999/xhtml")return"tag";` +
+		`const a=e.getAttribute("type");const t=a===null?null:String(a).trim().toLowerCase();` +
+		`if(kind==="password"){if(t!=="password"||e.type!=="password")return"type"}` +
+		`else if(!(t===null||t===""||t==="text"||t==="email"||t==="tel")||e.type==="password")return"type";` +
+		`const r=e.getBoundingClientRect();const s=getComputedStyle(e);` +
+		`if(!(r.width>0&&r.height>0&&s.visibility==="visible"&&s.display!=="none"))return"hidden";` +
+		`if(e.matches(":disabled")||e.readOnly)return"disabled";` +
+		`try{let w=e.ownerDocument.defaultView;` +
+		`for(let depth=0;;depth++){if(!w||depth>32||w.location.origin!==origin)return"origin";if(w===w.top)break;w=w.parent}}` +
+		`catch(x){return"origin"}` +
+		`return"ok"}`
+
+	activeElementFunction = `function(){return this.getRootNode().activeElement===this}`
+
 	clearFunction = `function(){` +
 		`if(this.isContentEditable){this.textContent=""}else if("value" in this){this.value=""}` +
 		`this.dispatchEvent(new Event("input",{bubbles:true}));return true}`

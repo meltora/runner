@@ -75,6 +75,9 @@ func (d *Daemon) executeAssistantBrowserCommand(messageID string, cmd v1.Command
 		d.assistantBrowser.Close(cmd.AssistantBrowserSessionClose.BrowserSessionID)
 		return nil
 	case cmd.AssistantBrowserSessionOpen != nil:
+		if !d.assistantBrowserReady.Load() {
+			return rejectCommand(v1.CommandAckReasonUnsupportedCommand, nil)
+		}
 		if err := d.assistantBrowserAdmission(); err != nil {
 			return err
 		}

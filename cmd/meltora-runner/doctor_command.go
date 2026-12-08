@@ -91,7 +91,9 @@ func loadedConfigurationDoctorOptions(cfg config.Config) doctor.Options {
 		JobImage: cfg.JobImage, CheckImages: declaredCheckImages(cfg.Checks), JobNetwork: cfg.JobNetwork, JobNetworkName: cfg.JobNetworkName,
 		EgressPolicyID: cfg.EgressPolicyID, WorkIntakeProposalEnabled: cfg.WorkIntakeProposal.Enabled, EgressPolicyVerifierSocket: cfg.EgressPolicyVerifierSocket,
 		PreviewHostingEnabled: cfg.PreviewHosting.Enabled, PreviewHostingMaxConcurrent: cfg.PreviewHosting.MaxConcurrent,
-		WorkIntakeProposalAdapter: cfg.WorkIntakeProposal.Adapter, WorkIntakeProposalBinary: cfg.ProviderBinaries[cfg.WorkIntakeProposal.Adapter],
+		AssistantBrowserEnabled: cfg.AssistantBrowser.Enabled, AssistantBrowserChromiumPath: cfg.AssistantBrowser.ChromiumPath,
+		AssistantBrowserMaxSessions: cfg.AssistantBrowser.MaxSessions,
+		WorkIntakeProposalAdapter:   cfg.WorkIntakeProposal.Adapter, WorkIntakeProposalBinary: cfg.ProviderBinaries[cfg.WorkIntakeProposal.Adapter],
 		ClaudeAPIKey: hasProviderAPIKey(cfg, "claude"), ClaudeConfigDir: cfg.ProviderEnvironment["claude"]["CLAUDE_CONFIG_DIR"],
 		SignInHint: stateDirSignInHint(cfg.StateDir), Supervisor: cfg.Supervisor, ProviderAPIKeys: len(cfg.ProviderAPIKeys) > 0,
 		ProviderEnvironmentNames: map[string][]string{

@@ -139,12 +139,17 @@ func (s *session) run() {
 	clock := s.manager.cfg.Clock
 	deadline := clock.NewTimer(s.deadline.Sub(clock.Now()))
 	defer deadline.Stop()
-	if code := s.start(); code != "" {
-		if s.closeRequested() {
+	code, expired := s.start(deadline)
+	if code != "" {
+		if expired || s.closeRequested() {
 			s.finish(v1.AssistantBrowserSessionClosed, "", true)
 			return
 		}
 		s.finish(v1.AssistantBrowserSessionFailed, code, true)
+		return
+	}
+	if expired {
+		s.finish(v1.AssistantBrowserSessionClosed, "", false)
 		return
 	}
 	state, code := s.awaitLanding(deadline)

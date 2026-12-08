@@ -43,7 +43,7 @@ import (
 	"github.com/example/app-runner/internal/validation"
 )
 
-var Version = "0.5.2"
+var Version = "0.5.4"
 
 const capabilityRefreshInterval = 5 * time.Minute
 
@@ -127,6 +127,8 @@ type Daemon struct {
 	previewLifecycleCommands                              sync.WaitGroup
 	previewHostController                                 previewhost.Controller
 	assistantBrowser                                      assistantBrowserSessions
+	assistantBrowserProbe                                 func(context.Context) error
+	assistantBrowserReady                                 atomic.Bool
 	previewDeployCommandMu                                sync.Mutex
 	previewDeployCommandActive                            map[string]struct{}
 	previewDeployKeyActive                                map[string]struct{}
@@ -479,6 +481,7 @@ func newDaemon(
 		d.previewHostController = controller
 	}
 	d.assistantBrowser = newAssistantBrowserSessions(cfg, os.TempDir(), logger, d.emitAssistantBrowserEvent)
+	d.refreshAssistantBrowserReadiness(context.Background())
 	leaseManager.SetClock(d.leaseRenewalClock)
 	return d, nil
 }
@@ -740,6 +743,9 @@ func (d *Daemon) publishCapability(ctx context.Context) error {
 	}
 	det.AgentConfigScanRepositoryIDs = d.agentConfigScanRepositoriesFrom(hot.repositories)
 	det.PreviewBlueprintDraft = d.cfg.PreviewBlueprintDraft.Enabled
+	if d.assistantBrowserReady.Load() {
+		det.AssistantBrowserMaxSessions = d.cfg.AssistantBrowser.MaxSessions
+	}
 	det.RunnerConfigurationDigest = hot.digest
 	det.JobNetworkModes = jobnetwork.SupportedModes()
 	det.JobNetworkVerified = d.cfg.Isolation == "docker" && d.cfg.JobNetwork == jobnetwork.ModeProviderProxy && d.jobNetworkVerified.Load()

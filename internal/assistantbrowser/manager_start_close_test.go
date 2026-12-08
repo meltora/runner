@@ -55,7 +55,7 @@ func stalledHarness(t *testing.T) (*harness, *stalledProcess) {
 	t.Helper()
 	process := newStalledProcess()
 	h := newHarness(t, func(cfg *Config) {
-		cfg.Launch = func(LaunchSpec, func(cdp.Event)) (BrowserProcess, error) { return process, nil }
+		cfg.launch = func(LaunchSpec, func(cdp.Event)) (BrowserProcess, error) { return process, nil }
 		cfg.CloseGrace = 0
 		cfg.CloseLimit = 0
 	})
@@ -178,7 +178,7 @@ func TestCloseRacingTheEndOfStartReportsOneClosed(t *testing.T) {
 			for range 20 {
 				var h *harness
 				h = newHarness(t, func(cfg *Config) {
-					cfg.Launch = func(spec LaunchSpec, onEvent func(cdp.Event)) (BrowserProcess, error) {
+					cfg.launch = func(spec LaunchSpec, onEvent func(cdp.Event)) (BrowserProcess, error) {
 						process, err := h.engine.launch(spec, onEvent)
 						if err != nil {
 							return nil, err

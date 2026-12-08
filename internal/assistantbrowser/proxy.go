@@ -3,6 +3,7 @@ package assistantbrowser
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -24,12 +25,12 @@ var (
 	reportableHost   = regexp.MustCompile(`^[\x21-\x7e]{1,253}$`)
 )
 
-type DialFunc func(ctx context.Context, network, address string) (net.Conn, error)
+type dialFunc func(ctx context.Context, network, address string) (net.Conn, error)
 
 type Proxy struct {
 	listener net.Listener
 	policy   Policy
-	dial     DialFunc
+	network  proxyNetwork
 	record   func(v1.AssistantBrowserNetworkError)
 
 	mu     sync.Mutex
@@ -38,15 +39,12 @@ type Proxy struct {
 	wg     sync.WaitGroup
 }
 
-func StartProxy(policy Policy, dial DialFunc, record func(v1.AssistantBrowserNetworkError)) (*Proxy, error) {
+func startProxy(policy Policy, network proxyNetwork, record func(v1.AssistantBrowserNetworkError)) (*Proxy, error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	if dial == nil {
-		dial = (&net.Dialer{Timeout: proxyDialTimeout}).DialContext
-	}
-	proxy := &Proxy{listener: listener, policy: policy, dial: dial, record: record, conns: map[net.Conn]struct{}{}}
+	proxy := &Proxy{listener: listener, policy: policy, network: network.withDefaults(), record: record, conns: map[net.Conn]struct{}{}}
 	proxy.wg.Add(1)
 	go proxy.serve()
 	return proxy, nil
@@ -120,8 +118,12 @@ func (p *Proxy) handle(client net.Conn) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), proxyDialTimeout)
-	upstream, err := p.dial(ctx, "tcp", request.RequestURI)
+	upstream, err := p.connect(ctx, request.RequestURI)
 	cancel()
+	if errors.Is(err, errNonPublicAddress) {
+		p.refuse(client, request)
+		return
+	}
 	if err != nil {
 		_, _ = io.WriteString(client, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
 		return

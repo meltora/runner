@@ -19,14 +19,15 @@ import (
 
 // Dependencies isolate local probes so setup diagnostics can be tested without contacting services.
 type Dependencies struct {
-	SystemChecks       func(context.Context, Options) []Check
-	LookPath           func(string) (string, error)
-	Stat               func(string) (os.FileInfo, error)
-	PlatformTrustRoots func() (trustroot.Roots, error)
-	ClaudeLogin        func([]string) (isolation.ClaudeLoginStatus, error)
-	Now                func() time.Time
-	HostMemory         func() (hostcapacity.Memory, error)
-	Herdr              func() herdrservice.State
+	SystemChecks          func(context.Context, Options) []Check
+	LookPath              func(string) (string, error)
+	Stat                  func(string) (os.FileInfo, error)
+	PlatformTrustRoots    func() (trustroot.Roots, error)
+	ClaudeLogin           func([]string) (isolation.ClaudeLoginStatus, error)
+	Now                   func() time.Time
+	HostMemory            func() (hostcapacity.Memory, error)
+	Herdr                 func() herdrservice.State
+	AssistantBrowserProbe AssistantBrowserProbe
 }
 
 func Run(ctx context.Context, opts Options) Report {
@@ -35,8 +36,9 @@ func Run(ctx context.Context, opts Options) Report {
 		LookPath:     exec.LookPath, Stat: os.Stat,
 		PlatformTrustRoots: defaultPlatformTrustRoots(opts),
 		ClaudeLogin:        isolation.HostClaudeLogin, Now: time.Now,
-		HostMemory: hostcapacity.SystemReader().ReadMemory,
-		Herdr:      systemHerdrState,
+		HostMemory:            hostcapacity.SystemReader().ReadMemory,
+		Herdr:                 systemHerdrState,
+		AssistantBrowserProbe: probeAssistantBrowser,
 	})
 }
 
@@ -69,6 +71,7 @@ func RunWithDependencies(ctx context.Context, opts Options, deps Dependencies) R
 	checks = append(checks, herdrChecks(opts, deps)...)
 	checks = append(checks,
 		previewHostingCheck(opts),
+		assistantBrowserCheck(ctx, opts, assistantBrowserProbeOrDefault(deps.AssistantBrowserProbe)),
 		Check{Name: "local-check-limits", Status: Warn, Detail: "Local checks do not verify provider sign-in, runner assignment, or current app permissions. Job-image runtime availability is not checked."},
 	)
 	if opts.Isolation == "docker" {
