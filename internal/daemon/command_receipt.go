@@ -65,11 +65,17 @@ func decodeCommandPayload(payload any) (v1.CommandPayload, error) {
 	if err != nil {
 		return v1.CommandPayload{}, fmt.Errorf("decode command payload: %w", err)
 	}
+	if err := validatePreviewBlueprintDraftWireFields(raw); err != nil {
+		return v1.CommandPayload{}, err
+	}
 	var command v1.CommandPayload
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&command); err != nil {
 		return v1.CommandPayload{}, fmt.Errorf("decode command payload: %w", err)
+	}
+	if command.Command != v1.CmdPreviewBlueprintDraft && command.PreviewBlueprintDraft != nil {
+		return v1.CommandPayload{}, rejectCommand(v1.CommandAckReasonInvalidCommand, nil)
 	}
 	if command.Command == v1.CmdAgentConfigScan {
 		if err := validateAgentConfigScanWireFields(raw); err != nil {

@@ -49,6 +49,7 @@ const capabilityRefreshInterval = 5 * time.Minute
 
 type Daemon struct {
 	agentConfigScanState
+	previewBlueprintDraftState
 	cfg                  config.Config
 	store                *identity.Store
 	runnerID             string
@@ -735,6 +736,7 @@ func (d *Daemon) publishCapability(ctx context.Context) error {
 		det = det.WithAgentPackTrust(d.agentPackTrustCapability(hot.agentPackPublicKeys))
 	}
 	det.AgentConfigScanRepositoryIDs = d.agentConfigScanRepositoriesFrom(hot.repositories)
+	det.PreviewBlueprintDraft = d.cfg.PreviewBlueprintDraft.Enabled
 	det.RunnerConfigurationDigest = hot.digest
 	det.JobNetworkModes = jobnetwork.SupportedModes()
 	det.JobNetworkVerified = d.cfg.Isolation == "docker" && d.cfg.JobNetwork == jobnetwork.ModeProviderProxy && d.jobNetworkVerified.Load()
@@ -1037,6 +1039,10 @@ func (d *Daemon) OnCommand(ctx context.Context, env v1.Envelope) error {
 	if asyncAgentConfigScan && d.agentConfigScanCommandIsActive(env.ID) {
 		return nil
 	}
+	asyncPreviewBlueprintDraft := decodeErr == nil && cmd.Command == v1.CmdPreviewBlueprintDraft
+	if asyncPreviewBlueprintDraft && d.agentConfigScanCommandIsActive(env.ID) {
+		return nil
+	}
 	asyncSourcePublication :=
 		decodeErr == nil && cmd.Command == v1.CmdSourcePublication
 	asyncPreviewObservation :=
@@ -1117,6 +1123,11 @@ func (d *Daemon) OnCommand(ctx context.Context, env v1.Envelope) error {
 	if asyncAgentConfigScan {
 		d.agentConfigScanCommandStart(env.ID)
 		go d.completeAgentConfigScanCommand(ctx, env, cmd, claimOwner, effectMayHaveRun)
+		return nil
+	}
+	if asyncPreviewBlueprintDraft {
+		d.agentConfigScanCommandStart(env.ID)
+		go d.completePreviewBlueprintDraftCommand(ctx, env, cmd, claimOwner, effectMayHaveRun)
 		return nil
 	}
 	if asyncSourcePublication {
@@ -1312,6 +1323,9 @@ func (d *Daemon) sourcePublicationCommandFinish(commandID string) {
 
 func (d *Daemon) executeCommand(ctx context.Context, env v1.Envelope, cmd v1.CommandPayload) error {
 	if err := validateAgentConfigScanCommandBoundary(cmd); err != nil {
+		return err
+	}
+	if err := validatePreviewBlueprintDraftCommandBoundary(cmd); err != nil {
 		return err
 	}
 	if err := validateJobControlCommandBoundary(cmd, time.Now()); err != nil {

@@ -87,6 +87,9 @@ func (d *Daemon) stopAgentConfigScan(cause error) {
 	}
 }
 func (d *Daemon) beginAgentConfigScan(ctx context.Context, a v1.AgentConfigScanAuthority) (context.Context, func(), error) {
+	return d.beginAgentConfigScanSlot(ctx, a.LeaseExpiresAt)
+}
+func (d *Daemon) beginAgentConfigScanSlot(ctx context.Context, leaseExpiresAt string) (context.Context, func(), error) {
 	platform := d.agentConfigScanPlatform
 	if platform == "" {
 		platform = runtime.GOOS
@@ -94,7 +97,7 @@ func (d *Daemon) beginAgentConfigScan(ctx context.Context, a v1.AgentConfigScanA
 	if !repo.AgentConfigScanSupportedOS(platform) {
 		return nil, nil, rejectCommand(v1.CommandAckReasonUnsupportedCommand, nil)
 	}
-	deadline, _ := validation.AgentConfigScanTimestamp(a.LeaseExpiresAt)
+	deadline, _ := validation.AgentConfigScanTimestamp(leaseExpiresAt)
 	now := time.Now()
 	if !deadline.After(now) || deadline.After(now.Add(10*time.Minute)) {
 		return nil, nil, rejectCommand(v1.CommandAckReasonLeaseRejected, nil)
@@ -214,22 +217,30 @@ func scanResultEvent(a v1.AgentConfigScanAuthority, id string, outcome v1.AgentC
 // End the active phase under the same lock as stop/job admission. A stop that
 // wins this lock must invalidate success; a later stop sees completed work.
 func (d *Daemon) finalizeAgentConfigScan(ctx context.Context, outcome v1.AgentConfigScanOutcome) v1.AgentConfigScanOutcome {
+	if code := d.endAgentConfigScanSlot(ctx); code != "" {
+		return scanFailure(code)
+	}
+	return outcome
+}
+
+func (d *Daemon) endAgentConfigScanSlot(ctx context.Context) string {
 	d.jobMu.Lock()
 	defer d.jobMu.Unlock()
 	deadline, hasDeadline := ctx.Deadline()
+	code := ""
 	switch {
 	case errors.Is(context.Cause(ctx), errAgentConfigScanStopped) || d.Paused():
-		outcome = scanFailure("stopped")
+		code = "stopped"
 	case errors.Is(ctx.Err(), context.DeadlineExceeded) || (hasDeadline && !time.Now().Before(deadline)):
-		outcome = scanFailure("deadline_exceeded")
+		code = "deadline_exceeded"
 	case ctx.Err() != nil:
-		outcome = scanFailure("interrupted")
+		code = "interrupted"
 	}
 	if d.agentConfigScanContext == ctx {
 		d.agentConfigScanCancel = nil
 		d.agentConfigScanContext = nil
 	}
-	return outcome
+	return code
 }
 
 func validateAgentConfigScanWireFields(raw []byte) error {

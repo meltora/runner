@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "type": "command",
+  "id": "preview-blueprint-draft-command-0f8b1c2d-3e4f-4a5b-9c6d-7e8f9a0b1c2d",
+  "sent_at": "2026-12-07T12:00:00Z",
+  "runner_id": "runner-1",
+  "payload": {
+    "command": "preview_blueprint_draft",
+    "preview_blueprint_draft": {
+      "authority_version": "preview-blueprint-draft-v1",
+      "request_id": "0f8b1c2d-3e4f-4a5b-9c6d-7e8f9a0b1c2d",
+      "attempt_id": "attempt-1",
+      "project_id": "project-1",
+      "repository_id": "repository-1",
+      "branch_ref": "refs/heads/main",
+      "lease_id": "lease-1",
+      "fencing_token": 1,
+      "lease_expires_at": "2026-12-07T12:02:00Z",
+      "limits": {
+        "max_files": 200,
+        "max_file_bytes": 262144,
+        "max_total_bytes": 4194304,
+        "max_read_seconds": 30
+      },
+      "command_digest": "f5be93621fcc953a554ba9b0c296bc06a49e0827deca5b1b1003e58325b1d9af",
+      "run_install": true
+    }
+  }
+}

@@ -141,6 +141,7 @@ type CommandPayload struct {
 	PreviewDeploy                            *PreviewDeployOperation                            `json:"preview_deploy,omitempty"`
 	ReviewerIdentityVerification             *ReviewerIdentityVerificationOperation             `json:"reviewer_identity_verification,omitempty"`
 	WorkIntakeProposal                       *WorkIntakeProposalOperation                       `json:"work_intake_proposal,omitempty"`
+	PreviewBlueprintDraft                    *PreviewBlueprintDraftAuthority                    `json:"preview_blueprint_draft,omitempty"`
 	ControlID                                string                                             `json:"control_id,omitempty"`
 	Action                                   JobControlAction                                   `json:"action,omitempty"`
 	RequestedAt                              string                                             `json:"requested_at,omitempty"`

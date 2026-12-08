@@ -61,6 +61,7 @@ type Config struct {
 	PreviewObservationProfiles     map[string]PreviewObservationProfileConfig     `yaml:"preview_observation_profiles,omitempty"`
 	PreviewLifecycleControllers    map[string]PreviewLifecycleControllerConfig    `yaml:"preview_lifecycle_controllers,omitempty"`
 	PreviewHosting                 PreviewHostingConfig                           `yaml:"preview_hosting,omitempty"`
+	PreviewBlueprintDraft          PreviewBlueprintDraftConfig                    `yaml:"preview_blueprint_draft,omitempty"`
 	Labels                         map[string]string                              `yaml:"labels,omitempty"`
 	RunnerConfigurationDigest      string                                         `yaml:"-"`
 	RevokedAgentPackDigests        []string                                       `yaml:"-"`

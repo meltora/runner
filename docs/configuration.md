@@ -875,6 +875,24 @@ and make `start` and `doctor` refuse the configuration. `configure` prints
 is off, and `doctor` reports it as the `preview-hosting` check. Changing it needs
 a restart.
 
+Preview blueprint drafts are also a host decision. Add
+
+```yaml
+preview_blueprint_draft:
+  enabled: true
+```
+
+to `runner.local.yaml` (or to `config.yaml` for a runner configured without the
+dashboard) to let the runner read a fixed list of setup files (`package.json`,
+lockfiles, Dockerfile, compose files, `.env.example` and similar) from a
+configured repository branch and return a draft blueprint. Nothing from the
+repository is run, no working tree is written, and env values are never copied:
+only key names are returned. A missing block means off. `configure` keeps the
+saved block; there is no flag for it yet. The runner advertises
+`preview_blueprint_draft_v1` only when the option is on and the agent
+configuration scan is available (Git present, a supported OS and at least one
+repository). Changing it needs a restart.
+
 ### Local checks
 
 Check commands stay on the host. The dashboard cannot define, replace or remove

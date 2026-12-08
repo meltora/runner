@@ -82,25 +82,9 @@ func (m *Manager) ScanAgentConfigWithOptions(ctx context.Context, registeredURL,
 
 func (m *Manager) scanPinnedOrigin(ctx context.Context, bare, registeredURL, branchRef string, transport scanNetwork, options AgentConfigScanOptions) (string, scanner.Inventory, error) {
 	empty := scanner.Inventory{}
-	origin, err := m.scanGit(ctx, bare, 4096, "remote", "get-url", "origin")
+	sha, err := m.fetchPinnedOrigin(ctx, bare, registeredURL, branchRef, transport)
 	if err != nil {
 		return "", empty, err
-	}
-	if strings.TrimSuffix(string(origin), "\n") != registeredURL {
-		return "", empty, ErrScanUnavailable
-	}
-	// Fetch only the requested branch after origin verification. Neither clone's
-	// HEAD nor a stale cached ref can substitute for a missing/deleted branch.
-	if _, err := m.scanRemoteGit(ctx, bare, transport, "fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--no-auto-maintenance", "origin", "+"+branchRef+":refs/heads/scan-input"); err != nil {
-		return "", empty, err
-	}
-	rawSHA, err := m.scanGit(ctx, bare, 256, "rev-parse", "--verify", "refs/heads/scan-input^{commit}")
-	if err != nil {
-		return "", empty, err
-	}
-	sha := strings.TrimSuffix(string(rawSHA), "\n")
-	if !validObjectID(sha) {
-		return "", empty, ErrScanUnavailable
 	}
 	tree, err := m.scanGit(ctx, bare, scanner.MaxGitTreeBytes, "ls-tree", "-r", "-l", "-z", "--full-tree", sha)
 	if err != nil {

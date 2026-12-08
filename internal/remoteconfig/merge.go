@@ -58,6 +58,7 @@ func Merge(local Local, delivery Delivery) (Merged, error) {
 	cfg.ProviderAPIKeys = local.ProviderAPIKeys
 	cfg.ProviderBinaries = local.ProviderBinaries
 	cfg.PreviewHosting = local.PreviewHosting
+	cfg.PreviewBlueprintDraft = local.PreviewBlueprintDraft
 	cfg.JobAdmissionConfig = local.JobAdmissionConfig
 	if local.Supervisor != "" {
 		cfg.Supervisor = local.Supervisor

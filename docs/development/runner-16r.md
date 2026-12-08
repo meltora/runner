@@ -1,0 +1,530 @@
+# RUNNER-16R: preview blueprint draft and the assistant runner browser
+
+## Control
+
+| Field | Value |
+| --- | --- |
+| ID | RUNNER-16R `runner-16r` |
+| Kind | feature (runner half of app features; six slices S1 to S6) |
+| Status | in progress. S1 `done` (reviewed 8 December 2026; see "S1 review"); S2 to S6 ready (contract concrete; D-15 confirmed D-10 to D-12) |
+| Risk | critical. S1 checks out untrusted customer repositories with a repository credential and must never run anything from them or copy a secret out of them. S2 to S6 run a real browser against untrusted preview pages, carry a short-lived preview access token and fake sign-in credentials, must keep both out of every log, journal row and report, and must enforce a network policy. |
+| Complexity | complex. One new command with a deterministic detector and an exact Go port of a JavaScript credential detector (S1); a new browser engine integration with no existing code in the runner (S4, S5); an exact Go port of the app's linear-time redaction (S3). |
+| Parent scope | App `docs/development/org-assistants-runner-browser.md` ("Runner protocol v1 additions", "16-R handoff", D-14, D-21, D-25, D-29 to D-31; 16a and 16b app sides `done`). App `docs/development/preview-blueprint-draft.md` ("Runner repo requirements (16-R)", items 1 to 12; PBD-01 to PBD-05, PBD-18; S5 live check waits for this release). App `docs/development/org-assistants-subscriptions.md` (14-R) and `org-assistants-preview-leases.md` (15-R): measured here and deferred (see "14-R and 15-R"). |
+| Product sources | App `PRODUCT.md` via the two app records above: customer-owned execution, isolation baseline (egress denied by default, forced cleanup), DAT-02 (untrusted runner-reported data), secrets never in model, transcript or logs. |
+| Planner | Opus 5.5 (`claude-opus-5-5`), `develop-planner` subagent, 8 December 2026 |
+| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer`; S1 implemented 8 December 2026 (`review_ready`); S2 to S6 not started |
+| Reviewer | Opus 5.5 (`claude-opus-5-5`), fresh `develop-reviewer` per slice; S1 reviewed 8 December 2026 (`done`, no blocking findings); S2 to S6 not started |
+| Repair attempt | 0 |
+| Updated | 8 December 2026 |
+| Baseline | Runner worktree `app-runner.worktrees/runner-16r`, branch `feat/runner-16r`, base `origin/main` `900b7f5` (v0.5.3 code; `packaging/release-version` and `internal/daemon.Version` still `0.5.2`). Clean apart from this record. App repository read only at `63e0d0baa` (`app/.worktrees/gitlab-integration`). |
+| Release | 0.5.4 (master decision, 8 December 2026; D-01) |
+
+## Outcome and current gap
+
+Two app features are complete on the app side and wait for a runner that speaks their protocol:
+
+1. **Preview blueprint draft (PBD).** A person asks for a draft blueprint from a repository; an eligible runner reads a fixed list of setup files from the repository's branch without running anything, and returns a partial blueprint plus metadata-only findings.
+2. **Assistant runner browser (16a, 16b).** An organization assistant opens a real browser on the runner against the project's private preview (through the preview edge), performs bounded actions (open, click, type, select, wait, snapshot, screenshot, console, network errors, sign in with a fake test account), and receives bounded, masked results.
+
+What exists in the runner at `900b7f5` (verified in code):
+
+| Need | Exists today | Gap |
+| --- | --- | --- |
+| Protocol feature token in the signed manifest | `api/runner/v1/protocol_features.go` (`supportedProtocolFeatures`, sorted), `internal/capability/capability.go:161` sets `ProtocolFeatures` unconditionally from that list | Token list is static; PBD needs a token that depends on configuration and on the scan capability. |
+| Repository scan capability and eligibility | `internal/capability/agent_config_scan.go`, `capability.go:238` (`agent_config_scan_transport_version`, `agent_config_scan_repository_ids`, Linux and macOS only), `internal/daemon/agent_config_scan_capability.go` | Reusable as is; PBD requires it. |
+| Read-only repository read with a delivered credential | `internal/repo/scan_snapshot.go` (`ScanAgentConfigWithOptions`: fresh temp dir, bare shallow single-branch clone, origin check, pinned fetch, `ls-tree -r -l -z`, `cat-file blob`; hooks to `/dev/null`, attributes file `/dev/null`, no submodules, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_LFS_SKIP_SMUDGE=1`, `GIT_ALLOW_PROTOCOL`, askpass credential, bounded output, process group kill, directory removed by `defer`), `internal/repo/credential_read.go`, `internal/scanner/git_tree.go` | The tree walk and file allowlist are agent-config specific; PBD needs its own allowlist, limits and parsers on top of the same Git runner. |
+| Command lifecycle precedent (lease, fence, digest, single result, stop) | `internal/daemon/agent_config_scan_command.go` (`beginAgentConfigScan`, admission reasons, deadline clamp, `finalizeAgentConfigScan`), `api/runner/v1/agent_config_scan.go`, `agent_config_scan_wire.go`, `internal/daemon/command_receipt.go` (durable receipt, content digest conflict, credential stripped from journal) | No `preview_blueprint_draft` command, event, types, validation or handler. |
+| Credential detector (`looksLikeLiveCredential`) | none in Go | Full port (12 patterns, entropy rule, `$` exceptions, dialect rules). |
+| Blueprint v1 validators | `api/runner/v1/preview_blueprint_v1.go` (strict v1 content, image and command rules for deploys) with pinned app vectors (`api/runner/v1/testdata/preview_blueprint_v1_vectors.json`, SHA-256 pin in `preview_blueprint_v1_test.go:52`) | Draft subset rules differ (draft command grammar, working-directory rule, registry host rule, findings); some helpers may be reusable, the draft validator is new. |
+| YAML parser | `gopkg.in/yaml.v3` already in `go.mod` | Alias count and tag checks must be added on `yaml.Node`. |
+| Browser engine, CDP client, browser network policy | none (`grep -ri chromium` finds only an unrelated reference in `internal/elevatedcapability/command_reference.go`) | Everything in S4 and S5. |
+| Assistant browser capability fields | none in `api/runner/v1/capability.go` (the struct ends `ElevatedCapabilityTransportVersion`, `ProtocolFeatures`, ...) | Three fields at the position the app pins (D-05). |
+| Browser commands and events | none | All of S2. |
+| Runner-side redaction of filled values | `internal/redact` (known-secret string replacement only) | Full linear-time port of the app's REQ-47 redaction (S3). |
+| Command journal | `internal/daemon/command_receipt.go` persists the envelope (minus `provider_credential` and `preview_secrets`) and rejects a reused id with different content (`command_conflict`) | Browser commands carry an access token, typed text and sign-in credentials that must never be persisted, and the open command is legitimately resent with the same id and a fresh token (app D-21). |
+
+## Scope
+
+In scope:
+
+- S1 PBD runner requirements 1 to 12 of app `preview-blueprint-draft.md` (approach B: the runner reads the repository).
+- S2 to S6 every item of the app "16-R handoff" (16a and 16b), including the N4 rule (same open message id twice uses the latest payload; repeated `action_id` is answered from the stored outcome).
+- The release as runner 0.5.4: version, changelog, configuration and security docs.
+
+Explicit exclusions:
+
+- Any change to the app repository, its vectors or fixtures. A runner that disagrees with a vector is wrong; a vector that looks wrong is reported to the master, not edited.
+- 14-R (assistant model steps through `claude` and `codex` CLIs) and 15-R (hosted preview stop and start): deferred, see "14-R and 15-R".
+- Ecosystems other than Node.js and Docker Compose or Dockerfile detection (app PBD exclusion).
+- Screenshot redaction (app D-30) and feeding pixels to a model (app D-11).
+- macOS and Windows support for the browser in 0.5.4 (D-10). PBD follows the scan capability (Linux and macOS).
+- A container image for the browser (D-10).
+- Live end-to-end checks against the local app stack: the master runs them after the release (app PBD S5, browser V-LIVE). No implementer touches the dev database, dev Redis, `:3120` or `app.shortstack.dev`.
+- Calling real GitHub, GitLab or any external service with real credentials in tests. Tests use local Git origins (`AllowLocal`), `httptest` TLS servers and fake CDP peers.
+
+Dependencies: none on the GitLab branch (D-01). S2 to S6 depend on S2's types; S6 depends on S3, S4 and S5. S1 is independent.
+
+## Decisions
+
+- **D-01 Release and branch (master decision, 8 December 2026).** 16-R is built alone on `feat/runner-16r` from `origin/main` `900b7f5` and released as **0.5.4**. It is not built on `feat/gitlab-integration` (which stays separate and is rebased onto 16-R later as 0.6.0). S6 sets `packaging/release-version` and `internal/daemon.Version` to `0.5.4` (the unit test in `internal/daemon` already enforces equality) and adds a `v0.5.4` CHANGELOG section. Rebase note for the later 0.6.0 work: expect conflicts in `api/runner/v1/capability.go`, `internal/capability/capability.go`, `internal/daemon/daemon.go` (command dispatch), `api/runner/v1/protocol_features.go`, `docs/configuration.md`, `CHANGELOG.md` and `packaging/release-version`.
+- **D-02 Approach B with the scan Git runner (PBD).** The draft reuses `repo.Manager`'s scan transport (`runScanGit`, `scanRemoteGit`, `scanTransport`) through a new `repo.Manager.ReadPreviewDraftSources` that performs the same bare shallow clone and pinned fetch, then lists the tree and reads allowlisted blobs with `cat-file blob`. No working tree is ever written. This satisfies runner requirement 4 ("shallow fetch of the exact `branch_ref` into a fresh empty directory", hooks off, no filters, no submodules, LFS skip, system and global config off, protocol restricted, only the delivered credential) more strictly than a checkout: no file from the repository reaches the filesystem, so smudge filters, checkout hooks and symlink materialization cannot happen at all. Requirement 5 maps to tree entries: mode `120000` is a symlink (counted in `symlinks_skipped`, never read), mode `160000` and any non-`100644`/`100755` entry is non-regular (counted in `files_skipped`), and a path is accepted only after the path checks of REQ-07, so "resolved real path outside the root" cannot occur. The item 12 symlink, loop and hostile-config tests are still written, against tree entries.
+- **D-03 PBD gate.** New configuration `preview_blueprint_draft: { enabled: false }` (default off). The token is added to `protocol_features` only when enabled and the same manifest carries `agent_config_scan_transport_version` with a non-empty `agent_config_scan_repository_ids`. `SupportedProtocolFeatures()` stays the static list; the capability detector appends the conditional token and re-sorts. The key joins the runner configuration digest the same way `preview_hosting.enabled` does.
+- **D-04 PBD choices the app leaves open.** (a) App `package.json`: the root one if present; else the only `package.json` at the smallest depth; if two or more share that depth, no app commands are drafted and `/app/working_directory` is reported `needs_human`. (b) Package manager: the lockfile in the chosen directory, else the nearest ancestor up to the root (workspace lockfiles), with the precedence pnpm > yarn > bun > npm; no lockfile means `npm`. (c) A draft that fails the runner's own validator before sending (REQ-12) is not sent; the result is `failed` `limit_exceeded`, the same code item 7 uses for a detector match that cannot be repaired. (d) Admission (paused, draining, busy) reuses the scan rules and reason codes, and a PBD read counts as the scan slot (one scan or draft at a time).
+- **D-05 Browser capability field order.** The three Go fields go between `ElevatedCapabilityTransportVersion` and `ProtocolFeatures`, which is the app's pinned order (`go-v1-capability-signing-payload.ts`: `elevated_capability_transport_version`, then the three `assistant_model_step_*` keys, then the three `assistant_browser_*` keys, then `protocol_features`). The model-step fields do not exist in the runner yet (14-R); because all are `omitempty`, adding only the browser fields keeps the signed order identical, and 14-R later inserts its three fields directly before the browser fields.
+- **D-06 Browser commands are memory only.** The durable command receipt for `assistant_browser_session_open`, `assistant_browser_action` and `assistant_browser_session_close` stores only `{id, command, browser_session_id, action_id?, kind?}` (a redacted record like the work-intake receipt). The content digest used for duplicate detection is computed over the payload with `access` removed (open) and with `credential` and `text` removed (actions). An open with an id already received and a different token therefore matches, is accepted, and the latest payload is used (app D-21); any other difference is `command_conflict`. Nothing a browser command carries beyond those routing fields ever reaches SQLite, logs or support bundles.
+- **D-07 Repeated action ids.** The gateway never resends action commands (app 16-R handoff). The runner keeps the complete result event of the latest action of each session; a repeated `action_id` equal to the latest is answered by re-sending that stored event unchanged (same sequence); a repeated older `action_id` is acknowledged and ignored, because the app has already finished it. Memory is bounded to one result per session (at most 1.9 MiB times `max_sessions`).
+- **D-08 Restart.** Browser sessions do not survive a daemon restart. At start the runner removes every leftover profile directory under `<state_dir>/assistant-browser/` before advertising the capability. After a restart, an action for an unknown `browser_session_id` is rejected `invalid_command`; a close for an unknown session is acknowledged `accepted` with no event (the app finalizes it after 30 s with `closeConfirmed = false`, and nothing is open on the runner).
+- **D-09 Masking order and capture bound.** Text is masked before it is truncated, never after, so a cut cannot leave the prefix of a filled value. Each section is captured to at least its protocol limit plus 16 KiB (snapshot 80 KiB, console 48 KiB, network errors 48 KiB, title 4 KiB, each path 4 KiB), masked, then truncated to the protocol limit on a UTF-8 boundary with `truncated: true`. 16 KiB exceeds the longest encoded form of a 256-character value (triple percent encoding of four-byte characters), so any value that crosses the capture cut lies beyond the reported part. The total masked input per result stays under the app's 524,288-character bound; above it the section is dropped (empty, `truncated: true`), never reported unmasked.
+- **D-10 Engine: host Chromium with its own sandbox, Linux only (proposed; the master may override before S4).** The operator installs Chromium; configuration `assistant_browser: { enabled: false, chromium_path: "", max_sessions: 1 }`. The runner launches one Chromium process per browser session, headless, with the Chromium sandbox on (the runner never passes `--no-sandbox`; a host where the sandbox cannot start does not advertise the capability), CDP over `--remote-debugging-pipe` (file descriptors 3 and 4, no TCP debugging port), an environment containing only `HOME`, `XDG_*` and `TMPDIR` pointing into the session profile directory plus `LANG=C.UTF-8`, and its own process group killed at close. Rejected alternative: a digest-pinned Chromium container image driven by the existing Docker isolation; it needs a new published image, a CDP transport across the container boundary and a second network path to the edge, for little gain over the Chromium sandbox plus the two network layers of REQ-42. Consequence: the browser parent process runs as the runner's own OS user (see "Open questions", OQ-02).
+- **D-11 CDP client in house (proposed; may be overridden before S4).** A minimal typed CDP client over the pipe transport (NUL-delimited JSON) in a new package, covering only the methods listed in REQ-40 to REQ-56. Rejected: `chromedp` or `go-rod`, which add a large transitive dependency set to a binary that keeps six direct dependencies and gates on `govulncheck` and `gosec`. Consequence: more code to review; the CDP surface is small and fixed.
+- **D-12 Network policy in two layers (proposed; may be overridden before S4).** Browser layer: `Fetch.enable` on every target intercepts every request at the request stage. Process layer: Chromium is started with `--proxy-server` pointing at a per-session runner-owned loopback CONNECT proxy and `--proxy-bypass-list=<-loopback>`, so every connection, including service workers, prefetch and requests the browser layer misses, must pass a proxy that allows only TLS on port 443 to the allowed host set. Also `--disable-quic`, `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`, `--dns-prefetch-disable`, `--disable-background-networking`, `--disable-component-update`, `--disable-sync`, `--disable-extensions`, `--disable-default-apps`, `--no-first-run`, `--disable-breakpad`, `--metrics-recording-only` off and the password manager and autofill disabled through profile preferences written before launch.
+- **D-13 Failure codes the app leaves open.** Browser process exit or a target crash: state `failed` with `page_crashed` (session) or action `failed` `page_crashed`. A result event that would fail the runner's own validator after bounding (should not happen): action `failed` `page_crashed` with `page: null`. Opening while `max_sessions` sessions are open: ack `rejected` `runner_busy`. A second action while one runs in the same session: ack `rejected` `runner_busy`. Open or action while paused: `runner_paused`; while draining: `runner_draining`. Close commands are always accepted, also while paused or halted (app D-18).
+- **D-14 Credential detector `\s`.** JavaScript `\s` (with the `u` flag) is `[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]`; Go RE2 `\s` is only `[\t\n\f\r ]`. The Go port writes the JavaScript class explicitly wherever a pattern uses `\s` (`url_userinfo_password`, `query_password`, `password_assignment`). The app's dialect notes (a) to (d) do not mention this; the vectors may not cover it, so REQ-10 adds runner-own cases. Reported to the master as information (OQ-03); no app change is proposed.
+
+- **D-15 Master answers to the open questions (relayed by the coordinator, 8 December 2026).** D-10, D-11, D-12 and OQ-02 are confirmed as recommended (host Chromium with its own sandbox on Linux, in-house CDP client, two-layer network policy, browser parent process runs as the runner's OS user). OQ-01: 0.5.3 is tagged before 0.5.4; in `CHANGELOG.md` the `v0.5.4` section follows `v0.5.3`, and `packaging/release-version` becomes `0.5.4` in S6. OQ-04: if S4 to S6 slip, S1 may ship alone as 0.5.4 and the browser as 0.5.5. 14-R and 15-R are deferred as accepted. S1 does not change.
+
+## Acceptance contract
+
+Verification for every requirement runs in this repository with `go test` (race detector through `sh scripts/check.sh test`). "Vectors" and "fixtures" are byte-for-byte copies of app files, pinned by SHA-256 (REQ-13, REQ-23).
+
+### S1: preview blueprint draft (`preview_blueprint_draft`)
+
+| ID | Source (app) | Required behavior and observable scenario | Verification |
+| --- | --- | --- | --- |
+| REQ-01 | PBD runner req. 1, PBD-05, D-2 | **Capability token.** With `preview_blueprint_draft.enabled: true`, a supported OS and at least one scan repository, the signed manifest's `protocol_features` contains `preview_blueprint_draft_v1`, sorted and unique with the static tokens. With the option off (default), or without the scan fields, the token is absent. Turning the option off removes it at the next manifest. The option changes the runner configuration digest. | Unit: capability detector table (on, off, on without scan repositories, on with 0 and 2 repositories); signature verifies over the payload; digest changes. |
+| REQ-02 | PBD runner req. 2, PBD-01 | **Command parsing.** `api/runner/v1/preview_blueprint_draft.go` types plus strict wire validation: exactly the authority fields; unknown fields refused at every level (payload, authority, limits); `request_id` lowercase UUID v4; opaque ids `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` and not `.` or `..`; `branch_ref` per the scan branch rule; `fencing_token` safe integer ≥ 1; `lease_expires_at` `YYYY-MM-DDTHH:MM:SSZ`; `limits` equal to `{200, 262144, 4194304, 30}`; envelope id `preview-blueprint-draft-command-<request_id>`; `command_digest` equal to SHA-256 of the tuple JSON, produced with `encoding/json` `SetEscapeHTML(false)` and no trailing newline. Every `commands` and `command_digests` vector gives the recorded verdict and digest; the valid command fixture parses; the three invalid command fixtures (`digest-mismatch`, `limits-differ`, `unknown-field`) are refused. A refused command is acknowledged `rejected` `invalid_command` and produces no event. | Unit: vector and fixture conformance. Daemon test: ack and no event. |
+| REQ-03 | PBD runner req. 1 to 3, PBD-05 | **Admission and idempotency.** With the option off, the command is acknowledged `rejected` `unsupported_command` and nothing is read. A `lease_expires_at` that is not in the future, or more than 10 minutes ahead, is `rejected` `lease_rejected`. Paused, draining and busy (D-04 d) give `runner_paused`, `runner_draining`, `runner_busy`. A repository id the runner does not have in its configuration yields the result `failed` `repository_unavailable`. An accepted command is acknowledged with the envelope id; its journal record carries no `provider_credential`; the same id with different content is `command_conflict`; the same command replayed after a restart, once its result was sent, sends no second event. | Daemon tests with the fake transport and a restarted journal. |
+| REQ-04 | PBD runner req. 3, PBD-01 | **Exactly one result event.** Envelope id `preview-blueprint-draft-result-<request_id>`; payload `kind`, every authority field echoed unchanged (including `limits` and `command_digest`), `command_message_id`, `observed_at` ≤ `lease_expires_at` (if the work ends after the lease, `observed_at` is clamped to the lease and the outcome becomes `failed` `deadline_exceeded`), and one outcome. The runner validates its own event with the Go result validator before sending. The two valid event fixtures pass that validator; the six invalid event fixtures (`after-deadline`, `draft-limits`, `finding-excerpt`, `scope-differs`, `unpinned-image`, `wrong-message-id`) fail it; every `results` vector gives its recorded verdict. | Unit: vectors and fixtures. Daemon test: one event per command, including after stop. |
+| REQ-05 | PBD runner req. 3, 4 | **Failure codes, closed list, no detail.** Mapping: repository not configured or invalid input → `repository_unavailable`; Git failure → `checkout_failed`; no or expired usable credential for a credentialed origin → `repository_credential_unavailable`; provider refusal → `repository_access_denied`; lease or 30 s read deadline → `deadline_exceeded`; any limit or unrepairable detector match → `limit_exceeded`; no detector matched → `nothing_detected`; context cancelled → `interrupted`; runner stop or pause → `stopped`. No event, log line or error carries Git output, file content, a path from the repository or the credential. | Unit: mapping table; daemon tests for stop, pause, cancel, deadline. |
+| REQ-06 | PBD runner req. 4 | **Nothing runs.** Only `git` is executed, with the scan Git runner's fixed options (D-02). No working tree is written. The temporary directory is removed after the result is sent, on failure, on timeout and on panic. Network use is only the Git fetch to the configured origin; no registry lookup. | Integration test with a hostile local origin: `core.hooksPath` and `.git/hooks/*` (post-checkout, post-merge), a filter driver in `.gitattributes` and repository config, a submodule, an LFS pointer, `core.fsmonitor`; each would create a marker file if run; after the draft no marker exists and the temp directory is gone. Same test with a deadline that expires mid-read. |
+| REQ-07 | PBD runner req. 5 | **Tree walk safety.** Only entries at most 3 directories below the root; directories `.git`, `node_modules`, `vendor`, `dist`, `build`, `.next`, `coverage` skipped at any depth; only the 15 allowlisted file names; `bun.lockb` is presence only and never read; symlink entries counted in `symlinks_skipped` and never read; non-regular entries and oversize blobs (over 262,144 bytes, from the `ls-tree -l` size, never read) counted in `files_skipped`; paths with control characters, `\`, empty, `.` or `..` segments or over 256 UTF-8 bytes are skipped and counted. | Unit with synthetic `ls-tree` records; integration with a local origin containing `package.json -> /etc/passwd`, a link to a parent directory, a link loop, a FIFO-like gitlink, a 262,145-byte `package.json`, a `package.json` at depth 4. |
+| REQ-08 | PBD runner req. 6 | **Limits.** At most 200 files read, 4 MiB total, 30 s of reading after the fetch, all inside the lease; exceeding any → `limit_exceeded` or `deadline_exceeded`, never a partial draft. JSON decoded with depth limit 32 (deeper → `limit_exceeded`). YAML decoded to `yaml.Node`: more than 100 alias nodes, any tag outside the YAML core schema (`!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!map`, `!!seq`, `!!merge`, `!!binary`, `!!timestamp`), or a document over 262,144 bytes → `limit_exceeded`; `extends` and `include` are never followed. | Unit: YAML alias bomb, custom tag, deep JSON (33 levels), 201 files, 4 MiB + 1 byte, fake clock for the 30 s read deadline. |
+| REQ-09 | PBD runner req. 7 | **Secrets are never copied.** From `.env.example`, `.env.sample`, `.env.template` only key names are kept; a key with a non-empty value yields `secret_value_not_copied` (field and `source_path` only). Generated mapping exactly as item 7 (`DATABASE_URL`, `POSTGRES_URL` → `postgres_url` only with a drafted database service; `REDIS_URL` → `redis_url` only with a cache; `SMTP_URL` → `smtp_url` only with a mail sink; `APP_URL`, `PUBLIC_URL`, `NEXT_PUBLIC_APP_URL` → `preview_url`; `*_SECRET`, `*_PASSWORD`, `SECRET_KEY_BASE` → `random_secret`; anything else `secret`). Compose `environment` values are never read into the draft. No log line at any level contains file content or an env value. | Unit: mapping table. Integration: an origin whose `.env.example` and compose file hold sentinel values (`sk_live_` style and a plain sentinel); the event, the journal file bytes and a captured `slog` handler at debug level contain no sentinel. |
+| REQ-10 | PBD runner req. 7 (detector, sweep, S3-D11, dialect notes) | **Credential detector, exact.** Go port of `looksLikeLiveCredential`: the 12 patterns, the high-entropy rule (split on `[^A-Za-z0-9+/=_-]+`; token ≥ 32 characters with upper, lower and digit; Shannon entropy ≥ 4.0 with `math.Log2`), the `$` exceptions implemented without look-ahead (dialect a), Unicode case folding for `i` patterns (dialect b, `U+212A`, `U+017F`), an ASCII word boundary (dialect c), and the JavaScript `\s` class (D-14). Every `credential_detector` vector gives its recorded verdict (54 cases). Runner-own cases: `pass=a\u00a0b` style values with U+00A0, U+2028 and U+FEFF inside `url_userinfo_password` and `query_password` give the JavaScript verdict. Sweep: whole-string over every draft string value and object key; per `/`-segment over finding `field`, `source_path` and `reference`. On a match: an env key is dropped with every finding naming it; an image falls back to `needs_human` without `reference`; a `working_directory` is dropped and exactly one `{field: "/app/working_directory", kind: "needs_human"}` is added; any other match → `failed` `limit_exceeded`. | Unit: vectors and runner-own cases; sweep table. |
+| REQ-11 | PBD runner req. 8, D-04 | **Detection rules v1.** Package manager and `install` per item 8; `build`, `migrate`, `seed`, `start` as `<pm> run <script>` only for script names present in `package.json` from the fixed candidate lists, never the script body; `working_directory` from the chosen `package.json` (D-04 a) or omitted with `needs_human`; `port` from the final-stage Dockerfile `EXPOSE` or a compose `ports` target in 1024 to 65535, else `needs_human`; services from compose with the role table and the v1 service-name sanitization; images only when digest pinned and valid, else `unpinned_image` with `reference` or the `needs_human` fallback; app image only from a digest-pinned final-stage `FROM`; health check `home` `/` 200 with `default_value`; never `limits` or `egress`. Nothing detected → `failed` `nothing_detected`. | Fixture-repository tests: pnpm root app with pinned Dockerfile and `EXPOSE 3000`; compose with `postgres:16`, `redis:7`, `mailpit` unpinned; `registry.corp/app:1`; `${REGISTRY}/app:${TAG}`; `localhost:5000/app`; `Acme/App:1`; `apps/web` and `apps/my app`; two `package.json` at the same depth; workspace lockfile at the root; empty repository. |
+| REQ-12 | PBD runner req. 9 to 11, S1-D8 | **Draft and findings validator.** Go validator for the draft shape (strict at every level, cardinalities, service name and role, env keys and generator prerequisites, command grammar, working-directory rule, pinned-image pattern ≤ 512, registry host rule with the internal suffix list, `JSON.stringify` size ≤ 32,768 bytes) and for findings (≤ 64, strict keys, kinds, field allowlist, `source_path` rule, `reference` iff `unpinned_image` and representable, `generator` only on env fields, pointer consistency with the draft). Every `drafts` (39), `findings` (40) and `command_grammar` (29) vector gives its recorded verdict. The size check uses the Go encoder without HTML escaping; Go escapes U+2028 and U+2029 as six bytes where JavaScript writes three, which only makes the runner's check stricter. A draft that fails the validator is not sent (D-04 c). | Unit: vectors; property test that every detector output passes the validator. |
+| REQ-13 | PBD runner req. 12, PBD-18 | **Pinned vectors.** `api/runner/v1/testdata/preview_blueprint_draft_v1_vectors.json` is a byte copy of the app file (SHA-256 `9b3807e4d226b35ebbfcbf410c4171140007d8c9e190fbec01ecbe81f6e69fb3` at app `63e0d0baa`); the 12 PBD fixtures in the table under "Frozen app inputs" are copied to `api/runner/v1/testdata/preview_blueprint_draft_v1/` and pinned the same way. A changed file fails the test with "the app file changed, which is a contract change". | Unit; `sha256sum` comparison against the app paths. |
+
+### S2: assistant browser protocol types, fixtures and journal secrecy
+
+| ID | Source (app) | Required behavior and observable scenario | Verification |
+| --- | --- | --- | --- |
+| REQ-20 | REQ-01, D-05 | **Capability fields.** `AssistantBrowserTransportVersion int` (`assistant_browser_transport_version`), `AssistantBrowserEngines []string` (`assistant_browser_engines`), `AssistantBrowserMaxSessions int` (`assistant_browser_max_sessions`), `omitempty`, placed per D-05. Validator: all three or none; version 1; engines exactly `["chromium"]`; max sessions 1 to 4. The valid manifest fixture decodes and validates; the partial manifest fixture is refused. A test asserts the JSON key order of a fully populated manifest equals the app's pinned order for every key the runner has. Not advertised before REQ-64. | Unit. |
+| REQ-21 | REQ-02, REQ-41, D-14 | **Commands.** Strict Go types and validators for `assistant_browser_session_open` (all fields of "Runner protocol v1 additions"; `browser_session_id` `^assistant_browser_[0-9a-f]{32}$`; engine `chromium`; profile `ephemeral`; viewport 1280 × 800; origin per D-14; `auth_path`; token per the app access-token schema; `navigation_origins` exactly one and equal to `preview.origin`; `subresource_hosts` 0 to 32 matching the egress approved host pattern; limits not above the app maxima), `assistant_browser_action` (`action_id` `^assistant_browser_action_[0-9a-f]{32}$`, `action_index` 1 to 200, the ten kinds with the REQ-19 input bounds, path rules of D-14, `sign_in` with `credential.username` 3 to 254 and `password` 8 to 256 characters) and `assistant_browser_session_close` (reasons of the close-reason list). The 12 valid command fixtures are accepted; the 14 invalid command fixtures are refused, each for its named rule. | Unit: fixtures plus table tests per rule. |
+| REQ-22 | REQ-03, REQ-29, D-14 | **Events.** Strict Go types and an outgoing validator for `assistant_browser_session_state` (sequence ≥ 1; `opened` requires `engine_version` 1 to 64 `^[0-9A-Za-z.+-]+$` and `profile_fresh: true`; `failed` requires a runner failure code; nothing else) and `assistant_browser_action_result` (outcome, `duration_ms` ≤ 600,000, page origin and path rules with query allowed and no `#`, title ≤ 1024 bytes, snapshot ≤ 65,536 bytes, console ≤ 200 entries, 1 KiB each, 32 KiB total, network errors ≤ 200 entries, 32 KiB total, closed `error_code` list, screenshot strict padded base64 ≤ 1,048,576 decoded bytes with 64-hex `sha256`, `failure_code` from the 10 runner codes and present iff `failed`, compact JSON ≤ 1,992,294 bytes). The 8 valid event fixtures pass; the 7 invalid event fixtures fail. | Unit: fixtures plus bound tests at and over each limit. |
+| REQ-23 | REQ-04 | **Pinned fixtures.** The 21 valid and 22 invalid assistant browser fixtures listed under "Frozen app inputs" are byte copies under `api/runner/v1/testdata/assistant_browser_v1/{valid,invalid}/`, each pinned by SHA-256. | Unit; `sha256sum` comparison. |
+| REQ-24 | 16-R handoff "Secrets", N4, D-06 | **Journal and resend.** For every browser command the durable record holds only the routing fields of D-06. Duplicate detection: an open with a known id and a different `access` is accepted and the latest payload is used, no second browser starts; a known id with any other difference is `command_conflict`; an action with a different `credential` or `text` and the same id is treated as the same command. After an open and a `sign_in` with sentinel token and credential, the bytes of the journal database file (and its WAL), every captured log record at debug level and a generated support bundle contain neither sentinel. | Daemon tests with sentinels; file scan. |
+
+### S3: runner-side masking (`internal/browsermask`)
+
+| ID | Source (app) | Required behavior and observable scenario | Verification |
+| --- | --- | --- | --- |
+| REQ-30 | 16-R "Runner-side masking", REQ-47 | **Forms covered.** For each filled value, every occurrence in a text is replaced by `[redacted]` (overlapping or touching spans merged into one) in every form REQ-47 names: raw; `encodeURIComponent`; `encodeURI`; `application/x-www-form-urlencoded` with `+` or `%2B` for a space and `!'()~*` escaped or not; the WHATWG URL path and query forms (including `\` as `/` in an `https` path); UTF-8 percent escapes in either hex case; double and triple percent encoding; the JSON string escape (`\\`, `\"`, `\/`, short control escapes, `\uXXXX` with surrogate pairs) alone or combined with percent encoding; mixes of raw and escaped characters; `+` and space, and `\` and `/`, compared as equal after decoding. | Go table tests transcribing every case of the app tests `redact-browser-text.test.ts`, `browser-value-redactor.test.ts`, `browser-value-variants.test.ts`, `decode-browser-escapes.test.ts`, `literal-byte-matcher.test.ts`, `source-mapped-bytes.test.ts` (paths under `src/server/assistants/runner-browser/policies/`), same input, same expected output. |
+| REQ-31 | B16-R4-01, B16-R5-01, B16-R7-01 | **Derived values and known over-redaction.** Derived values: edge-trimmed at either or both ends, without a trailing `\`, and decoded as a stray leading escape would decode (`b`, `f`, `n`, `r`, `t` as control characters; `u` plus four hex digits as that character), never by dropping characters; nothing derived for a value starting with `/`, `"` or `\`; derived values under 3 code points skipped; the raw value always kept. The runner reproduces the documented over-redactions (`billing\tomitted` with `tom`, `Status:\ninactive` with `nina`, `u0074est` deriving `test`, `u0032024` deriving `2024`) and the documented "Encoded form after a broken escape" gap; it does not "fix" either. `C:\u0074est%21` is masked. | Table tests with those exact strings. |
+| REQ-32 | 16-R "Runner-side masking cost", B16-R2-01 | **Linear time, no value-built regexp.** Text is encoded to UTF-8 bytes with a source map; at most 3 decoding passes, each producing a canonical copy with the same map, stopping early when a pass changes nothing; one Aho-Corasick automaton over each value's raw, percent-decoded, JSON-decoded and fully decoded forms scans the raw text and every copy; spans are merged with a difference array. No `regexp` is compiled from a value. | Code review gate (`grep regexp` in the package limited to fixed patterns); benchmark-style test: 20 values of 256 characters against 512 KiB of adversarial text (`%2525` floods and value prefixes) finishes, and doubling the text at most triples the time (measured over 5 runs, median). |
+| REQ-33 | 16-R "Runner-side masking cost", D-09 | **Fail closed.** Input over 524,288 characters per result, or a masker that cannot be built, means the affected section is dropped (empty with `truncated: true`; title and path, which are always under the bound, are still masked), never reported unmasked. | Unit. |
+
+### S4: browser engine, isolation, network policy and session lifecycle
+
+| ID | Source (app) | Required behavior and observable scenario | Verification |
+| --- | --- | --- | --- |
+| REQ-40 | 16-R "Capability and protocol", "Isolation", D-10, D-11 | **Engine.** Chromium from `assistant_browser.chromium_path` (absolute, regular file, executable, not writable by the runner user), launched per D-10 with CDP over the pipe; `engine_version` from `Browser.getVersion` reduced to the event pattern. CDP methods used, and no others: `Target.*` (setDiscoverTargets, setAutoAttach, attachToTarget, closeTarget, createTarget), `Page.*` (enable, navigate, setLifecycleEventsEnabled, captureScreenshot, getLayoutMetrics, handleJavaScriptDialog, setDownloadBehavior or `Browser.setDownloadBehavior`), `Fetch.enable`, `Fetch.continueRequest`, `Fetch.failRequest`, `Network.enable`, `Runtime.enable`, `Runtime.callFunctionOn` (fixed runner functions only, never model or page supplied source), `Log.enable`, `Accessibility.getFullAXTree`, `DOM.resolveNode`, `DOM.describeNode`, `DOM.getBoxModel`, `DOM.scrollIntoViewIfNeeded`, `DOM.focus`, `Input.dispatchMouseEvent`, `Input.dispatchKeyEvent`, `Input.insertText`, `Emulation.setDeviceMetricsOverride`, `Browser.getVersion`, `Browser.resetPermissions`, `Browser.close`. A CDP message over 8 MiB closes the session `page_crashed`. | Unit with a fake CDP peer on a pipe; launch-argument test asserts the exact flag set and the absence of `--no-sandbox` and `--remote-debugging-port`. |
+| REQ-41 | 16-R "Isolation" | **Profile.** One Chromium process and one profile directory per session under `<state_dir>/assistant-browser/<random>/` (mode 0700), created empty, preferences written before launch with password manager, autofill and credential services off, deleted after the process exits at close, failure, deadline and daemon stop, and swept at daemon start (D-08). No host cookies, extensions or credential stores. Downloads denied; permissions denied (reset and never granted); JavaScript dialogs dismissed (`accept: false`); a popup or new window is closed at once and reported as a `warning` console entry (`popup blocked`, with the opener's path). Viewport 1280 × 800. | Unit with fake CDP; real-Chromium test (REQ-66): `profile_fresh` true, a download link yields no file, `window.open` yields a console entry and one target, `alert()` does not block. |
+| REQ-42 | 16-R "Network policy", D-12, app D-06 | **Network policy.** Browser layer: document and frame requests are allowed only to the navigation origin (`https`, exact host, default port); other requests only to the edge host or a host matching `subresource_hosts` (exact, or `*.example.com` matching one or more labels below `example.com` and not `example.com` itself), `https` or `wss` on port 443; `data:` and `blob:` allowed (no network); everything else is failed with `BlockedByClient` and recorded as a network error `blocked_by_policy`. Process layer: the loopback proxy allows only `CONNECT <allowed host>:443` and refuses any other request; refusals are recorded the same way. The policy is fixed at open and never widened. | Unit for the host matcher (table including uppercase, trailing dot, IP literals, IDN, ports); real-Chromium test: a page loading `https://blocked.example/x.js`, an `http:` image, a WebSocket to another host and a service-worker fetch shows each as `blocked_by_policy` and none reaches a counting test server. |
+| REQ-43 | 16-R "Capability and protocol", N4, app D-17, D-21 | **Open.** On `assistant_browser_session_open` the runner starts the session, navigates to `origin + auth_path + "?t=" + token + "&r=/"`, and reports `opened` (sequence 1, `engine_version`, `profile_fresh: true`) only after the main frame has landed on the origin outside `auth_path`, within 20 s and before `access.expires_at`. Failures report state `failed`: launch failure `browser_launch_failed`, unsupported host `browser_unsupported`, edge unreachable or non-redirecting auth `preview_unreachable`, other navigation failure `navigation_failed`. A second open with the same message id before `opened` restarts the auth navigation with the latest token in the same browser; after `opened` it is acknowledged and ignored. No second browser starts in either case. The token is added to the session masker (defense in depth) and never appears in a reported path: any reported path equal to `auth_path` is reported without its query. | Daemon tests with fake CDP and fake edge; real-Chromium test with a TLS test edge that sets a cookie and redirects with 303. |
+| REQ-44 | 16-R "Isolation" (deadline, close) | **Close and deadline.** A close command ends the session within 2 s (process group killed if `Browser.close` does not finish in 1 s) and reports `closed`. `limits.deadline_at` closes the session without a command and reports `closed`. Daemon shutdown closes every session and reports `closed` while connected. A Chromium process exit reports `failed` `page_crashed`. The pending action of a closing session gets no result. Open and action commands while paused or draining are rejected (D-13); close is always accepted. | Daemon tests with a fake clock; real-Chromium test measuring close latency. |
+| REQ-45 | 16-R "Capability and protocol" | **Sequence.** One counter per session over both event kinds, starting at 1 and strictly increasing by 1; a re-sent stored result (D-07) keeps its sequence. | Unit. |
+
+### S5: browser actions and results
+
+| ID | Source (app) | Required behavior and observable scenario | Verification |
+| --- | --- | --- | --- |
+| REQ-50 | REQ-02, REQ-19 | **`open`.** Navigates to `origin + path`; a redirect or navigation to another origin is stopped and the action fails `navigation_blocked`; HTTP status of the main response in `page.status_code`; reported `page.path` is pathname plus query with any fragment removed. | Fake CDP; real Chromium. |
+| REQ-51 | REQ-19, 16-R "Results" | **`snapshot`.** Accessibility tree as text with refs `e<n>` assigned to nodes that have a backend DOM node, numbered from 1 per snapshot; refs are valid until the next snapshot (a ref from an older snapshot fails `element_not_found`). Input values are included except for `input[type=password]`, whose value is never read. Masked, then truncated at `max_snapshot_bytes` on a UTF-8 boundary with `truncated`. | Unit over recorded AX trees; real Chromium on a form page. |
+| REQ-52 | REQ-19 | **`click`, `type`, `select`.** Ref resolution: unknown or stale → `element_not_found`; hidden, zero-size, disabled or covered at its centre after `scrollIntoViewIfNeeded` → `element_not_interactable`. `click` dispatches press and release at the centre. `type` focuses, clears and inserts the text with `Input.insertText`; with `submit` presses Enter and waits for `load` like Playwright's `press`. `select` requires a `select` element (else `element_not_interactable`), matches each value by option value then label (an unmatched value fails `element_not_found`), sets the selection and dispatches `input` and `change`. | Fake CDP; real Chromium. |
+| REQ-53 | REQ-19 | **`wait_for`.** Exactly one of `text` (in `document.body.innerText`), `ref` (present and visible) or `load_state` (`load`, or `networkidle` = no request in flight for 500 ms) within `timeout_ms`, else `action_timeout`. | Fake clock; real Chromium. |
+| REQ-54 | REQ-03, app D-07 | **`screenshot`.** PNG of the viewport or, with `full_page`, of the page up to `max_full_page_height` at width 1280; if the PNG exceeds `max_screenshot_bytes` the runner retries at scale 0.75, 0.5, 0.35 and 0.25, then falls back to the viewport at 0.25 (at most 320 × 200, always under the limit); `width`, `height` of the image sent, `sha256` of the PNG bytes, standard padded base64. | Unit for the fallback ladder; real Chromium on a tall page. |
+| REQ-55 | REQ-03, 16-R "Results" | **`console`, `network_errors`.** Buffers since the previous read of the same kind, bounded by `max_log_entries` and `max_log_bytes` (oldest dropped first, `truncated` set). Console levels `error`, `warning`, `info`, `log` (others mapped to `log`), uncaught exceptions as `error`, text ≤ 1 KiB per entry, `path` the page path at emission. Network errors: method, host, path (no query when the path is `auth_path`), `status` for HTTP ≥ 400 or `error_code` from a fixed mapping of Chromium net errors (`net::ERR_BLOCKED_BY_CLIENT` and proxy refusals → `blocked_by_policy`, `ERR_NAME_NOT_RESOLVED` → `dns`, connection errors → `connection`, certificate and TLS errors → `tls`, `ERR_TIMED_OUT` → `timeout`, `ERR_ABORTED` → `aborted`, anything else → `connection`). | Unit for mapping; real Chromium. |
+| REQ-56 | REQ-03, D-07, D-13 | **Action envelope.** Actions run one at a time per session in `action_index` order; at most `max_actions`; the action deadline gives `action_timeout`; `duration_ms` measured; `page` filled after every action that had a page (else `null`); every text field masked (REQ-62) and bounded (D-09); the event passes the REQ-22 validator before sending; repeated ids per D-07. | Daemon tests with fake CDP. |
+| REQ-57 | 16-R "Strip the auth query" | **No token in reports.** Across a whole session (open, every action kind, console and network buffers that include the auth request), no reported string contains the access token or `t=<token>` in any REQ-30 form. | Sentinel test with fake CDP and real Chromium. |
+
+### S6: sign-in, masking integration, advertising and release
+
+| ID | Source (app) | Required behavior and observable scenario | Verification |
+| --- | --- | --- | --- |
+| REQ-60 | REQ-41, 16-R "`sign_in`", app D-30, D-31 | **`sign_in` checks and fill.** Fill only when the main frame origin equals the navigation origin. `password_ref` must resolve to a visible, enabled `input[type=password]` in the top-level document or a same-origin frame; `username_ref`, when given, to a visible, enabled `input` of type `text`, `email`, `tel` or without a type, under the same rules. Otherwise `failed` `sign_in_field_invalid` and nothing is filled. Fill = focus, clear, `Input.insertText` (no per-key events); the password goes only into the checked password input; then Enter in the password field when `submit`, and wait for `load`. Outcome `completed`; the runner never judges whether the login worked. | Fake CDP for every refusal case (wrong origin, `type=text` password ref, hidden, disabled, cross-origin frame, `textarea` username ref); real Chromium on a login page. |
+| REQ-61 | 16-R "Secrets" | **Credential lifetime.** The credential is decoded into `[]byte` buffers, added to the session masker before any later text is captured, used for the fill, then zeroed and dropped. It is never logged, traced, persisted, echoed in an ack, an event or an error, at any level. Known limit: Go may keep copies made by `encoding/json` until garbage collection; the code holds no reference after the fill. | Sentinel test (REQ-63). |
+| REQ-62 | 16-R "Runner-side masking" | **Masking everywhere.** After the first `sign_in`, every filled username and password is masked in every text the runner reports for the rest of the session, including the `sign_in` result itself: page title, page path, snapshot text including input values, console text and path, network error host and path. | Fake CDP page that echoes the sentinel in each field and in each REQ-30 form. |
+| REQ-63 | 16-R "Secrets", app D-12 proof | **Sentinel proof.** One end-to-end test drives open, `sign_in` with sentinel credentials and every action kind against a page that reflects the credentials into its title, URL query, URL path (with `\`), `console.log(JSON.stringify(body))`, a failing fetch URL and an input value. Every event sent contains no raw or encoded sentinel; the journal database bytes, every log record at debug level, panic output of a forced panic in the action goroutine, and a support bundle contain neither the sentinels nor the access token. | Integration test (fake CDP by default; real Chromium when enabled). |
+| REQ-64 | REQ-01, 16-R "Advertise ... only when" | **Advertising.** The three manifest fields are set only when `assistant_browser.enabled` is true, the OS is Linux, `chromium_path` is valid and a probe launch at start and at configuration reload succeeded with the sandbox on (launch, `Browser.getVersion`, close). Engines `["chromium"]`; max sessions from configuration, 1 to 4, default 1. Otherwise all three are absent. `doctor` gains an `assistant-browser` check that runs the same probe and names the failing step without printing paths from the environment. | Unit for the gate table; doctor test with a fake binary. |
+| REQ-65 | D-01 | **Release 0.5.4.** `packaging/release-version` and `internal/daemon.Version` are `0.5.4`; CHANGELOG has a `v0.5.4` section naming both features and their default-off configuration; `config.example.yaml`, `docs/configuration.md` (`preview_blueprint_draft`, `assistant_browser`), `docs/security.md` (draft read guarantees, browser isolation, network policy, secret handling) and `docs/operations.md` (installing Chromium, enabling, doctor) are updated; `docs/development/release-0.5.4.md` follows the `release-0.4.4.md` shape (compatibility, release notes, operator guidance, known issues). | Version unit test; doc review. |
+| REQ-66 | 16-R handoff overall | **Real-Chromium suite.** Tests that need Chromium run only when `MELTORA_RUNNER_REAL_CHROMIUM` names a Chromium binary, as the existing real Docker tests are gated, and use only local `httptest` TLS servers with a test-only host mapping; they never reach the internet. The suite covers REQ-41 to REQ-44, REQ-50 to REQ-55 and REQ-60 at least once each. | Run by the implementer on a host with Chromium; results recorded with the Chromium version. |
+
+Inapplicable dimensions: UI and prototype matching (no runner UI; the app owns the screens); persistence migrations (the runner journal schema does not change; only what is written to it); billing.
+
+## Frozen app inputs
+
+Copy these byte for byte; pin each by SHA-256 (values at app `63e0d0baa`). App fixture directory: `src/server/runner-protocol/v1/fixtures/`. App vector directory: `src/server/runner-protocol/v1/testdata/`.
+
+PBD (REQ-13):
+
+| File | SHA-256 |
+| --- | --- |
+| `testdata/preview_blueprint_draft_v1_vectors.json` | `9b3807e4d226b35ebbfcbf410c4171140007d8c9e190fbec01ecbe81f6e69fb3` |
+| `valid/command--preview-blueprint-draft.json` | `6b2ff845d4f27b23a9ebe3d6d69aa5345711af77a030a89505a7ae7470304e2e` |
+| `valid/event--preview-blueprint-draft-result.json` | `449bd5d885e1a8a987615a0cc6719e778820b0417e09acf59bc2abfcd42e9766` |
+| `valid/event--preview-blueprint-draft-result-failed.json` | `4eae0f53a9b6b1213e288438f99f7de203411ff1d9338880ecdc8c115bb0f100` |
+| `invalid/command--preview-blueprint-draft-digest-mismatch.json` | `47043366aed46144981f6dda2fd24800d4b0dfb84792505ac93206ddf381a877` |
+| `invalid/command--preview-blueprint-draft-limits-differ.json` | `f7778fb01737b0b1dffb4688d5479dd626441a56caa85a9c3c94ad76543acff1` |
+| `invalid/command--preview-blueprint-draft-unknown-field.json` | `9d50c428e76d93c21e1f6495af369a0ef0cda18a9e2d04a2328135242530a51e` |
+| `invalid/event--preview-blueprint-draft-result-after-deadline.json` | `9383dcf8591f5a86f4081cc95ce0bc0b1566bf227b3b917b15a87714fd14128a` |
+| `invalid/event--preview-blueprint-draft-result-draft-limits.json` | `99154e0d71ea671b54b97206312e3891f3c8a516ed19e963d58cefd88d354efb` |
+| `invalid/event--preview-blueprint-draft-result-finding-excerpt.json` | `7c96a9a03f6d0b51d6c7a97dcec456f1e648665f4978b8d45a48da718392987a` |
+| `invalid/event--preview-blueprint-draft-result-scope-differs.json` | `c056b0b0a10c18e03c513bfd7d57a669ed59f2fd0e9abe6230cc5dddcce473c4` |
+| `invalid/event--preview-blueprint-draft-result-unpinned-image.json` | `f0a4ffd4a61f3a2ff219f36f0a0e6b092f632bfc4e4ffb46f9779986be06aca1` |
+| `invalid/event--preview-blueprint-draft-result-wrong-message-id.json` | `0ea26d7912f3f75bd200d094dbc62ec83e74c2ee041467bb00d8f547f6d0badd` |
+
+The vector file's sections and case counts: `constants`, `command_digests` (3), `commands` (12), `results` (35), `drafts` (39), `findings` (40), `command_grammar` (29), `credential_detector` (54). The app regenerates it with `pnpm previews:blueprint-draft-vectors` and checks it with `pnpm previews:blueprint-draft-vectors:check` (run read-only on 8 December 2026: "is current").
+
+Assistant browser, valid (REQ-20 to REQ-23):
+
+| File | SHA-256 |
+| --- | --- |
+| `valid/capability-manifest--assistant-browser.json` | `8f27a100f520ab605878aadee9aa88029c5aa1fbb33a9c89c592428339a6cc25` |
+| `valid/command--assistant-browser-session-open.json` | `06d25e64cf7ef2bee5a0e05b2f9dd0f3bde5ac7d203edce96116e2aede2fdd93` |
+| `valid/command--assistant-browser-session-close.json` | `5dd97aa0392ee4e049b97551e5939d0e0fa6913d501c448c1e1d2a9c044f0396` |
+| `valid/command--assistant-browser-action-open.json` | `fe5d365a4c0572b0d2835175ae5135a2fee33b699b35fe46faeaf446159892cc` |
+| `valid/command--assistant-browser-action-click.json` | `1ad170518d99fd464e3ec1493b79ff9d136ef0e93ab8fb368f6deb642e47a10d` |
+| `valid/command--assistant-browser-action-type.json` | `16c13d7c6c43925aeff29bd1f536ebe293e761e2e3b65184456afdadfe2f3a0c` |
+| `valid/command--assistant-browser-action-select.json` | `ca7631ad69216774e4f82f141beb8db11092edd757f52fe2d3a2b39ceae0ff99` |
+| `valid/command--assistant-browser-action-wait-for.json` | `738b24f0074a07ec7595175e6a6e89e823761fca8bb3d3b195e3e97930802659` |
+| `valid/command--assistant-browser-action-snapshot.json` | `a8fda3e18c1ddf7f243e815a3f0faea8626d91f5fc40036a96784a2ce867952a` |
+| `valid/command--assistant-browser-action-screenshot.json` | `8fafca9f819c2cdea45859e1d6bfb4334ef8bbae91e7d520d65804cb36b0c23a` |
+| `valid/command--assistant-browser-action-console.json` | `af95b54dfbcd0dc264894fbf6d4fc1baa920eeec61b33e4a584cf7815ab496a2` |
+| `valid/command--assistant-browser-action-network-errors.json` | `4ee766b294f60e35819755a9be416ddf3e0ebe91fcf95484704c0d6d8020ec1a` |
+| `valid/command--assistant-browser-action-sign-in.json` | `75c87966e205b9e8fc99e322f3d9cdb7d31fdd47c645319a8014b55e13adb318` |
+| `valid/event--assistant-browser-session-state-opened.json` | `c200945e8693f617958698bc195cb5cc96ccd629d7d06b7515da4974159f7772` |
+| `valid/event--assistant-browser-session-state-closed.json` | `67c6b77775945bacf53bece7c244985dbee4329b91b1e3a6e15141c458c21f9b` |
+| `valid/event--assistant-browser-session-state-failed.json` | `36e6dd0441c03763e6794d676f7307fb02ab963585bc969c6216690584a68c88` |
+| `valid/event--assistant-browser-action-result-completed.json` | `a7640de86d514760f3947502753ffff0dbbaf32e2698bbeda3e0648104607009` |
+| `valid/event--assistant-browser-action-result-screenshot.json` | `a829c8bc2ce2e819a6a21f3d8cb88a9b02a2a65160143aba3d3acad862b7aebf` |
+| `valid/event--assistant-browser-action-result-failed.json` | `f6b5f8fc755b74d643878f90c90e36f9e7fd514bb5b7ec60fa71944116a1c79c` |
+| `valid/event--assistant-browser-action-result-sign-in-completed.json` | `dc9aef7d64e8e1fdf64725db8b7bbfd18b979a2a7f19b531b386c1ffdb8acfb3` |
+| `valid/event--assistant-browser-action-result-sign-in-field-invalid.json` | `3225d86b915b3a8977941186b69b1460ac8513390fb61980736848ae65b33045` |
+
+Assistant browser, invalid:
+
+| File | SHA-256 |
+| --- | --- |
+| `invalid/capability-manifest--assistant-browser-partial.json` | `7a1ad748fd67447ecf723370ded6d20a8a263ffcdeeb513d590d786af06a9369` |
+| `invalid/command--assistant-browser-action-open-absolute-url.json` | `3aecb161de2cc18374e991eecd187d4e5ab1d4286ef6c2dfac9b905dbc90ef88` |
+| `invalid/command--assistant-browser-action-open-backslash.json` | `5e65c997ce72fd1cd75ed2196e26da8dfffcae53e8d1bcf17c8491c28efb8a5d` |
+| `invalid/command--assistant-browser-action-open-missing-leading-slash.json` | `c37e3880bce1023dca2a0b9b5c9b4f6147d1d7152ea420154e3da1c32389cb73` |
+| `invalid/command--assistant-browser-action-open-nul.json` | `bc2c00916afc97fc0eb4238bc0562daf8d4bb4a8e880ea107d12f7a3c77aa35d` |
+| `invalid/command--assistant-browser-action-open-path-too-long.json` | `cd7705240cfe4ee5c1b8a9868ab53e90f5347ca183c13e077357884e7ef8f6d6` |
+| `invalid/command--assistant-browser-action-open-protocol-relative.json` | `1d6aa1893d5e76193ecc3524b907aa082aceb97234fb0791be87a814f518955e` |
+| `invalid/command--assistant-browser-action-open-scheme.json` | `b5cc06ae19a3405aab1ac2456854f448bbc393dddbd063ec34e6919f2827cba0` |
+| `invalid/command--assistant-browser-action-sign-in-malformed-password-ref.json` | `131323aeff6081ae271a5ec4a766ff457e4b899eef4e3700ef84656295e57d1e` |
+| `invalid/command--assistant-browser-action-sign-in-password-too-long.json` | `76d31e9c020e3d2494492e1ed0fa0deaa5f93e003b0240422caa0ef84a183fc8` |
+| `invalid/command--assistant-browser-action-sign-in-unknown-key.json` | `87176aa49770c0329052e4905af1526c5493c5504674ea71cc94f36f06c3ab14` |
+| `invalid/command--assistant-browser-action-sign-in-without-credential.json` | `fd2c61ce519a0f86d6e649aceb5ba1f669d1dbadac6e3f77770d3e0153975290` |
+| `invalid/command--assistant-browser-action-sign-in-without-password-ref.json` | `be387ca024a28d1521a1ea975f0b2f4aab96662d51ad283b117afdc4ea282142` |
+| `invalid/command--assistant-browser-action-unknown-kind.json` | `d6852b2ef74e1709a7ffbcbfa2ee55958c3571cb5188fab8704e0e4bd174c308` |
+| `invalid/command--assistant-browser-session-open-foreign-navigation-origin.json` | `27d19818285c345ef3ae37cb99451007a7d0c60eac65a2cb4bf6e1b514e32ef7` |
+| `invalid/event--assistant-browser-action-result-console-too-many-entries.json` | `97f4cf409cc9a3e972e6fd2b9eb28aea55906b31eefff3ff62190fd741af1aa2` |
+| `invalid/event--assistant-browser-action-result-failed-without-code.json` | `b1c233c4cb627855a511c2fde3091577811f0591d67bce335acbad5cd420b970` |
+| `invalid/event--assistant-browser-action-result-free-text.json` | `496b0a9b1e6731cf88ac2346df46ca354f94be50818ebf163a7e7d1aba33f8ce` |
+| `invalid/event--assistant-browser-action-result-network-errors-too-large.json` | `b9092c811bc2881f8ee3de8f37e4ce5aeb30c4aea8dfbcf8a1c973e676a4c4bf` |
+| `invalid/event--assistant-browser-action-result-screenshot-too-large.json` | `76ef016d709c70e00a1e9610ad6fe2ba67a4ae0fb152f19e6b61c5f8e4e7c615` |
+| `invalid/event--assistant-browser-action-result-snapshot-too-large.json` | `5bb3d16aa63c2e694ca11f85b5164bd75714a5d3149873ab82c0c099e3c00834` |
+| `invalid/event--assistant-browser-session-state-opened-without-profile-fresh.json` | `b051f0dbe62e6379a8d93aa347fbe6a153ee26f211ce53b1b918c9ff4ba4532f` |
+
+The app's list of these fixtures and its accept and reject test: `src/server/runner-protocol/v1/fixtures/assistant-browser-fixtures.test.ts`. Masking reference implementation and tests to transcribe for REQ-30 to REQ-33: `src/server/assistants/runner-browser/policies/{utf8-code-point,source-mapped-bytes,decode-browser-escapes,literal-byte-matcher,browser-value-variants,browser-value-redactor,redact-browser-text}.ts` and their `.test.ts` files (about 560 lines of source, 740 of tests).
+
+## Slices, order and size
+
+Each slice is committed and reviewed separately, leaves every gate green, and changes nothing observable for an existing deployment, because both features stay unadvertised until their gate (REQ-01 for PBD, REQ-64 for the browser) is met.
+
+| Order | Slice | IDs | Owned paths (new unless noted) | Size estimate | Risk |
+| --- | --- | --- | --- | --- | --- |
+| 1 | S1 PBD | REQ-01 to REQ-13 | `api/runner/v1/preview_blueprint_draft*.go`, `api/runner/v1/testdata/preview_blueprint_draft_v1*`; `internal/previewdraft/` (detector, credential detector, validator, parsers for `package.json`, Dockerfile, compose, `.env*`); `internal/repo/preview_draft_sources.go`; `internal/daemon/preview_blueprint_draft_command.go`; changed: `api/runner/v1/protocol_features.go`, `internal/capability/capability.go`, `internal/config/` (new key), `internal/daemon/daemon.go`, `internal/daemon/command_receipt.go` | 2,500 to 3,500 lines including tests; standard to complex | critical |
+| 2 | S2 browser protocol | REQ-20 to REQ-24 | `api/runner/v1/assistant_browser*.go`, `api/runner/v1/testdata/assistant_browser_v1/`; changed: `api/runner/v1/capability.go`, `internal/daemon/command_receipt.go`, `internal/daemon/daemon.go` (dispatch to a handler that rejects `unsupported_command` until S4) | 1,200 to 1,800 lines; standard | critical |
+| 3 | S3 masking | REQ-30 to REQ-33 | `internal/browsermask/` | 1,200 to 1,700 lines; standard | critical |
+| 4 | S4 engine and lifecycle | REQ-40 to REQ-45 | `internal/cdp/` (pipe transport, typed methods), `internal/assistantbrowser/` (launcher, profile, proxy, policy, session manager), `internal/daemon/assistant_browser_command.go`, `internal/config/assistant_browser.go` | 2,500 to 3,500 lines; complex | critical |
+| 5 | S5 actions | REQ-50 to REQ-57 | `internal/assistantbrowser/actions/` (one file per action kind), snapshot renderer, buffers, result builder | 2,000 to 3,000 lines; complex | critical |
+| 6 | S6 sign-in and release | REQ-60 to REQ-66 | `internal/assistantbrowser/actions/sign_in.go`, masking integration, capability gate, `internal/doctor/` check, docs, `CHANGELOG.md`, `packaging/release-version`, `internal/daemon/daemon.go` (`Version`), `docs/development/release-0.5.4.md` | 1,000 to 1,500 lines; standard | critical |
+
+Why PBD first: it is independent of the browser, reuses proven scan code, has the most precise frozen vectors, and unblocks the app's PBD S5 live check. S2 and S3 are pure, testable without a browser and can be built in parallel by two implementers with disjoint paths (S2 touches `command_receipt.go`; S3 touches nothing shared). S4 to S6 are sequential.
+
+Implementation plan per slice (test first in every step):
+
+- [x] S1 (`done`; reviewed 8 December 2026, see "S1 review"): copy and pin vectors and fixtures (REQ-13) → Go types and strict wire validation, digest (REQ-02) → credential detector against `credential_detector` vectors plus D-14 cases (REQ-10) → draft and findings validator against `drafts`, `findings`, `command_grammar` (REQ-12) → tree reader on the scan Git runner (REQ-06 to REQ-08) → parsers and detector (REQ-09, REQ-11) → daemon handler, admission, journal, single result (REQ-03 to REQ-05) → capability token and configuration (REQ-01) → `sh scripts/check.sh` → `review_ready`.
+- [ ] S2: copy and pin fixtures (REQ-23) → capability fields and order test (REQ-20) → command validators (REQ-21) → event validators (REQ-22) → journal redaction and resend digest (REQ-24) → checks → `review_ready`.
+- [ ] S3: port with transcribed tests module by module in the app's order (code points, source map, decoder, matcher, variants, redactor, text redaction) → cost test → fail-closed → checks → `review_ready`.
+- [ ] S4: CDP pipe transport with a fake peer → launcher flags and environment → profile lifecycle and start sweep → host matcher and loopback proxy → Fetch interception → open, close, deadline, crash, resend, sequence → real-Chromium tests → checks → `review_ready`.
+- [ ] S5: ref registry and snapshot renderer → each action kind → buffers and error mapping → result builder with D-09 order and the REQ-22 validator → no-token sentinel → real-Chromium tests → checks → `review_ready`.
+- [ ] S6: `sign_in` refusal table → fill → masker wiring for every field → sentinel proof → advertising gate and doctor → docs, CHANGELOG, version 0.5.4 → full checks → `review_ready`.
+
+## Verification plan and results
+
+Commands (runner worktree root, Go toolchain from `go.mod`):
+
+| Command | For | Result |
+| --- | --- | --- |
+| `go test -race ./api/runner/v1/...` | REQ-02, REQ-04, REQ-10, REQ-12, REQ-13, REQ-20 to REQ-23 | S1: passed 8 December 2026 (race; coverage 88.3%) |
+| `go test -race ./internal/previewdraft/... ./internal/repo/... ./internal/capability/... ./internal/config/...` | S1 | passed 8 December 2026 with `-race`, together with `./internal/remoteconfig/... ./internal/validation/... ./cmd/meltora-runner/...`. Coverage: previewdraft 98.4%, repo 86.9%, validation 88.7%, capability 93.1% |
+| `go test -race ./internal/browsermask/...` | S3 | not run |
+| `go test -race ./internal/cdp/... ./internal/assistantbrowser/...` | S4, S5, S6 (fake CDP) | not run |
+| `MELTORA_RUNNER_REAL_CHROMIUM=<path> go test -race -run Real ./internal/assistantbrowser/...` | REQ-66 | not run |
+| `go test -race ./internal/daemon/...` | REQ-03 to REQ-05, REQ-24, REQ-43 to REQ-45, REQ-56, REQ-63 | S1: passed 8 December 2026 with `-race` (333 s). Draft handler functions are 67% to 100% covered. |
+| `sh scripts/check.sh` (format, vet, test, govulncheck, gosec) | every slice | S1: `format names vet vuln sec` passed 8 December 2026. The `test` step was replaced by `heavy go test -count=1 ./...` (61 packages ok) plus `-race` over the touched packages. |
+| `go test -coverpkg=./... -coverprofile=coverage.out ./... && go tool cover -func=coverage.out` | coverage ≥ 80% for new packages | not run |
+| `sha256sum` of each copied file against the app path | REQ-13, REQ-23 | S1: passed 8 December 2026. The vectors and 12 of 12 fixtures equal the app files at `63e0d0baa`. |
+| App side, read only: `pnpm previews:blueprint-draft-vectors:check` in the app worktree | proves the copied PBD vector file is the app's current one | passed 8 December 2026 at `63e0d0baa` ("is current") |
+
+There is no app-side Go interop test for these contracts; conformance is the runner's tests over the pinned copies. Live checks on the local stack (app PBD S5, browser V-LIVE) are the master's after release and are out of this record's verification.
+
+## Risk register
+
+- **Repository content (S1).** A malicious repository targets Git (hooks, filters, config) and the parsers (YAML bombs, deep JSON, huge files). Controls: D-02 no working tree, fixed Git options, bounded output, alias and depth limits, file limits, REQ-06 to REQ-08 tests.
+- **Secret copying (S1).** `.env*` and compose values, credential-like strings. Controls: keys only, detector port with vectors, sweep, D-14, sentinel scans of events, journal and logs.
+- **Browser compromise (S4).** Untrusted pages run JavaScript in a real Chromium. Controls: Chromium sandbox mandatory, pipe instead of a debugging port, scrubbed environment, per-session profile, process group kill, popups, downloads, dialogs and permissions off. Residual: the browser parent process runs as the runner user (OQ-02).
+- **Egress (S4).** Pages try to reach other hosts, exfiltrate through DNS, WebRTC, QUIC or service workers. Controls: two layers (D-12), QUIC and non-proxied UDP off, DNS prefetch off, deny by default. Residual: DNS resolution of allowed hosts goes through the proxy host's resolver only.
+- **Token and credential leakage (S2, S5, S6).** Journal, logs, panics, support bundles, reported paths and page echoes. Controls: D-06 memory-only commands, D-09 mask before truncate, masker includes the token, REQ-24 and REQ-63 sentinel scans.
+- **Masking divergence (S3).** A weaker port leaks; a different over-redaction changes results. Controls: transcribed app test cases, documented derived values and gaps kept identical, cost test. The app redacts again (REQ-47), but the runner does not rely on it.
+- **Detector divergence (S1).** RE2 versus JavaScript semantics. Controls: dialect rules (a) to (d), D-14, vectors. A divergence loses a draft but never stores a credential, because the app re-runs the sweep.
+- **Operational.** Chromium availability and sandbox support differ per distribution (AppArmor restrictions on unprivileged user namespaces on recent Ubuntu). Controls: advertise only after a successful probe; doctor names the failing step.
+
+## 14-R and 15-R
+
+Measured on 8 December 2026; both are **deferred** to separate runner tickets.
+
+- **14-R (assistant model steps, app `org-assistants-subscriptions.md`).** Not fully specified: the app contract says the exact CLI flags for disabling the built-in tools of `claude` and `codex`, setting the system prompt and stopping after the first tool request "are not verified and belong to 14-R". The runner has none of it today (no `assistant_model_step*` fields in `api/runner/v1/capability.go`, no command, no event). It needs non-interactive CLI runs in an empty directory with the customer's login, the offered tools through `internal/mcpbridge`, refusal of built-in file, shell and web tools per CLI version, progress and result events, cancel within 2 s and failure mapping. Estimate: 3 to 4 slices, complex, critical (customer subscription logins and tool authority), plus a research step per CLI. Frozen inputs exist (`fixtures/valid/*assistant-model-step*`, 4 files; `fixtures/invalid/*assistant-model-step*`, 6 files).
+- **15-R (hosted preview stop and start, app `org-assistants-preview-leases.md`).** Fully specified (REQ-12, D-02 to D-05; vectors `src/server/previews/hosting/test-support/hosted-preview-stop-start-v1-vectors.json` with `stop-request`, `stop-result-succeeded`, `start-request`, `start-result-passed`, `start-result-failed-check`), but not small: two new lifecycle actions on the hosted lifecycle authority (`internal/daemon/preview_hosted_lifecycle_command.go`, 235 lines; `internal/previewhost/docker.go`, 622 lines), container stop and start that keeps volumes, network and route registration, re-running the blueprint's required checks with signed per-check observations, capability actions, and real Docker tests. Estimate: 1 to 2 slices, standard, critical (signed readiness and container control). Independent of 16-R; can follow 0.5.4 as its own release.
+
+## Open questions
+
+Decided, not open: release 0.5.4 built alone on `feat/runner-16r` (D-01). OQ-01, OQ-02 and OQ-04 were answered by the master on 8 December 2026 (D-15); OQ-03 remains information only.
+
+- **OQ-01 v0.5.3 tag.** `origin/main` carries the v0.5.3 changes (`CHANGELOG.md` "Unreleased / v0.5.3") but `packaging/release-version` is still `0.5.2` and there is no `v0.5.3` tag. S6 assumes 0.5.3 is released from `main` before 0.5.4 and adds a separate `v0.5.4` section. If 0.5.3 is never tagged on its own, S6 instead renames the unreleased section to `v0.5.4` and merges both lists. Affects only S6.
+- **OQ-02 Browser OS user (D-10).** The Chromium parent process runs as the runner's OS user, protected by Chromium's renderer sandbox and a scrubbed environment. A browser-process exploit would reach what that user can read (runner identity key, journal). Running the browser as a separate unprivileged user, or in a container, is stronger and costs packaging work (a new system user and sudoers-free launch, or a new image). The plan proceeds with D-10 unless the master asks for the stronger option before S4; the stronger option would add about one standard slice to S4.
+- **OQ-03 Information only (D-14).** The app's dialect notes (a) to (d) omit JavaScript `\s` versus RE2 `\s`. The runner implements the JavaScript class. No app change is proposed; the master may want the app record to mention it for other runner ports.
+- **OQ-04 Release grouping.** The plan releases PBD and the browser together in 0.5.4 (D-01). If S4 to S6 take long, S1 alone could be released earlier as 0.5.4 and the browser as 0.5.5; this changes only S6's version step. The plan keeps one release unless the master says otherwise.
+
+## Implementation report
+
+### S1 implementation
+
+Status: `review_ready` (8 December 2026, `develop-implementer`, Opus 5.5). Not committed. Every step was written test-first; each red run below failed before the code it names existed.
+
+Red and green evidence, in build order:
+
+| Step | REQ | Tests | Red | Green |
+| --- | --- | --- | --- | --- |
+| Pins, types, digest, ids, wire shape, `JSON.stringify` length | REQ-02, REQ-13 | `api/runner/v1/preview_blueprint_draft_test.go` | build failed, undefined symbols | 8 passed |
+| Strict command, result, draft, findings and command-grammar validators; every vector section and the 12 fixtures; credential detector cases | REQ-02, REQ-04, REQ-10, REQ-12 | `internal/validation/preview_blueprint_draft_test.go` | undefined symbols | 244 passed |
+| Tree selection (depth, skipped directories, allowlist, `bun.lockb` presence, symlinks, oversize, bad paths, 201 files, 4 MiB + 1) | REQ-07, REQ-08 | `internal/previewdraft/tree_test.go` | undefined `SelectTree` | 3 passed |
+| Git reader on the scan transport with a hostile local origin (hooks, `core.hooksPath`, filter driver, fsmonitor, submodule, LFS pointer: no marker; temp directory gone), read deadline mid-read, failures, SHA-256 origin | REQ-06, REQ-08 | `internal/repo/preview_draft_sources_test.go` | undefined symbols | 6 passed |
+| Parsers (JSON depth 32, YAML aliases, tags, size), Dockerfile, compose, `.env*`, detector, sweep repairs, bounds, sanitization; property test that every detector output passes the validator | REQ-08 to REQ-12 | `internal/previewdraft/*_test.go` | undefined symbols | 34 passed plus the property test |
+| Capability token gate and signed payload | REQ-01 | `internal/capability/preview_blueprint_draft_test.go` | undefined field `PreviewBlueprintDraft` | 107 passed in the package |
+| Configuration key in `config.yaml`, `runner.local.yaml` and the merge | REQ-01 | `internal/config/preview_blueprint_draft_test.go`, `internal/remoteconfig/preview_blueprint_draft_test.go` | undefined symbols | 359 passed across both packages |
+| `configure` keeps the local option | REQ-01 | `cmd/meltora-runner/configure_preview_blueprint_draft_test.go` | "configure dropped the saved preview blueprint draft option" | 11 passed (with the preview hosting tests) |
+| Daemon: boundary, refused commands, option off, platform, admission on the shared scan slot, one validated result, replay, content conflict, restart, uncertain recovery, failure-code table, stop, pause, cancel, lease deadline, clamping, sentinel scan of events, journal files and debug logs, capability publication | REQ-01, REQ-03 to REQ-05, REQ-09 | `internal/daemon/preview_blueprint_draft_command_test.go` | `go vet`: undefined `previewBlueprintDraftReadFunc`, `validatePreviewBlueprintDraftCommandBoundary` and the other handler symbols | 44 tests and subtests passed; `-run 'PreviewBlueprintDraft\|AgentConfigScan'` 110 passed |
+
+Per requirement:
+
+| ID | Status | Evidence |
+| --- | --- | --- |
+| REQ-01 | implemented, one deviation | Detector table (off by default; on with 0, nil, 1, 2 repositories; on without git), sorted and unique token, signature verifies; daemon publishes the token only when enabled. Deviation 1 below (digest). |
+| REQ-02 | implemented | Vectors (`commands`, `command_digests`) and the 4 command fixtures; daemon refusals (digest mismatch, limits differ, unknown authority, limits and payload fields, uppercase request id, wrong envelope id) are `rejected` `invalid_command` with no read and no event. |
+| REQ-03 | implemented | Option off and non-Linux/macOS platform `unsupported_command`; expired and 11-minute leases `lease_rejected`; paused, draining, job, proposal, running scan give `runner_paused`, `runner_draining`, `runner_busy`; unknown repository `repository_unavailable` with no read; journal command record has no `provider_credential`; same id with other content is `journal.ErrCommandContentConflict` and is not read again; replay after a stored result sends no second event. |
+| REQ-04 | implemented | Result id `preview-blueprint-draft-result-<request_id>`, authority echoed, `command_message_id`, `observed_at` ≤ lease, late success clamped to `failed` `deadline_exceeded`; the runner validates its own event; event fixtures and `results` vectors. |
+| REQ-05 | implemented | Failure table in the daemon test (every code, GitHub and non-GitHub origins); results carry no transport diagnostic or token. |
+| REQ-06 | implemented | Hostile local origin integration test; no working tree; temp directory removed. |
+| REQ-07 | implemented | Synthetic tree and local origin tests. |
+| REQ-08 | implemented | 201 files, 4 MiB + 1, read deadline, JSON depth 33, alias bomb, custom tag, oversize YAML. |
+| REQ-09 | implemented | Env mapping table; sentinel test over events, every state-dir file and a debug `slog` handler. |
+| REQ-10 | implemented | `credential_detector` vectors and the D-14 runner-own cases; sweep table. |
+| REQ-11 | implemented | Fixture-repository detector tests named in the contract. |
+| REQ-12 | implemented | `drafts`, `findings`, `command_grammar` vectors; property test. |
+| REQ-13 | implemented | Pin test plus `sha256sum`: vectors `9b3807e4…69fb3` equal to the app file at `63e0d0baa`; 12 of 12 fixtures equal to `src/server/runner-protocol/v1/fixtures/`. |
+
+Changed paths.
+
+New:
+
+- `api/runner/v1/preview_blueprint_draft.go` and `_test.go`
+- `api/runner/v1/testdata/preview_blueprint_draft_v1_vectors.json`
+- `api/runner/v1/testdata/preview_blueprint_draft_v1/` (12 fixtures)
+- `internal/validation/preview_blueprint_draft_authority.go`, `_content.go`, `_finding.go`, `_tree.go` and `preview_blueprint_draft_test.go`
+- `internal/previewdraft/` (tree, JSON, YAML, package, Dockerfile, compose, env, services, sweep, draft, with tests)
+- `internal/repo/preview_draft_sources.go` and `_test.go`
+- `internal/capability/preview_blueprint_draft.go` and `_test.go`
+- `internal/config/preview_blueprint_draft.go` and `_test.go`
+- `internal/remoteconfig/preview_blueprint_draft_test.go`
+- `internal/daemon/preview_blueprint_draft_command.go`, `preview_blueprint_draft_recovery.go` and `preview_blueprint_draft_command_test.go`
+- `cmd/meltora-runner/configure_preview_blueprint_draft_test.go`
+
+Changed:
+
+- `api/runner/v1/jobs.go`: the `preview_blueprint_draft` payload field.
+- `internal/capability/capability.go`: the detector option.
+- `internal/config/config.go`: the key.
+- `internal/remoteconfig/local.go` and `merge.go`: the local key and its merge.
+- `cmd/meltora-runner/configure_command.go`: keep the saved block.
+- `internal/repo/scan_snapshot.go`: `scanPinnedOrigin` is shared with the draft reader.
+- `internal/daemon/agent_config_scan_command.go`: `beginAgentConfigScanSlot` and `endAgentConfigScanSlot` are shared by scan and draft; scan behavior is unchanged.
+- `internal/daemon/command_receipt.go`: the strict draft wire check runs before the struct decode, and the draft field is refused on other commands.
+- `internal/daemon/daemon.go`: dispatch, boundary and capability input.
+- `docs/configuration.md`: the option.
+
+Decisions and deviations for the reviewer:
+
+1. **REQ-01 digest.** The runner configuration digest is the dashboard delivery digest. `preview_blueprint_draft` is host-local, like `preview_hosting`, so it cannot change that digest without changing the delivery protocol. Instead, the test proves that the signed manifest payload digest changes when the option changes and that the signature verifies. Open question Q-S1-1.
+2. **No `configure` flag.** The option is set by editing `runner.local.yaml` or `config.yaml` (documented); `configure` keeps it. A `--preview-blueprint-draft on|off` flag is a follow-up.
+3. **Validators location.** The validators live in `internal/validation` (next to the other protocol validators) rather than `internal/previewdraft`. The credential detector reuses, unchanged, the existing Go port in `internal/validation/preview_blueprint_v1.go`. That port already uses the JavaScript `\s` class (D-14). The `credential_detector` vectors and the U+00A0, U+2028 and U+FEFF cases run against it.
+4. **Size check.** The 32,768-byte check uses the existing preview blueprint canonical JSON writer. Its byte length matches `JSON.stringify` (`TestPreviewBlueprintDraftJSONByteLengthUsesJavaScriptStringify`). It is therefore exact, rather than the stricter Go encoder length that the contract allowed.
+5. **SHA-256 commits.** A commit id that is not 40 lowercase hex characters (a SHA-256 repository) gives `failed` `checkout_failed`, because the result validator accepts only 40-character commit ids.
+6. **Lenient parsing.** A malformed `package.json` or compose file is ignored (no draft from it, no failure). A depth or alias limit, or a non-core YAML tag, still gives `limit_exceeded`.
+7. **Detection details the contract leaves open.**
+   - The first matching candidate script is used per slot.
+   - Service names are sanitized to lowercase `[a-z0-9-]`, trimmed, and deduplicated with a numeric suffix.
+   - Caps: 8 services, 128 env keys, and 64 findings kept by priority (`needs_human`, `unpinned_image`, `secret_value_not_copied`, `default_value`, `detected`).
+   - Env files are read in the order `.env.example`, `.env.sample`, `.env.template`; compose files in the order `compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`.
+   - A compose service with `build` is the app.
+   - A repository with only an env file drafts an app with env only.
+   - A tie between two `package.json` files at the same depth gives `{schema_version: 1}` plus `needs_human`.
+8. **Credential-like path.** A credential-like `source_path` segment that the sweep cannot repair gives `limit_exceeded`, following the REQ-10 "any other match" rule. Open question Q-S1-2.
+9. **Shared scan slot (D-04 d).** The draft holds the scan's cancel slot, active-command set and wait group. Emergency stop, pause, job admission, update drain, proposal admission and shutdown therefore stop or wait for it without new code paths.
+10. **Validator order.** Some validator helpers were written slightly ahead of their vector tests, within the same red/green step.
+
+Verification run on 8 December 2026:
+
+- `gofmt -l .`: empty.
+- `go vet ./...` and `GOOS=darwin go vet ./...`: clean.
+- `sh scripts/check.sh format names vet vuln sec`: passed. govulncheck: 0 reachable vulnerabilities. gosec: no findings.
+- `~/.local/bin/heavy go test -count=1 ./...`: 61 packages ok, 0 failures. The full output was kept in the session scratchpad.
+- `heavy go test -race -count=1` over `api/runner/v1`, `previewdraft`, `repo`, `capability`, `config`, `remoteconfig`, `validation`, `daemon` and `cmd/meltora-runner`: all passed.
+- Coverage: previewdraft 98.4%, repo 86.9%, validation 88.7%, capability 93.1%, `api/runner/v1` 88.3%.
+- `check.sh test` (race over the whole repository, 40-minute budget) was not run in full. Race was run over the touched packages instead.
+
+Open questions:
+
+- **Q-S1-1.** Should REQ-01's "changes the runner configuration digest" be read as the signed manifest digest? Making a host-local key change the delivery digest would be a protocol change.
+- **Q-S1-2.** Is `limit_exceeded` the intended outcome for an unrepairable credential-like path in a finding, rather than dropping the finding?
+
+## Reviewer requirement review
+
+### S1 review
+
+Reviewed 8 December 2026 by a fresh `develop-reviewer` (Opus 5.5).
+
+- **Scope.** The uncommitted S1 tree on `feat/runner-16r`, against:
+  - the S1 contract;
+  - the app record `docs/development/preview-blueprint-draft.md`: runner items 1 to 12, PBD-01 to PBD-05, and S3-D11;
+  - the app's vectors and fixtures at `63e0d0baa`, which win over both records.
+- I did not change any product code.
+
+**App validators on runner output.**
+
+- *Method.* A scratch overlay test (`go test -overlay`, not committed) sent 23 scenarios through `Daemon.OnCommand`. It saved the stored result envelope bytes from the journal.
+- *Scenarios.*
+  - The REQ-11 fixture list.
+  - A credential-like env key, image tag, working directory and service name.
+  - Unicode and U+2028 directory names.
+  - 140 env keys, and a compose file with 12 services.
+  - A final Dockerfile stage built from an earlier stage alias.
+  - A real local Git origin containing:
+    - symlinks to `/etc/passwd`;
+    - a `package.json` at depth 4;
+    - `node_modules/x/Dockerfile`;
+    - an `.env.example` holding the live sentinel.
+- *Check.* A scratch `tsx` script in the app worktree ran each envelope through the app's `parseEnvelope`, `previewBlueprintDraftResultEventSchema` and `checkPreviewBlueprintDraftBoundary`.
+- *Result.*
+  - **23 of 23 envelopes pass**, with 0 failures, and no envelope carries a sentinel.
+  - The real-Git result read 5 files, skipped 2 symlinks, and never read the depth-4 or `node_modules` entry.
+  - It mapped `DATABASE_URL` to `postgres_url`, reported `secret_value_not_copied`, and copied no value.
+
+**REQ-13 copies.**
+
+- `pnpm previews:blueprint-draft-vectors:check` reports "is current".
+- The vectors SHA-256 equals `9b3807e4…6e69fb3`.
+- `cmp` shows that all 12 fixtures are byte-identical to the app files.
+
+**Checks.** `gofmt -l .` is empty. The vet, test and `check.sh` results are under "S1 review check run" below.
+
+| ID | Status | Source | Evidence |
+| --- | --- | --- | --- |
+| REQ-01 | implemented | `internal/capability/preview_blueprint_draft.go` (`withPreviewBlueprintDraftFeature`: needs the option, the scan transport and repositories; output sorted). `internal/config/preview_blueprint_draft.go` (off by default). `remoteconfig` local and merge. `cmd/meltora-runner/configure_command.go` keeps the option. `daemon.publishCapability`. | The capability table and signature tests. `TestPreviewBlueprintDraftCapabilityIsPublishedOnlyWhenEnabled`. Config tests for off by default and for loading. `TestConfigureKeepsTheLocalPreviewBlueprintDraftOption`. The digest clause is decided in the Q-S1-1 ruling below. |
+| REQ-02 | implemented | `api/runner/v1/preview_blueprint_draft.go`. `internal/validation/preview_blueprint_draft_authority.go`. `validatePreviewBlueprintDraftWireFields`, called in `decodeCommandPayload`. | The `commands` and `command_digests` vectors, and the fixture tests. `TestPreviewBlueprintDraftRefusedCommandIsInvalidWithoutAnEvent` covers a digest mismatch, differing limits, unknown authority, limits and payload fields, an uppercase id and a wrong envelope id. Each is `rejected` `invalid_command`, with no read and no event. |
+| REQ-03 | implemented | `beginAgentConfigScanSlot`. `completePreviewBlueprintDraftCommand`. The receipt and content digest in `daemon.OnCommand`. | `OptionOffIsUnsupported`, the unsupported-platform test and `AdmissionSharesTheScanSlot` (paused, draining, job, proposal, scan, expired lease, lease more than 10 minutes ahead). The failure-code table maps an unknown repository to `repository_unavailable`. Also: the replay and conflict test, `RestartAfterTheResultSendsNoSecondEvent`, and a check that the journal holds no `provider_credential`. |
+| REQ-04 | implemented | `previewBlueprintDraftResultEvent` (echoes the authority, clamps to the lease, falls back after validation). `internal/validation/preview_blueprint_draft_*.go`. | The `results` vectors. 2 valid and 6 invalid event fixtures. The round-trip test. `SendsOneValidatedResultAndReplayIsANoOp`. The stop, pause and shutdown subtests each see exactly 1 event, and the late-success clamp holds. All 23 runner envelopes pass the app schema. |
+| REQ-05 | implemented | `previewBlueprintDraftReadFailure`. `endAgentConfigScanSlot`. | `FailureCodes`. `StopPauseCancelAndDeadline`: stop and pause give `stopped`, shutdown gives `interrupted`, and the lease gives `deadline_exceeded`. Logs carry only the id, and the no-secret test finds no sentinel in debug logs. Every emitted code is in the app's closed list, and the app schema accepts the failed envelopes. |
+| REQ-06 | implemented | `internal/repo/preview_draft_sources.go`: a bare `--depth=1` clone with `--template=` and a pinned fetch, then only `ls-tree` and `cat-file`, with the fixed options of `runScanGit`. The temp directory is removed by `defer`. | `TestReadPreviewDraftSourcesRunsNothingFromAHostileOrigin` covers hooks, an included `hooksPath`, a filter driver with `required`, an LFS pointer, a submodule gitlink, fsmonitor and a build script. No marker exists afterwards, the temp directory is gone, and no `checkout`, `submodule` or `lfs` command ran. Separate tests cover a global template and filter set through `GIT_CONFIG_COUNT`, a deadline that expires mid-read, and cleanup after failures. |
+| REQ-07 | implemented | `internal/previewdraft/tree.go` (`SelectTree`) | Tree unit tests for the allowlist, depth, skipped directories and malformed records. The hostile-origin integration test covers a link to `/etc/passwd`, a parent link and a link loop (4 symlinks skipped), a 262,145-byte blob and a gitlink (2 files skipped), depth 4, and `bun.lockb` as presence only. My real-Git scenario agrees. |
+| REQ-08 | implemented | The `SelectTree` limits, `json.go`, `yaml.go` and the 30 s `ReadDeadline` | Tests for an alias bomb, custom tags, document bounds, 33-level JSON, 201 files, 4 MiB + 1 byte and the read deadline. `DraftLimitsPropagate` gives `limit_exceeded`. |
+| REQ-09 | implemented | `envfile.go` keeps keys only. `env.go` holds the mapping. Compose `environment` is never read. | The mapping and generator-prerequisite tests. `LeavesNoSecretInEventsJournalOrLogs` checks the event, the stored event, all state-directory bytes and debug `slog` output. The property test checks for the sentinel. |
+| REQ-10 | implemented | The detector port and `sweep.go`, plus the sweep in the final validator | 54 `credential_detector` vectors. The JavaScript `\s` test (D-14). `TestDraftSweepRepairs`. Runner output confirms each sweep outcome: a credential-like env key is dropped with its findings; a credential-like tag falls back to `needs_human`; a credential-like working directory gives `needs_human`; a credential-like service name gives `limit_exceeded`. |
+| REQ-11 | implemented | `draft.go`, `package.go`, `dockerfile.go`, `services.go`, `compose.go` | The `previewdraft` draft tests cover each REQ-11 fixture scenario. My 23 scenarios gave the expected drafts. For example: the pnpm root app gives 8 services with `unpinned_image` and `needs_human` fallbacks; `apps/my app` omits `working_directory` and reports `needs_human`; a tie gives `{schema_version:1}` with `needs_human`; an empty repository gives `nothing_detected`. |
+| REQ-12 | implemented | `internal/validation/preview_blueprint_draft_content.go`, `_finding.go`, `_tree.go` | The `drafts` (39), `findings` (40) and `command_grammar` (29) vectors. The property test shows that every detector output validates. A draft that fails validation becomes `limit_exceeded` and is not sent. |
+| REQ-13 | implemented | `api/runner/v1/testdata/…` | The pin test, plus `sha256sum` and `cmp` against the app files at `63e0d0baa`. The app's vector check reports "is current". |
+
+#### Rulings
+
+**Q-S1-1: accepted.**
+
+- App item 1 asks for only two things: a runner config option that is off by default, and the token "published in the signed capability manifest". This record added the "changes the runner configuration digest" clause itself.
+- `runner_configuration_digest` is the digest the app computes over dashboard-delivered configuration.
+- `preview_blueprint_draft` is host-local and merged from the local file, like `preview_hosting`. Adding it to that digest would be a protocol change.
+- Turning the option on or off changes the signed manifest bytes, and so its signature and digest. `TestPreviewBlueprintDraftTokenIsCoveredByTheManifestSignature` covers this.
+- REQ-01 holds under that reading. The planner should reword the clause at the next edit of this record.
+
+**Q-S1-2: `limit_exceeded` is correct.**
+
+- The sweep in app item 7 says "any other match fails the command with `limit_exceeded`, never a partial result".
+- S3-D11 makes only the working directory an extra repairable field.
+- Dropping the finding silently would hide a detected field from the person.
+
+**Deviation 2 (no configure flag): accepted for REQ-01.**
+
+- The app asks for "a runner config option, default off".
+- The YAML key `preview_blueprint_draft.enabled` meets that:
+  - It is documented in `docs/configuration.md`.
+  - It survives `meltora-runner configure`, as the test above shows.
+  - Remote merge does not overwrite it.
+- A `--preview-blueprint-draft` flag would be a follow-up, not a requirement.
+
+#### Non-blocking notes
+
+These are follow-ups. None of them breaks the contract.
+
+1. With no lockfile, `install` is `npm ci`, which fails without `package-lock.json`. This follows app item 8 literally. A different fallback needs an app rule change first.
+2. `DATABASE_URL` maps to `postgres_url` whenever there is a service with the `database` role, including MySQL and MariaDB. This follows app item 7.
+3. A final Dockerfile stage built `FROM` an earlier stage alias gives no `/app/image` finding. Item 11 does not require one, but a `needs_human` finding would be more helpful.
+4. A tree listing over 16 MiB (`MaxTreeBytes`) gives `limit_exceeded`. That is reasonable, but the contract does not name this limit, so this record should.
+5. If the final event validation or the send fails, `completePreviewBlueprintDraftCommand` returns without finishing the receipt.
+   - On the next delivery or restart, the command takes the uncertain path and sends `interrupted`.
+   - This is safe, and recorded here for awareness only.
+6. `repository_credential_unavailable` and `repository_access_denied` are only produced for GitHub origins, the same as the scan path.
+7. A credential-like segment in the working directory usually also appears in other findings' `source_path`, so the S3-D11 repair rarely saves the draft.
+   - The outcome is then `limit_exceeded`, as in the scenario `credential-workdir-with-scripts`.
+   - The repair helps only when the other findings point at root files, for example a root lockfile.
+8. Compose YAML that `yaml.v3` cannot parse is ignored, like malformed JSON. One example is a raw U+2028 inside a double-quoted key. This can produce `nothing_detected`.
+9. The "same id, different content" test checks two things: that the journal returns `journal.ErrCommandContentConflict`, and that the repository is not read again. It does not check the `command_conflict` ack reason through `OnCommand`. That reason comes from the shared receipt path, which earlier slices cover.
+
+S1 review check run (8 December 2026, reviewer):
+
+- `gofmt -l .` printed nothing. `go vet ./...` was clean.
+- `heavy go test -count=1` over `api/runner/v1`, `previewdraft`, `validation`, `repo`, `capability`, `config`, `remoteconfig`, `cmd/meltora-runner` and `daemon`: all 9 packages ok (`daemon` took 236.6 s).
+- `sh scripts/check.sh format names vet vuln sec` passed. govulncheck found 0 reachable vulnerabilities, and gosec reported no findings.
+
+**S1 verdict: `done`.** All 13 requirements are implemented and verified.
+
+## Review findings and repair
+
+S1: no blocking findings. A repair pass is not needed (repair attempt 0).
+
+## Completion
+
+- Decision: not complete.
+- Remaining parent-feature work: 14-R and 15-R (separate runner tickets); app PBD S5 live check and browser V-LIVE after the 0.5.4 release.
