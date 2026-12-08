@@ -238,6 +238,13 @@ func TestAssistantBrowserManagerExistsOnlyWhenEnabledAndSweepsLeftovers(t *testi
 	}
 }
 
+func TestAssistantBrowserManagerExecutesActions(t *testing.T) {
+	cfg := config.Config{StateDir: t.TempDir(), AssistantBrowser: config.AssistantBrowserConfig{Enabled: true, ChromiumPath: "/usr/bin/chromium", MaxSessions: 1}}
+	if mc := assistantBrowserManagerConfig(cfg, t.TempDir(), slog.New(slog.DiscardHandler), func(any) {}); mc.ExecuteAction == nil {
+		t.Fatal("the manager has no action executor")
+	}
+}
+
 func TestAssistantBrowserUnsafeProfileRootDisablesTheManager(t *testing.T) {
 	stateDir := t.TempDir()
 	if err := os.Symlink(t.TempDir(), filepath.Join(stateDir, assistantbrowser.ProfileRootName)); err != nil {

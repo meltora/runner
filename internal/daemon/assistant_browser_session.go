@@ -21,12 +21,13 @@ type assistantBrowserSessions interface {
 
 func assistantBrowserManagerConfig(cfg config.Config, tempRoot string, logger *slog.Logger, emit func(any)) assistantbrowser.Config {
 	return assistantbrowser.Config{
-		ChromiumPath: cfg.AssistantBrowser.ChromiumPath,
-		MaxSessions:  cfg.AssistantBrowser.MaxSessions,
-		ProfileRoot:  filepath.Join(cfg.StateDir, assistantbrowser.ProfileRootName),
-		TempRoot:     tempRoot,
-		Emit:         emit,
-		Logger:       logger,
+		ChromiumPath:  cfg.AssistantBrowser.ChromiumPath,
+		MaxSessions:   cfg.AssistantBrowser.MaxSessions,
+		ProfileRoot:   filepath.Join(cfg.StateDir, assistantbrowser.ProfileRootName),
+		TempRoot:      tempRoot,
+		Emit:          emit,
+		Logger:        logger,
+		ExecuteAction: assistantbrowser.ExecuteAction,
 	}
 }
 

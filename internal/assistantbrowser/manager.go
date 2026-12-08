@@ -157,7 +157,7 @@ func (m *Manager) Action(op v1.AssistantBrowserActionOperation) error {
 	if s == nil {
 		return ErrUnknownSession
 	}
-	if m.cfg.ExecuteAction == nil {
+	if m.cfg.ExecuteAction == nil || op.Action.Kind == signInActionKind {
 		return ErrActionsUnsupported
 	}
 	return s.startAction(op)
@@ -195,6 +195,7 @@ type sessionPlan struct {
 	deadline  time.Time
 	policy    Policy
 	masker    *browsermask.Masker
+	limits    sessionLimits
 }
 
 func planSession(messageID string, op v1.AssistantBrowserSessionOpenOperation) (sessionPlan, error) {
@@ -215,6 +216,6 @@ func planSession(messageID string, op v1.AssistantBrowserSessionOpenOperation) (
 		id: op.BrowserSessionID, messageID: messageID,
 		origin: op.Preview.Origin, authPath: op.Preview.AuthPath,
 		token: op.Access.Token, expiresAt: expiresAt, deadline: deadline,
-		policy: policy, masker: masker,
+		policy: policy, masker: masker, limits: newSessionLimits(op.Limits),
 	}, nil
 }

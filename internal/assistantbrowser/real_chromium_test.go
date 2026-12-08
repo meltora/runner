@@ -128,7 +128,7 @@ func realChromiumPath(t *testing.T) string {
 	return path
 }
 
-func realManager(t *testing.T, chromium string, routes map[string]string, spki string, events *eventLog) (*Manager, string) {
+func realManager(t *testing.T, chromium string, routes map[string]string, spki string, events *eventLog, adjust ...func(*Config)) (*Manager, string) {
 	t.Helper()
 	base, err := os.MkdirTemp("", "ab")
 	if err != nil {
@@ -147,7 +147,7 @@ func realManager(t *testing.T, chromium string, routes map[string]string, spki s
 		var dialer net.Dialer
 		return dialer.DialContext(ctx, network, target)
 	}
-	manager := NewManager(Config{
+	cfg := Config{
 		ChromiumPath: chromium,
 		MaxSessions:  1,
 		ProfileRoot:  root,
@@ -155,7 +155,11 @@ func realManager(t *testing.T, chromium string, routes map[string]string, spki s
 		Dial:         dial,
 		Emit:         events.emit,
 		ExtraArgs:    []string{"--ignore-certificate-errors-spki-list=" + spki},
-	})
+	}
+	for _, change := range adjust {
+		change(&cfg)
+	}
+	manager := NewManager(cfg)
 	t.Cleanup(manager.Shutdown)
 	return manager, root
 }
@@ -198,7 +202,7 @@ func TestRealChromiumSessionIsolationPolicyAndClose(t *testing.T) {
 	expectedBlocked := map[string]bool{"blocked.example.com": true, "frame.example.com": true, "ws.example.com": true, "sw.example.com": true}
 	blockedHosts := func() map[string]bool {
 		hosts := map[string]bool{}
-		for _, entry := range session.observations.networkErrors() {
+		for _, entry := range reportedNetworkErrors(session) {
 			if entry.ErrorCode == "blocked_by_policy" {
 				hosts[entry.Host] = true
 			}
@@ -209,7 +213,7 @@ func TestRealChromiumSessionIsolationPolicyAndClose(t *testing.T) {
 	waitForReal(t, "page effects", 20*time.Second, func() bool {
 		hosts := blockedHosts()
 		popup := false
-		for _, entry := range session.observations.consoleEntries() {
+		for _, entry := range reportedConsole(session) {
 			if entry.Level == "warning" && entry.Text == popupBlockedText && entry.Path == "/" {
 				popup = true
 			}
@@ -225,7 +229,7 @@ func TestRealChromiumSessionIsolationPolicyAndClose(t *testing.T) {
 			t.Fatalf("unexpected blocked host %s", host)
 		}
 	}
-	for _, entry := range session.observations.networkErrors() {
+	for _, entry := range reportedNetworkErrors(session) {
 		t.Logf("network error %s %s %s %s", entry.Method, entry.Host, entry.Path, entry.ErrorCode)
 		if strings.Contains(entry.Path, testToken) {
 			t.Fatal("token in a reported path")

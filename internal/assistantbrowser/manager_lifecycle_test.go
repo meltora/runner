@@ -171,7 +171,7 @@ func TestFetchInterceptionEnforcesThePolicy(t *testing.T) {
 			t.Fatalf("%s not decided as allowed=%v", request.id, request.allowed)
 		}
 	}
-	errors := h.manager.session(testSessionID).observations.networkErrors()
+	errors := reportedNetworkErrors(h.manager.session(testSessionID))
 	if len(errors) != 3 {
 		t.Fatalf("network errors %+v", errors)
 	}
@@ -207,7 +207,7 @@ func TestPopupsAreClosedAndReported(t *testing.T) {
 	if !strings.Contains(closed, "POPUP") || !strings.Contains(closed, "STRAY") || strings.Contains(closed, `"PAGE"`) || strings.Contains(closed, `"W"`) {
 		t.Fatalf("closed %s", closed)
 	}
-	console := h.manager.session(testSessionID).observations.consoleEntries()
+	console := reportedConsole(h.manager.session(testSessionID))
 	if len(console) != 1 || console[0].Level != "warning" || console[0].Text != "popup blocked" || console[0].Path != "/" {
 		t.Fatalf("console %+v", console)
 	}
@@ -233,7 +233,7 @@ func TestConsoleMessagesAreCollected(t *testing.T) {
 	browser.emit("S1", "Runtime.consoleAPICalled", map[string]any{"type": "debug", "args": []any{map[string]any{"type": "object", "description": "Object"}}})
 	browser.emit("S1", "Log.entryAdded", map[string]any{"entry": map[string]any{"level": "verbose", "text": "noise"}})
 	waitFor(t, "console", func() bool { return len(h.manager.session(testSessionID).observations.consoleEntries()) == 3 })
-	console := h.manager.session(testSessionID).observations.consoleEntries()
+	console := reportedConsole(h.manager.session(testSessionID))
 	if console[0].Level != "error" || console[0].Text != "bad thing 3" || console[1].Level != "log" || console[1].Text != "Object" || console[2].Level != "log" {
 		t.Fatalf("console %+v", console)
 	}
@@ -242,10 +242,10 @@ func TestConsoleMessagesAreCollected(t *testing.T) {
 func TestObservationsAreBounded(t *testing.T) {
 	var observations observations
 	for range 250 {
-		observations.addConsole(consoleEntry("log", strings.Repeat("x", 5000), "/"))
+		observations.addConsole(consoleEntry("log", strings.Repeat("x", 20000), "/"))
 	}
 	entries := observations.consoleEntries()
-	if len(entries) != 200 || !observations.consoleTruncated() || len(entries[0].Text) != 1024 {
-		t.Fatalf("entries %d truncated %v len %d", len(entries), observations.consoleTruncated(), len(entries[0].Text))
+	if len(entries) != 200 || !observations.consoleTruncated() || len(entries[0].text.text) != 1024+captureMargin || !entries[0].text.cut {
+		t.Fatalf("entries %d truncated %v len %d", len(entries), observations.consoleTruncated(), len(entries[0].text.text))
 	}
 }

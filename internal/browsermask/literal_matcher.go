@@ -8,6 +8,7 @@ type literalMatcher struct {
 	edges    map[int64]int32
 	failures []int32
 	longest  []int32
+	depths   []int32
 }
 
 type trieEdge struct {
@@ -75,6 +76,7 @@ func newLiteralMatcher(patterns [][]byte, fold *[alphabet]byte) *literalMatcher 
 	}
 	matcher.failures = make([]int32, len(depths))
 	matcher.longest = make([]int32, len(depths))
+	matcher.depths = depths
 	queue := []int32{0}
 	for head := 0; head < len(queue); head++ {
 		node := queue[head]
@@ -91,6 +93,14 @@ func newLiteralMatcher(patterns [][]byte, fold *[alphabet]byte) *literalMatcher 
 		}
 	}
 	return matcher
+}
+
+func (matcher *literalMatcher) unfinishedFrom(input []byte) int {
+	state := int32(0)
+	for _, raw := range input {
+		state = matcher.step(state, matcher.fold[raw])
+	}
+	return len(input) - int(matcher.depths[state])
 }
 
 func (matcher *literalMatcher) scan(input []byte, onMatch func(lastIndex, length int)) {

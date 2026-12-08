@@ -37,6 +37,7 @@ type session struct {
 	authPath  string
 	policy    Policy
 	deadline  time.Time
+	limits    sessionLimits
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -50,6 +51,7 @@ type session struct {
 	navResults  chan navigationResult
 
 	observations  observations
+	page          pageState
 	engineVersion string
 
 	mu           sync.Mutex
@@ -67,6 +69,9 @@ type session struct {
 	currentURL   string
 	running      *runningAction
 	last         *storedAction
+	actions      int
+	refs         map[string]int
+	lastRef      int
 }
 
 func newSession(manager *Manager, plan sessionPlan) *session {
@@ -74,6 +79,7 @@ func newSession(manager *Manager, plan sessionPlan) *session {
 	return &session{
 		manager: manager, id: plan.id, messageID: plan.messageID,
 		origin: plan.origin, authPath: plan.authPath, policy: plan.policy, deadline: plan.deadline,
+		limits: plan.limits, observations: observations{maxEntries: plan.limits.maxLogEntries},
 		ctx: ctx, cancel: cancel,
 		reopens:     make(chan reopenRequest, 1),
 		closeSignal: make(chan struct{}),

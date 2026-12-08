@@ -15,7 +15,7 @@ func TestBlockedWebSocketsAreReported(t *testing.T) {
 	browser.emit("S1", "Network.webSocketCreated", map[string]any{"requestId": "w2", "url": "wss://socket.elsewhere.test/live?k=v"})
 	session := h.manager.session(testSessionID)
 	waitFor(t, "websocket report", func() bool { return len(session.observations.networkErrors()) == 1 })
-	reported := session.observations.networkErrors()[0]
+	reported := reportedNetworkErrors(session)[0]
 	if reported.Method != "GET" || reported.Host != "socket.elsewhere.test" || reported.Path != "/live?k=v" || reported.ErrorCode != "blocked_by_policy" {
 		t.Fatalf("reported %+v", reported)
 	}

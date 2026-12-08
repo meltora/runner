@@ -32,7 +32,10 @@ type fakeBrowser struct {
 	killed        bool
 	getVersionErr error
 	product       string
+	handlers      map[string]fakeHandler
 }
+
+type fakeHandler func(params json.RawMessage) (any, error)
 
 type fakeEngine struct {
 	t         testing.TB
@@ -131,7 +134,15 @@ func (b *fakeBrowser) Call(ctx context.Context, sessionID, method string, params
 	closeHangs := b.closeHangs
 	product := b.product
 	versionErr := b.getVersionErr
+	handler := b.handlers[method]
 	b.mu.Unlock()
+	if handler != nil {
+		value, err := handler(raw)
+		if err != nil {
+			return err
+		}
+		return fill(result, value)
+	}
 	switch method {
 	case "Browser.getVersion":
 		if versionErr != nil {
@@ -195,6 +206,15 @@ func (b *fakeBrowser) callsTo(method string) []fakeCall {
 		}
 	}
 	return matched
+}
+
+func (b *fakeBrowser) handle(method string, handler fakeHandler) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.handlers == nil {
+		b.handlers = map[string]fakeHandler{}
+	}
+	b.handlers[method] = handler
 }
 
 func (b *fakeBrowser) setNavigate(navigate func(string) (string, string)) {

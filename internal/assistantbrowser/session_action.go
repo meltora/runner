@@ -2,6 +2,7 @@ package assistantbrowser
 
 import (
 	"context"
+	"time"
 
 	v1 "github.com/example/app-runner/api/runner/v1"
 	"github.com/example/app-runner/internal/browsermask"
@@ -47,14 +48,6 @@ func (p *Page) Masker() *browsermask.Masker {
 	return p.s.masker
 }
 
-func (p *Page) ConsoleEntries() ([]v1.AssistantBrowserConsoleEntry, bool) {
-	return p.s.observations.consoleEntries(), p.s.observations.consoleTruncated()
-}
-
-func (p *Page) NetworkErrors() ([]v1.AssistantBrowserNetworkError, bool) {
-	return p.s.observations.networkErrors(), p.s.observations.networkTruncated()
-}
-
 func (s *session) startAction(op v1.AssistantBrowserActionOperation) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -72,7 +65,10 @@ func (s *session) startAction(op v1.AssistantBrowserActionOperation) error {
 		return nil
 	case s.last != nil && op.ActionIndex <= s.last.index:
 		return nil
+	case s.actions >= s.limits.maxActions || op.ActionIndex > s.limits.maxActions:
+		return ErrInvalidOperation
 	}
+	s.actions++
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.running = &runningAction{id: op.ActionID, cancel: cancel}
 	go s.runAction(ctx, cancel, op)
@@ -94,7 +90,18 @@ func (s *session) runAction(ctx context.Context, cancel context.CancelFunc, op v
 	result.BrowserSessionID = s.id
 	result.ActionID = op.ActionID
 	result.Sequence = s.sequence
+	if v1.ValidateAssistantBrowserActionResultEvent(result) != nil {
+		result = fallbackActionResult(result)
+	}
 	s.last = &storedAction{id: op.ActionID, index: op.ActionIndex, result: result}
 	s.manager.cfg.Emit(result)
 	s.manager.cfg.Logger.Info("assistant browser action finished", "browser_session_id", s.id, "action_id", op.ActionID, "outcome", result.Outcome)
+}
+
+func fallbackActionResult(result v1.AssistantBrowserActionResultEvent) v1.AssistantBrowserActionResultEvent {
+	return v1.AssistantBrowserActionResultEvent{
+		Kind: result.Kind, SchemaVersion: result.SchemaVersion, BrowserSessionID: result.BrowserSessionID,
+		ActionID: result.ActionID, Sequence: result.Sequence, Outcome: v1.AssistantBrowserActionFailed,
+		DurationMS: durationMS(time.Duration(result.DurationMS) * time.Millisecond), FailureCode: failurePageCrashed,
+	}
 }

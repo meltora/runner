@@ -39,9 +39,9 @@ func reportedPath(raw, authPath string) string {
 		path = "/"
 	}
 	if path == authPath || parsed.RawQuery == "" {
-		return truncateUTF8(path, v1.AssistantBrowserMaxPathBytes)
+		return path
 	}
-	return truncateUTF8(path+"?"+parsed.RawQuery, v1.AssistantBrowserMaxPathBytes)
+	return path + "?" + parsed.RawQuery
 }
 
 var unreachableNavigationErrors = map[string]struct{}{

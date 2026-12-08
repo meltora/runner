@@ -95,25 +95,31 @@ func (redactor *valueRedactor) coveredSpans(text string) []int32 {
 	return coverage
 }
 
-func replaceCovered(text string, coverage []int32, replacement string) string {
-	var output strings.Builder
-	output.Grow(len(text))
+func walkCovered(length int, coverage []int32, keep func(from, to int), replace func(at int)) {
 	depth := int32(0)
 	copyFrom := 0
-	for index := range len(text) {
+	for index := range length {
 		before := depth
 		depth += coverage[index]
 		if before == 0 && depth > 0 {
-			output.WriteString(text[copyFrom:index])
-			output.WriteString(replacement)
+			keep(copyFrom, index)
+			replace(index)
 		}
 		if before > 0 && depth == 0 {
 			copyFrom = index
 		}
 	}
 	if depth == 0 {
-		output.WriteString(text[copyFrom:])
+		keep(copyFrom, length)
 	}
+}
+
+func replaceCovered(text string, coverage []int32, replacement string) string {
+	var output strings.Builder
+	output.Grow(len(text))
+	walkCovered(len(text), coverage,
+		func(from, to int) { output.WriteString(text[from:to]) },
+		func(int) { output.WriteString(replacement) })
 	return output.String()
 }
 

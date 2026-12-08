@@ -54,6 +54,8 @@ func (s *session) onEvent(event cdp.Event) {
 		s.onConsoleAPICalled(event)
 	case "Log.entryAdded":
 		s.onLogEntry(event)
+	default:
+		s.onPageEvent(event)
 	}
 }
 
@@ -128,6 +130,7 @@ func (s *session) onRequestPaused(event cdp.Event) {
 	var params struct {
 		RequestID    string `json:"requestId"`
 		ResourceType string `json:"resourceType"`
+		FrameID      string `json:"frameId"`
 		Request      struct {
 			URL    string `json:"url"`
 			Method string `json:"method"`
@@ -144,22 +147,15 @@ func (s *session) onRequestPaused(event cdp.Event) {
 		s.call(event.SessionID, "Fetch.continueRequest", map[string]any{"requestId": params.RequestID})
 		return
 	}
+	if params.ResourceType == "Document" && event.SessionID == s.pageSessionID() {
+		s.page.documentBlocked(params.FrameID)
+	}
 	s.recordBlocked(params.Request.Method, params.Request.URL)
 	s.call(event.SessionID, "Fetch.failRequest", map[string]any{"requestId": params.RequestID, "errorReason": "BlockedByClient"})
 }
 
 func (s *session) recordBlocked(method, raw string) {
-	if !reportableMethod.MatchString(method) {
-		method = "GET"
-	}
-	host := ""
-	if parsed, err := url.Parse(raw); err == nil {
-		host = parsed.Hostname()
-	}
-	if !reportableHost.MatchString(host) {
-		host = "invalid"
-	}
-	s.observations.addNetworkError(v1.AssistantBrowserNetworkError{Method: method, Host: host, Path: s.reportedPath(raw), ErrorCode: networkCodeBlocked})
+	s.observations.addNetworkError(networkEntry(method, hostOf(raw), s.reportedPath(raw), 0, networkCodeBlocked))
 }
 
 func (s *session) onProxyRefusal(v1.AssistantBrowserNetworkError) {
@@ -169,6 +165,8 @@ func (s *session) onProxyRefusal(v1.AssistantBrowserNetworkError) {
 func (s *session) onFrameNavigated(event cdp.Event) {
 	var params struct {
 		Frame struct {
+			ID       string `json:"id"`
+			LoaderID string `json:"loaderId"`
 			ParentID string `json:"parentId"`
 			URL      string `json:"url"`
 		} `json:"frame"`
@@ -183,6 +181,7 @@ func (s *session) onFrameNavigated(event cdp.Event) {
 	}
 	s.currentURL = params.Frame.URL
 	s.mu.Unlock()
+	s.page.navigated(params.Frame.ID, params.Frame.LoaderID)
 	s.signalLanding()
 }
 

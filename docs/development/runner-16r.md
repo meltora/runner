@@ -6,14 +6,14 @@
 | --- | --- |
 | ID | RUNNER-16R `runner-16r` |
 | Kind | feature (runner half of app features; six slices S1 to S6) |
-| Status | in progress. S1 `done` (reviewed 8 December 2026; see "S1 review"); S2 `done` (re-reviewed 8 December 2026 after repair 1; F1 fixed, see "S2 re-review"); S3 per its own sections; S4 `done` (re-reviewed 8 December 2026 after repair 1; S4-R1-01 fixed, see "S4 re-review"; S5 must mask before truncating); S5 and S6 ready (contract concrete; D-15 confirmed D-10 to D-12) |
+| Status | in progress. S1 `done` (reviewed 8 December 2026; see "S1 review"); S2 `done` (re-reviewed 8 December 2026 after repair 1; F1 fixed, see "S2 re-review"); S3 per its own sections; S4 `done` (re-reviewed 8 December 2026 after repair 1; S4-R1-01 fixed, see "S4 re-review"; S5 must mask before truncating); S5 `done` (re-reviewed 8 December 2026 after repair 1 and the OQ-S5-1 planner correction; S5-F1 and S5-F2 fixed, see "S5 re-review"); S6 ready (contract concrete; D-15 confirmed D-10 to D-12) |
 | Risk | critical. S1 checks out untrusted customer repositories with a repository credential and must never run anything from them or copy a secret out of them. S2 to S6 run a real browser against untrusted preview pages, carry a short-lived preview access token and fake sign-in credentials, must keep both out of every log, journal row and report, and must enforce a network policy. |
 | Complexity | complex. One new command with a deterministic detector and an exact Go port of a JavaScript credential detector (S1); a new browser engine integration with no existing code in the runner (S4, S5); an exact Go port of the app's linear-time redaction (S3). |
 | Parent scope | App `docs/development/org-assistants-runner-browser.md` ("Runner protocol v1 additions", "16-R handoff", D-14, D-21, D-25, D-29 to D-31; 16a and 16b app sides `done`). App `docs/development/preview-blueprint-draft.md` ("Runner repo requirements (16-R)", items 1 to 12; PBD-01 to PBD-05, PBD-18; S5 live check waits for this release). App `docs/development/org-assistants-subscriptions.md` (14-R) and `org-assistants-preview-leases.md` (15-R): measured here and deferred (see "14-R and 15-R"). |
 | Product sources | App `PRODUCT.md` via the two app records above: customer-owned execution, isolation baseline (egress denied by default, forced cleanup), DAT-02 (untrusted runner-reported data), secrets never in model, transcript or logs. |
 | Planner | Opus 5.5 (`claude-opus-5-5`), `develop-planner` subagent, 8 December 2026 |
-| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer`; S1 implemented 8 December 2026 (`review_ready`); S2 implemented 8 December 2026 (`review_ready`); S4 implemented 8 December 2026 (`review_ready`) |
-| Reviewer | Opus 5.5 (`claude-opus-5-5`), fresh `develop-reviewer` per slice; S1 reviewed 8 December 2026 (`done`, no blocking findings); S2 reviewed 8 December 2026 (`changes_requested`, F1), re-reviewed 8 December 2026 by a fresh reviewer after repair 1 (`done`, no blocking findings); S4 reviewed 8 December 2026 (`changes_requested`, S4-R1-01), re-reviewed 8 December 2026 by a fresh reviewer after repair 1 (`done`, no blocking findings) |
+| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer`; S1 implemented 8 December 2026 (`review_ready`); S2 implemented 8 December 2026 (`review_ready`); S4 implemented 8 December 2026 (`review_ready`); S5 implemented 8 December 2026 (`review_ready`) |
+| Reviewer | Opus 5.5 (`claude-opus-5-5`), fresh `develop-reviewer` per slice; S1 reviewed 8 December 2026 (`done`, no blocking findings); S2 reviewed 8 December 2026 (`changes_requested`, F1), re-reviewed 8 December 2026 by a fresh reviewer after repair 1 (`done`, no blocking findings); S4 reviewed 8 December 2026 (`changes_requested`, S4-R1-01), re-reviewed 8 December 2026 by a fresh reviewer after repair 1 (`done`, no blocking findings); S5 reviewed 8 December 2026 (`changes_requested`, S5-F1 and S5-F2), re-reviewed 8 December 2026 by a fresh reviewer after repair 1 and the OQ-S5-1 planner correction (`done`, no blocking findings) |
 | Repair attempt | 0 |
 | Updated | 8 December 2026 |
 | Baseline | Runner worktree `app-runner.worktrees/runner-16r`, branch `feat/runner-16r`, base `origin/main` `900b7f5` (v0.5.3 code; `packaging/release-version` and `internal/daemon.Version` still `0.5.2`). Clean apart from this record. App repository read only at `63e0d0baa` (`app/.worktrees/gitlab-integration`). |
@@ -140,11 +140,11 @@ Verification for every requirement runs in this repository with `go test` (race 
 | ID | Source (app) | Required behavior and observable scenario | Verification |
 | --- | --- | --- | --- |
 | REQ-50 | REQ-02, REQ-19 | **`open`.** Navigates to `origin + path`; a redirect or navigation to another origin is stopped and the action fails `navigation_blocked`; HTTP status of the main response in `page.status_code`; reported `page.path` is pathname plus query with any fragment removed. | Fake CDP; real Chromium. |
-| REQ-51 | REQ-19, 16-R "Results" | **`snapshot`.** Accessibility tree as text with refs `e<n>` assigned to nodes that have a backend DOM node, numbered from 1 per snapshot; refs are valid until the next snapshot (a ref from an older snapshot fails `element_not_found`). Input values are included except for `input[type=password]`, whose value is never read. Masked, then truncated at `max_snapshot_bytes` on a UTF-8 boundary with `truncated`. | Unit over recorded AX trees; real Chromium on a form page. |
+| REQ-51 | REQ-19, 16-R "Results" | **`snapshot`.** Accessibility tree as text with refs `e<n>` assigned to nodes that have a backend DOM node, numbered monotonically per browser session (the next snapshot continues after the previous one's highest number); only the latest snapshot's refs resolve, and an older ref fails `element_not_found`; after `e999999` numbering wraps to `e1` (amended by the planner, OQ-S5-1). Input values are included except for `input[type=password]`, whose value is never read. Masked, then truncated at `max_snapshot_bytes` on a UTF-8 boundary with `truncated`. | Unit over recorded AX trees; real Chromium on a form page. |
 | REQ-52 | REQ-19 | **`click`, `type`, `select`.** Ref resolution: unknown or stale → `element_not_found`; hidden, zero-size, disabled or covered at its centre after `scrollIntoViewIfNeeded` → `element_not_interactable`. `click` dispatches press and release at the centre. `type` focuses, clears and inserts the text with `Input.insertText`; with `submit` presses Enter and waits for `load` like Playwright's `press`. `select` requires a `select` element (else `element_not_interactable`), matches each value by option value then label (an unmatched value fails `element_not_found`), sets the selection and dispatches `input` and `change`. | Fake CDP; real Chromium. |
 | REQ-53 | REQ-19 | **`wait_for`.** Exactly one of `text` (in `document.body.innerText`), `ref` (present and visible) or `load_state` (`load`, or `networkidle` = no request in flight for 500 ms) within `timeout_ms`, else `action_timeout`. | Fake clock; real Chromium. |
 | REQ-54 | REQ-03, app D-07 | **`screenshot`.** PNG of the viewport or, with `full_page`, of the page up to `max_full_page_height` at width 1280; if the PNG exceeds `max_screenshot_bytes` the runner retries at scale 0.75, 0.5, 0.35 and 0.25, then falls back to the viewport at 0.25 (at most 320 × 200, always under the limit); `width`, `height` of the image sent, `sha256` of the PNG bytes, standard padded base64. | Unit for the fallback ladder; real Chromium on a tall page. |
-| REQ-55 | REQ-03, 16-R "Results" | **`console`, `network_errors`.** Buffers since the previous read of the same kind, bounded by `max_log_entries` and `max_log_bytes` (oldest dropped first, `truncated` set). Console levels `error`, `warning`, `info`, `log` (others mapped to `log`), uncaught exceptions as `error`, text ≤ 1 KiB per entry, `path` the page path at emission. Network errors: method, host, path (no query when the path is `auth_path`), `status` for HTTP ≥ 400 or `error_code` from a fixed mapping of Chromium net errors (`net::ERR_BLOCKED_BY_CLIENT` and proxy refusals → `blocked_by_policy`, `ERR_NAME_NOT_RESOLVED` → `dns`, connection errors → `connection`, certificate and TLS errors → `tls`, `ERR_TIMED_OUT` → `timeout`, `ERR_ABORTED` → `aborted`, anything else → `connection`). | Unit for mapping; real Chromium. |
+| REQ-55 | REQ-03, 16-R "Results" | **`console`, `network_errors`.** Buffers since the previous read of the same kind, bounded by `max_log_entries` and `max_log_bytes` (oldest dropped first, `truncated` set). Console levels `error`, `warning`, `info`, `log` (others mapped to `log`), uncaught exceptions as `error`, text ≤ 1 KiB per entry, `path` the page path at emission. Network errors: method, host, path (no query when the path is `auth_path`), `status` for HTTP ≥ 400 or `error_code` from a fixed mapping of Chromium net errors (`net::ERR_BLOCKED_BY_CLIENT` and proxy refusals → `blocked_by_policy`, `ERR_NAME_NOT_RESOLVED` → `dns`, connection errors → `connection`, certificate and TLS errors → `tls`, `ERR_TIMED_OUT` and `ERR_CONNECTION_TIMED_OUT` → `timeout` (amended in S5 repair 1), `ERR_ABORTED` → `aborted`, anything else → `connection`). | Unit for mapping; real Chromium. |
 | REQ-56 | REQ-03, D-07, D-13 | **Action envelope.** Actions run one at a time per session in `action_index` order; at most `max_actions`; the action deadline gives `action_timeout`; `duration_ms` measured; `page` filled after every action that had a page (else `null`); every text field masked (REQ-62) and bounded (D-09); the event passes the REQ-22 validator before sending; repeated ids per D-07. | Daemon tests with fake CDP. |
 | REQ-57 | 16-R "Strip the auth query" | **No token in reports.** Across a whole session (open, every action kind, console and network buffers that include the auth request), no reported string contains the access token or `t=<token>` in any REQ-30 form. | Sentinel test with fake CDP and real Chromium. |
 
@@ -262,7 +262,7 @@ Implementation plan per slice (test first in every step):
 - [x] S2 (`done`, re-reviewed 8 December 2026 after repair 1; F1 fixed, see "S2 re-review"): copy and pin fixtures (REQ-23) → capability fields and order test (REQ-20) → command validators (REQ-21) → event validators (REQ-22) → journal redaction and resend digest (REQ-24) → checks → `review_ready`.
 - [ ] S3: port with transcribed tests module by module in the app's order (code points, source map, decoder, matcher, variants, redactor, text redaction) → cost test → fail-closed → checks → `review_ready`.
 - [x] S4 (`done`, re-reviewed 8 December 2026 after repair 1; S4-R1-01 fixed, see "S4 re-review"): CDP pipe transport with a fake peer → launcher flags and environment → profile lifecycle and start sweep → host matcher and loopback proxy → Fetch interception → open, close, deadline, crash, resend, sequence → real-Chromium tests → checks → `review_ready`.
-- [ ] S5: ref registry and snapshot renderer → each action kind → buffers and error mapping → result builder with D-09 order and the REQ-22 validator → no-token sentinel → real-Chromium tests → checks → `review_ready`.
+- [x] S5 (`done`, re-reviewed 8 December 2026 after repair 1 and the OQ-S5-1 planner correction; S5-F1 and S5-F2 fixed, see "S5 re-review"): ref registry and snapshot renderer → each action kind → buffers and error mapping → result builder with D-09 order and the REQ-22 validator → no-token sentinel → real-Chromium tests → checks → `review_ready`.
 - [ ] S6: `sign_in` refusal table → fill → masker wiring for every field → sentinel proof → advertising gate and doctor → docs, CHANGELOG, version 0.5.4 → full checks → `review_ready`.
 
 ## Verification plan and results
@@ -274,10 +274,10 @@ Commands (runner worktree root, Go toolchain from `go.mod`):
 | `go test -race ./api/runner/v1/...` | REQ-02, REQ-04, REQ-10, REQ-12, REQ-13, REQ-20 to REQ-23 | S1: passed 8 December 2026 (race; coverage 88.3%). S2: passed 8 December 2026 with `-race` (coverage 90.7%) |
 | `go test -race ./internal/previewdraft/... ./internal/repo/... ./internal/capability/... ./internal/config/...` | S1 | passed 8 December 2026 with `-race`, together with `./internal/remoteconfig/... ./internal/validation/... ./cmd/meltora-runner/...`. Coverage: previewdraft 98.4%, repo 86.9%, validation 88.7%, capability 93.1% |
 | `go test -race ./internal/browsermask/...` | S3 | not run |
-| `go test -race ./internal/cdp/... ./internal/assistantbrowser/...` | S4, S5, S6 (fake CDP) | S4: passed 8 December 2026 with `-race` (cdp 14 tests, assistantbrowser 68 tests; the 3 real-Chromium tests skip without the variable) |
-| `MELTORA_RUNNER_REAL_CHROMIUM=<path> go test -race -run Real ./internal/assistantbrowser/...` | REQ-66 | S4: ran and passed 8 December 2026 with `/usr/bin/google-chrome` (engine 153.0.8010.36), 3 of 3 tests, about 0.7 s each; rerun after the gosec fixes also passed |
-| `go test -race ./internal/daemon/...` | REQ-03 to REQ-05, REQ-24, REQ-43 to REQ-45, REQ-56, REQ-63 | S1: passed 8 December 2026 with `-race` (333 s). Draft handler functions are 67% to 100% covered. S2: passed 8 December 2026 with `-race` (283 s, coverage 88.0%), including the three REQ-24 tests. S4: passed 8 December 2026 with `-race` (302.9 s), including the eight new assistant browser session tests |
-| `sh scripts/check.sh` (format, vet, test, govulncheck, gosec) | every slice | S1: `format names vet vuln sec` passed 8 December 2026. The `test` step was replaced by `heavy go test -count=1 ./...` (61 packages ok) plus `-race` over the touched packages. S2: `format names vet vuln sec` passed 8 December 2026 after two gosec G101 false positives on rule names were fixed by renaming. `heavy go test -count=1 ./...` passed for all packages, with S3's `internal/browsermask` present in the tree. S4: `format names vet vuln sec` passed 8 December 2026 after gosec G302 and G204 were fixed in code (no `#nosec`); `test` replaced by `-race` over the touched packages |
+| `go test -race ./internal/cdp/... ./internal/assistantbrowser/...` | S4, S5, S6 (fake CDP) | S4: passed 8 December 2026 with `-race` (cdp 14 tests, assistantbrowser 68 tests; the 3 real-Chromium tests skip without the variable). S5: passed 8 December 2026 with `-count=1 -race -cover` together with `api/runner/v1` (90.7%), `internal/browsermask` (99.1%) and `internal/daemon`: cdp 93.1%, assistantbrowser 105 tests, 83.9% (the 4 real-Chromium tests skip without the variable) |
+| `MELTORA_RUNNER_REAL_CHROMIUM=<path> go test -race -run Real ./internal/assistantbrowser/...` | REQ-66 | S4: ran and passed 8 December 2026 with `/usr/bin/google-chrome` (engine 153.0.8010.36), 3 of 3 tests, about 0.7 s each; rerun after the gosec fixes also passed. S5: ran through `heavy` and passed 8 December 2026 with `/usr/bin/google-chrome` (engine 153.0.8010.36), 4 of 4 tests, including `TestRealChromiumActions` (19 actions, 2.29 s) |
+| `go test -race ./internal/daemon/...` | REQ-03 to REQ-05, REQ-24, REQ-43 to REQ-45, REQ-56, REQ-63 | S1: passed 8 December 2026 with `-race` (333 s). Draft handler functions are 67% to 100% covered. S2: passed 8 December 2026 with `-race` (283 s, coverage 88.0%), including the three REQ-24 tests. S4: passed 8 December 2026 with `-race` (302.9 s), including the eight new assistant browser session tests. S5: passed 8 December 2026 with `-race` (283.8 s, coverage 88.0%), including `TestAssistantBrowserManagerExecutesActions` |
+| `sh scripts/check.sh` (format, vet, test, govulncheck, gosec) | every slice | S1: `format names vet vuln sec` passed 8 December 2026. The `test` step was replaced by `heavy go test -count=1 ./...` (61 packages ok) plus `-race` over the touched packages. S2: `format names vet vuln sec` passed 8 December 2026 after two gosec G101 false positives on rule names were fixed by renaming. `heavy go test -count=1 ./...` passed for all packages, with S3's `internal/browsermask` present in the tree. S4: `format names vet vuln sec` passed 8 December 2026 after gosec G302 and G204 were fixed in code (no `#nosec`); `test` replaced by `-race` over the touched packages. S5: `format names vet vuln sec` passed 8 December 2026 at the first run (0 reachable vulnerabilities); `test` replaced by `-race` over the touched packages |
 | `go test -coverpkg=./... -coverprofile=coverage.out ./... && go tool cover -func=coverage.out` | coverage ≥ 80% for new packages | not run |
 | `sha256sum` of each copied file against the app path | REQ-13, REQ-23 | S1: passed 8 December 2026. The vectors and 12 of 12 fixtures equal the app files at `63e0d0baa`. S2: passed 8 December 2026. `cmp` of 43 of 43 assistant browser fixtures (21 valid, 22 invalid) against `src/server/runner-protocol/v1/fixtures/{valid,invalid}/` at `63e0d0baa` found no difference, and `TestAssistantBrowserFixturesArePinnedCopiesOfTheAppFiles` pins each SHA-256. |
 | App side, read only: `pnpm previews:blueprint-draft-vectors:check` in the app worktree | proves the copied PBD vector file is the app's current one | passed 8 December 2026 at `63e0d0baa` ("is current") |
@@ -998,6 +998,270 @@ S4 re-review check run (8 December 2026, reviewer):
 - Reviewer scratch (not committed): the first reviewer's `r16r-s4-review/review_probe_test.go` and the new `r16r-s4-rereview/rereview_probe_test.go` with `overlay.json` under the session scratchpad, applied with `go test -overlay`; no source file was touched.
 
 S4 status: done
+
+### S5 implementation
+
+S5 status: review_ready
+
+8 December 2026, `develop-implementer`, Opus 5.5. Not committed. Review baseline is `ca0ac4f`. `sign_in` and capability advertising are not built (S6): `Manager.Action` still answers `ErrActionsUnsupported` (`unsupported_command`) for `sign_in`, and the manifest has no browser fields.
+
+| REQ | Status | Tests | Evidence |
+| --- | --- | --- | --- |
+| REQ-50 | implemented | `action_navigation_test.go` (`TestOpenNavigatesWithinThePreviewAndReportsTheStatus`, `TestOpenMapsNavigationErrors`, `TestOpenTimesOutWhenThePageNeverLoads`, `TestOpenReportsARedirectToABlockedOriginAsBlocked`), `TestTheActionDeadlineEndsAnActionWithATimeout`, real `TestRealChromiumActions` | `Page.navigate` to `origin + path`. It waits for the `load` of the new loader, a different committed loader, or a blocked main-frame document. A blocked document gives `navigation_blocked`. `ERR_BLOCKED_BY_CLIENT` from `Page.navigate` also gives `navigation_blocked`. Other errors map to `preview_unreachable` or `navigation_failed`. `status_code` comes from the main document response of that loader. Real Chromium: `/nowhere?k=<token>` gives 404 with the token masked, `/out` (302 to `evil.example.com`) gives `navigation_blocked`, and `/` gives 200. |
+| REQ-51 | implemented | `action_interaction_test.go` (render with refs, truncation, password value never read), real test | It reads `Accessibility.getFullAXTree`. Refs `e<n>` go only to nodes with a backend DOM node, numbered from 1 per snapshot, and a new snapshot replaces the registry. `describeNode` identifies password inputs, and their value is never rendered. The text is masked, then truncated on a UTF-8 boundary. Real Chromium: no `hunter2` value and no typed password in the snapshot. |
+| REQ-52 | implemented | `TestClickWaitsForTheNavigationItStarts`, `TestSubmitWaitsForTheNewDocumentToCommitAndLoad`, `TestClickFailsForMissingAndUnusableElements`, type and select tests, real test | `DOM.resolveNode`, then one probe function (`scrollIntoViewIfNeeded`, size, visibility, disabled, covered at the centre via `elementFromPoint`), then mouse moved, pressed and released at the centre. `type` focuses, clears, uses `Input.insertText`, and with `submit` sends Enter. `select` matches by value, then by label. After a click or a submit, the action waits 500 ms for a main-frame document request, then for that document to commit and load. A document request that ends without committing (download, 204) settles at once. |
+| REQ-53 | implemented | `TestWaitForConditions`, real test | `text` uses `document.body.innerText.includes`, evaluated in the main frame's default context. `ref` checks present and visible, and an unknown ref fails `element_not_found` at once. `networkidle` means no tracked request for 500 ms. The default timeout is 5 s; past it, `action_timeout`. |
+| REQ-54 | implemented | `action_capture_test.go` (viewport, full page capped, scale ladder, viewport fallback at 320 × 200, failures, PNG header), real test | PNG clip at width 1280. Full page uses `cssContentSize.height` capped by `max_full_page_height` and 8192. The scale ladder is 1, 0.75, 0.5, 0.35 and 0.25, then the viewport at 0.25. Width and height are read from the PNG IHDR. The budget is `min(max_screenshot_bytes, 1 MiB)`. Real Chromium: viewport 1280 × 800, full page taller than 800. |
+| REQ-55 | implemented | `TestConsoleDrainsCollectedMessages`, `TestConsoleKeepsTheNewestEntriesWithinTheLimits`, `TestNetworkErrorsReportFailuresAndHTTPErrors`, `TestNetworkErrorsReplaceAnUnreportableHost`, `TestNetworkErrorCodes`, real test | Each read drains its buffer. The newest entries are kept within `max_log_entries` and `max_log_bytes`, with `truncated` set. Network errors cover HTTP status ≥ 400 and mapped `loadingFailed` codes. Real Chromium: console `saved …` with the token masked, `/missing` 404, `blocked.example.com` `blocked_by_policy`. |
+| REQ-56 | implemented | `action_envelope_test.go` (max actions, index past the limit, `sign_in` unsupported, deadline, invalid result), daemon `TestAssistantBrowserManagerExecutesActions` | Actions run one at a time per session in index order. The `max_actions` limit answers `invalid_command`, and a re-sent stored result still works. The deadline sets `action_timeout`. `duration_ms` is measured. `page` is null when off-origin. Every result runs through `v1.ValidateAssistantBrowserActionResultEvent`, and a result that fails becomes `failed` `page_crashed` without a page. Every harness result is also parsed by `v1.ParseAssistantBrowserActionResultEvent`. |
+| REQ-57 | implemented | `TestNoActionResultOrLogCarriesTheAccessToken`, real test `assertNoSecret` | The token appears in the URL path, the title, the body, AX names, a link value with a percent-encoded token, console text (including one placed across the 1 KiB cut), an exception, a network path and a blocked host's label. No event and no debug JSON log line contains it in any form. |
+
+Red and green: the S5 helpers (`captured_text`, page state, network codes) were written test-first and first failed `go vet` on undefined symbols. The action tests were mostly written after the action code, with the fake harness. That is stated plainly here. The first heavy run of those tests was red on eight tests. Five were real defects:
+
+- `open` treated the old loaded page as "landed" before the new loader committed.
+- The blocked counter was read after `Page.navigate`.
+- Click and submit settled on the old loader's `load`. Real Chromium showed it: `type` with `submit` returned on `/`.
+- A Fetch-intercepted request was reported twice. The second report came from Chrome's `loadingFailed` with `blockedReason: "inspector"` and `ERR_FAILED`, and showed as `connection`.
+- The daemon config had no executor (`TestAssistantBrowserManagerExecutesActions` failed: "the manager has no action executor").
+
+The other three were wrong test expectations: the bounded-console input was below the new capture margin, a JSON-escape check failed on newlines, and a zero probe was replaced by the default. Each defect has a test, and all are green now.
+
+Changed paths:
+
+- New in `internal/assistantbrowser`:
+  - `action_run.go`, `action_navigation.go`, `action_snapshot.go`, `action_elements.go`, `action_screenshot.go`, `action_logs.go`;
+  - `captured_text.go`, `page_state.go`, `page_events.go`, `network_error_code.go`, `runtime_functions.go`, `session_limits.go`;
+  - tests: `action_harness_test.go`, `action_interaction_test.go`, `action_navigation_test.go`, `action_capture_test.go`, `action_envelope_test.go`, `captured_text_test.go`, `observation_report_test.go`, `real_chromium_actions_test.go`.
+- Edited in `internal/assistantbrowser`:
+  - `manager.go`, `observations.go`, `report_text.go`, `session.go`, `session_action.go`, `session_events.go`;
+  - tests: `fake_browser_test.go`, `manager_lifecycle_test.go`, `manager_network_test.go`, `real_chromium_test.go`.
+- Edited in `internal/daemon`: `assistant_browser_session.go` (`ExecuteAction: assistantbrowser.ExecuteAction`) and `assistant_browser_session_test.go`.
+
+Decisions and differences from the record (the app wins where they differ):
+
+- **Package layout.** The record names `internal/assistantbrowser/actions/` with one file per kind. The actions need session internals (refs, page state, masker, CDP session), so they live in the same package as `action_*.go` files, one concept per file.
+- **D-09, mask before truncate.** Console text, console path, network host and network path are captured up to limit + 16 KiB (`captureMargin`). They are masked through one `browsermask.Result` per action result, then truncated on a UTF-8 boundary. A `false` from `Section` becomes an empty section with `truncated: true` (Q-S3-1). The old 1 KiB and 2 KiB capture truncation is gone (S4 forward obligation closed).
+- **Blocked requests reported once.** A request stopped by Fetch interception is recorded as `blocked_by_policy` in `onRequestPaused`. The later `loadingFailed` (`ERR_BLOCKED_BY_CLIENT`, or `blockedReason: "inspector"`) is ignored.
+- **Masked hosts.** A masked network host such as `[redacted].evil.example` is reported as masked, because the app's host rule is printable ASCII. Only a host that fails that rule (for example an IDN in Unicode) is reported as `invalid`.
+- **Byte limits.** (Corrected in S5 repair 1.) `max_log_bytes` counts text only for console entries and host plus path for network entries, as the app schemas and the Go validator count them. Before the repair, console entries also counted the path, which the validator does not.
+- **Error mapping.** `ERR_CONNECTION_TIMED_OUT` maps to `timeout`, and other unknown `net::` errors map to `connection`. In the snapshot, control characters (including NUL) become spaces. A single `select` keeps the first match.
+- **Failure mapping.** An AX tree or screenshot failure gives `page_crashed`. The `max_actions` limit answers `invalid_command`. A `wait_for` with an unknown ref fails at once.
+- Logs carry ids only. Map keys are not masked (as S3 noted). No result puts filled values in keys.
+
+Verification on 8 December 2026 (all heavy runs through `~/.local/bin/heavy`; the lock was waited for and never bypassed):
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `heavy go test -count=1 -race -cover ./api/runner/v1/... ./internal/browsermask/... ./internal/cdp/... ./internal/assistantbrowser/... ./internal/daemon/...`: all ok. Coverage: v1 90.7%, browsermask 99.1%, cdp 93.1%, assistantbrowser 83.9%, daemon 88.0% (283.8 s).
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome heavy go test -count=1 -race -v -run Real ./internal/assistantbrowser/`: 4 of 4 pass on engine 153.0.8010.36. `TestRealChromiumActions` takes 2.29 s; the slowest action is a click at 503 ms (the navigation window). The S4 isolation test no longer shows the duplicate `connection` entry.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0.
+
+S5 open questions: none blocking. For review: the 500 ms window after a click or submit (Playwright-like) adds 500 ms to every click that starts no navigation.
+
+### S5 review
+
+Reviewed 8 December 2026 by a fresh `develop-reviewer` (Opus 5.5) against the S5 contract (REQ-50 to REQ-57), D-07, D-09, D-13, the forward obligations Q-S3-1 and Q-S3-2, and the app's 16-R handoff, action result schema, `browser-result-transition.ts`, `png-image-check.ts` and `accept-browser-event.ts` (app head `63e0d0baa`). Scope: the uncommitted S5 change on runner head `ca0ac4f`. Reviewer probes ran through `go test -overlay` against a local `httptest` TLS server; no source file was touched.
+
+| ID | Status | Source | Evidence |
+| --- | --- | --- | --- |
+| REQ-50 | implemented | `action_navigation.go`, `page_state.go` | Implementer tests and `TestRealChromiumActions` pass. Reviewer real-Chromium `open /` gives `completed`, status 200, and the event parses with the app's `assistantBrowserActionResultEventSchema`. |
+| REQ-51 | implemented (masking edge under S5-F1) | `action_elements.go`, `action_snapshot.go` | Refs `e1`… go only to nodes with a backend node and are numbered per snapshot. Password values are never rendered, and `describeNode` fails closed. A reviewer snapshot of a form page parses with the app schema. The snapshot text goes through `capturedText.report`, so S5-F1 applies to it as well. |
+| REQ-52 | implemented | `action_elements.go`, `runtime_functions.go` | Every value reaches the page as a `Runtime.callFunctionOn` argument and is never interpolated. Reviewer `select` with the value `a"]);x` completes and selects the option. A click on an element below the fold scrolls to it and completes in 510 ms. |
+| REQ-53 | implemented | `action_navigation.go` `waitFor` | Reviewer `wait_for` with the text ``Probe `${1}`"');``, which is not in the body, fails `action_timeout` after 300 ms with no script error and no crash. `load` completes. |
+| REQ-54 | partial | `action_screenshot.go` `capture` | S5-F2: after the page scrolls, a viewport screenshot captures document rows 0 to 800 instead of the visible viewport. Size, ladder, IHDR dimensions and sha256 are otherwise correct, and the event parses with the app schema. |
+| REQ-55 | implemented | `observations.go`, `action_logs.go`, `network_error_code.go` | Draining, keeping the newest entries, levels, paths and the error mapping are verified. The reviewer console result parses with the app schema. See notes 1 and 2. |
+| REQ-56 | partial | `action_run.go`, `session_action.go`, `captured_text.go` | Verified: one action at a time, `max_actions`, D-07 re-emission, the deadline and the REQ-22 validator. All 10 reviewer events, two of them `action_timeout`, parse with the app schema. The contract's "every text field masked and bounded (D-09)" fails at the capture boundary (S5-F1). |
+| REQ-57 | partial | `captured_text.go` `report` | `TestNoActionResultOrLogCarriesTheAccessToken` and the real `assertNoSecret` pass, and no whole token leaks. A long run of back-to-back tokens leaks up to 41 of 49 token characters (S5-F1). |
+
+Findings:
+
+- **S5-F1 (REQ-57, REQ-56, D-09, Q-S3-1; blocking).** Redaction can make the masked capture shorter than the limit. That pulls the unmasked partial token at the end of the capture (limit + 16 KiB) into the report. `report` keeps `commonPrefix(mask(capture), mask(head))`. When back-to-back tokens collapse into `[redacted]`, both strings end with an unmasked partial token at the same output offset, and the shared prefix of those two partials survives.
+  - Evidence: reviewer probe `TestReviewProbeCutSummary` builds console text of `x`×shift followed by the token, repeated past 1 KiB + 16 KiB, for every shift.
+    - Raw token: 41 of 49 shifts leak; the longest leak is `tok_sentinel_` plus 17 characters (30 of 49).
+    - Single percent-encoded: 123 of 147 shifts leak, up to 26 characters.
+    - Double percent-encoded: 369 of 441 shifts leak, up to 41 characters.
+    - Tokens separated by spaces do not leak.
+  - Reach: the same `report` serves console text, the network host and path, the page path, the title and the snapshot, so a page title or one console call is enough. For the app token `meltora-preview-browser-v1.<b64url>.<b64url>`, this exposes most of the signature.
+  - Required correction: when the capture was cut, no part of the report may come from the end of the capture where an unfinished token form could sit. Two ways to do this:
+    - drop any trailing suffix of the masked result that is a non-empty prefix of a REQ-30 token form; or
+    - keep only masked output whose source offset lies at least the length of the longest encoded form before the capture end.
+    Add a unit test.
+  - Verification: the probe sweep (every shift, encodings 0 to 2, back-to-back tokens beyond limit + 16 KiB) for console text, title, path and snapshot finds no output that contains a prefix of four or more token characters in any decoded form. `TestNoActionResultOrLogCarriesTheAccessToken` and the real tests still pass.
+- **S5-F2 (REQ-54; blocking).** `capture` always clips at `x: 0, y: 0` in document coordinates. An action that scrolls the page, such as a click or type below the fold that runs `scrollIntoViewIfNeeded`, leaves later viewport screenshots showing rows 0 to 800 of the document rather than what is on screen. Chromium renders the part outside the current viewport blank.
+  - Evidence: reviewer real-Chromium probe on a page with 800 px of red, then 1,600 px of blue with a `Deep` button. After a click on `Deep`, the viewport screenshot (1280 × 800, valid for the app) has a blank white upper half and a red lower half, and its centre pixel is (255,255,255). The visible viewport held the end of the red region and the blue region around the button.
+  - Required correction: for a viewport screenshot, clip at the visual viewport's page offset (`Page.getLayoutMetrics` `cssVisualViewport.pageX` and `pageY`), or capture without a document clip. Full page keeps `y: 0` with `captureBeyondViewport`. The fallback at scale 0.25 must use the viewport offset too.
+  - Verification: a real-Chromium test on a tall two-colour page clicks an element below the fold, takes a viewport screenshot and asserts that the centre pixel has the colour of the region scrolled to. The existing capture tests still pass.
+
+Non-blocking notes:
+
+1. Console `max_log_bytes` counts text plus path (`action_logs.go` line 33). The Go validator (`assistant_browser_action_result_event.go` line 269) and the app schema count text only. This is stricter, so it is safe, but it drops entries sooner than necessary. The "Byte limits" line in "S5 implementation" ("matching the validator's counting") is wrong for the console. Correct the code or the record.
+2. `ERR_CONNECTION_TIMED_OUT` maps to `timeout`. The contract names only `ERR_TIMED_OUT` for `timeout` and maps connection errors to `connection`. Either amend REQ-55 or map it to `connection`.
+3. On a hung page, the deadline result arrives about 2 s late, because the page-title `Runtime.evaluate` has a 2 s timeout. Reviewer probe: a 3 s deadline on a page in a 15 s busy loop gives `failed action_timeout` 2.01 s after the deadline (`duration_ms` 4850, title empty). This is harmless: the app fails the action at the deadline itself and its sequence check rejects the late result. S6 may skip page reporting once the deadline has passed.
+4. A navigation that starts more than 500 ms after a click is not awaited. Reviewer probe: a click whose handler navigates after 900 ms completes in 516 ms with path `/`, and the next snapshot shows `/later`. Accepted, because `wait_for` covers this case.
+5. Refs restart at `e1` for every snapshot, so a stale `e3` resolves to the new snapshot's `e3` rather than failing `element_not_found` as the REQ-51 text suggests. The contract itself numbers refs per snapshot, so this is a contract ambiguity for the planner, not an implementation defect.
+6. Runtime functions run in the page's main world, where page scripts can override globals such as `Element.prototype.scrollIntoViewIfNeeded`. This affects fidelity, not security, because user values are passed as arguments. An isolated world is an option for S6.
+7. Accepted deviations:
+   - flat `action_*.go` files in `internal/assistantbrowser` instead of an `actions/` package;
+   - an unreportable network host replaced by `invalid`;
+   - `sign_in` refused with `ErrActionsUnsupported`, with no capability advertised: `internal/capability` and `api/` are unchanged, and grep finds no new capability field.
+8. Logs carry ids, kind and outcome only (`session_action.go` `runAction`). The order (mask, then truncate) is correct whenever the capture was not cut. A token split across sections or console arguments behaves as the app's per-string redaction does.
+
+S5 review check run (8 December 2026, reviewer):
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `~/.local/bin/heavy go test -count=1 -race ./api/runner/v1/... ./internal/browsermask/... ./internal/cdp/... ./internal/assistantbrowser/... ./internal/daemon/...`: all ok (daemon 283.6 s).
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome ~/.local/bin/heavy go test -count=1 -race -run Real ./internal/assistantbrowser/`: 4 of 4 pass (Google Chrome 153.0.8010.36).
+- `sh scripts/check.sh format names vet vuln sec`: exit 0 (0 reachable vulnerabilities).
+- App schema: the 10 reviewer real-Chromium events, parsed with `assistantBrowserActionResultEventSchema` through `tsx`, are all ok.
+- Reviewer scratch (not committed): `r16r-s5-review/zz_review_probe_test.go` with `overlay.json`, `parse.ts` and the dumped events, all under the session scratchpad.
+
+S5 status: changes_requested
+
+#### S5 repair 1
+
+S5 status: review_ready
+
+8 December 2026, `develop-implementer`, Opus 5.5, the one directed repair pass for S5-F1 and S5-F2 and review notes 1, 2 and 5. Not committed. Baseline is still `ca0ac4f`.
+
+Causes:
+
+- **S5-F1 (a token prefix leaked at the capture boundary).** `capturedText.report` masked the cut capture and the head separately and kept `commonPrefix(mask(capture), mask(head))`. When tokens follow each other, the masker joins them into one `[redacted]` in both texts. The common prefix then ends after that `[redacted]` and keeps the raw, percent-encoded or escaped start of the token that the cut split. Title, page path, snapshot, console text, network host and network path all used this path.
+- **S5-F2 (a viewport screenshot ignored scrolling).** The clip always started at x 0, y 0 with `captureBeyondViewport: false`, so a scrolled page returned the top of the document. The full-page fallback to the viewport had the same fault.
+
+Correction:
+
+- **S5-F1.** New `browsermask.Result.PrefixSection`, in `prefix_section.go` and `origin_mapped_text.go`. A cut capture is masked with every output byte mapped back to its source offset. The literal matcher's automaton depth after the last certain byte gives the earliest start of a pattern prefix that is still unfinished.
+  - This is checked on the raw level and on each of the three decode levels.
+  - A `%` or `\` in the last 11 certain bytes of a level makes the rest of that level uncertain for the next level, because a decoder reads up to 12 bytes ahead.
+  - The output is cut before the first byte whose source is at or past the earliest unfinished start. A replacement is mapped to the start of its span. The cut never splits a rune.
+  - `capturedText.report` uses `PrefixSection` when the capture was cut and `Section` otherwise, then truncates to the limit. `commonPrefix` is gone.
+  - `literalMatcher` keeps its state depths for this; `replaceCovered` now runs on a shared `walkCovered`, with no change in behaviour.
+- **Why not a fixed tail?** Dropping a fixed tail was rejected. The true worst case is a 400-character pattern triple-percent-encoded, about 86 KB, so a fixed tail would blank every cut report. The precise rule drops only a real unfinished match, so a cut text without secrets keeps its whole limit. A complete value that ends exactly at the cut may also be held back; that is conservative and harmless.
+- **S5-F2.** `screenshot` reads `Page.getLayoutMetrics` once and fails `page_crashed` if it cannot.
+  - Viewport frames clip at `cssVisualViewport.pageX` and `pageY`.
+  - Full-page frames keep x 0 and y 0, with the height from `cssContentSize.height` capped as before.
+  - The 0.25 viewport fallback clips at the scrolled offset.
+
+Decisions on the review notes:
+
+- **Note 1 (console bytes).** The runner now counts console text only toward `max_log_bytes`, as the app's console schema and `v1` validator do. Network entries still count host plus path. The S5 implementation "Byte limits" bullet is corrected.
+- **Note 2 (`ERR_CONNECTION_TIMED_OUT`).** The mapping stays `timeout`, and REQ-55 is amended to name it. The app's error-code enum (`blocked_by_policy`, `dns`, `connection`, `tls`, `timeout`, `aborted`) gives `timeout` no narrower meaning, and a connection that timed out is a timeout to the reader.
+- **Note 5 (stale refs).** The code is unchanged. The app's ref schema is `^e[0-9]{1,6}$`, which leaves no room for a snapshot generation marker, and REQ-51 numbers refs from 1 per snapshot. The open question is recorded below for the planner.
+
+Changed paths:
+
+- New: `internal/browsermask/prefix_section.go`, `internal/browsermask/origin_mapped_text.go`, `internal/browsermask/prefix_section_test.go`, `internal/assistantbrowser/captured_text_sweep_test.go`.
+- Edited:
+  - `internal/browsermask/literal_matcher.go`, `internal/browsermask/value_redactor.go`;
+  - `internal/assistantbrowser/captured_text.go`, `internal/assistantbrowser/action_screenshot.go`, `internal/assistantbrowser/action_logs.go`;
+  - tests: `internal/assistantbrowser/action_harness_test.go`, `internal/assistantbrowser/action_capture_test.go`, `internal/assistantbrowser/real_chromium_actions_test.go`;
+  - this record.
+
+Red, then green. Red runs used `go test -overlay` with the pre-repair copies of `captured_text.go`, `action_screenshot.go` and `action_logs.go`, so the new tests ran against the old code:
+
+- `TestNoTokenPrefixLeaksAtTheCaptureBoundary` sweeps every shift of each token form for each field: title, console text, network host, snapshot and page path. The forms are raw, percent upper and lower, double percent upper and lower, triple percent, JSON escape lower and upper, JSON escape then percent, and percent then JSON escape. The test asserts that no prefix of 4 or more token characters survives full decoding.
+  - Red: every field failed. The longest leaks per form were raw 30, percent 26, double percent 41, JSON escape 35, JSON escape then percent 38, percent then JSON escape 38, and triple percent 30 (snapshot), with the same pattern for host and path.
+  - Green: no leak of 4 or more characters in any field, form or shift.
+- `TestCutTextWithoutSecretsKeepsTheWholeLimit`: red with length 985 instead of 1024; green.
+- `browsermask` `TestPrefixSection*`: red at compile (`PrefixSection` undefined); green.
+- `TestViewportScreenshotsFollowTheScrolledViewport`: red with clips `[{X:0 Y:0 Height:800 Scale:1}]`; green with X 12, Y 1500.5.
+- `TestFullPageScreenshotsStartAtTheTopAndFallBackToTheScrolledViewport`: red with fallback `{X:0 Y:0 Height:800 Scale:0.25}`; green with five full-page clips at y 0 and a fallback at y 2400, scale 0.25.
+- `TestConsoleByteLimitCountsTextOnly`: red (one entry kept, `truncated: true`); green (both 1024-byte entries kept within 2048).
+- Real Chromium, `TestRealChromiumViewportScreenshotShowsTheScrolledViewport`: a red block (800 px), then a blue block. The test clicks a button deep in the blue block, which scrolls the page. The viewport screenshot's centre pixel must be blue, and a full-page shot (1280 × 3200) must show red at the same point.
+  - Red, through the overlay with the old `action_screenshot.go`: "viewport centre rgb(255,255,255), want the blue region".
+  - Green: 5 of 5 real tests pass.
+
+The reviewer's probe, rerun through `r16r-s5-review/overlay.json` with `MELTORA_RUNNER_REAL_CHROMIUM`, passes. `TestReviewProbeCutSummary` finds 0 leaking cases at every encoding depth: 49, 147, 441 and 1,323 cases for 0 to 3 encodings, so the longest leaked prefix is 0 of 49 characters. A plain repeated token gives 1,024 bytes of `[redacted]`. `TestReviewProbeCutCompression` passes. `TestReviewProbeRealChromium` reports a scrolled viewport centre of rgb(0,0,255), 1280 × 800.
+
+Checks (8 December 2026):
+
+Every heavy run went through `~/.local/bin/heavy`; the lock was waited for and never bypassed.
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `heavy go test -count=1 -race ./api/runner/v1/... ./internal/browsermask/... ./internal/cdp/... ./internal/assistantbrowser/... ./internal/daemon/...`: all ok (assistantbrowser 74.6 s, daemon 267.8 s).
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome heavy go test -count=1 -race -run Real ./internal/assistantbrowser/`: 5 of 5 pass.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0 (0 reachable vulnerabilities).
+
+#### S5 planner correction (OQ-S5-1)
+
+S5 status: review_ready
+
+8 December 2026, `develop-planner`, Opus 5.5. A bounded correction of the planner decision behind REQ-51, done test-first. Not committed. Baseline is still `ca0ac4f`. Repair 1 is preserved.
+
+Change:
+
+- Snapshot refs `e<n>` are numbered monotonically per browser session. The session keeps the last number it assigned (`session.lastRef`). Each snapshot continues from it, and after `e999999` the next number is `e1`. A collision then needs a ref almost a million numbers old. The pattern stays `^e[0-9]{1,6}$` (app REQ-19).
+- Each successful snapshot replaces the session registry (`session.refs`), so only the latest snapshot's refs resolve. A ref from an earlier snapshot fails `element_not_found`. A failed snapshot (`page_crashed`) leaves the registry and the counter unchanged.
+- A number is used up when its `[ref=…]` is written into the text, including a line cut at the capture bound. That number is not registered and is never reused before the wrap.
+- One registry for every ref. `click`, `type` and `select` resolve through `actionRun.lookup` via `interactable`. `wait_for {ref}` checks `session.refs` first and then polls `lookup`. Nothing else reads refs.
+- Fresh snapshots on other actions (app REQ-20): the runner attaches a snapshot only to `snapshot` results. The app's `withInlineSnapshot` in `browser-tool-result.ts` inlines a snapshot only when the result carries one, so today no other action adds one. If a later slice attaches a snapshot to other actions, it must use `actionRun.snapshot()` so that snapshot becomes the latest registry.
+
+Paths:
+
+- `internal/assistantbrowser/session.go`: `lastRef` field.
+- `internal/assistantbrowser/action_snapshot.go`: `renderSnapshot` takes and returns the last number; `nextRef` wraps after `maxSnapshotRefs`.
+- `internal/assistantbrowser/action_elements.go`: `snapshot()` reads and stores `lastRef` with the registry under the session lock.
+- `internal/assistantbrowser/action_refs_test.go` (new): continuation, stale refs for `click`, `type`, `select` and `wait_for`, latest refs resolve, wrap at `e999999` (and `e1000000` not found).
+- `internal/assistantbrowser/real_chromium_actions_test.go`: after the second snapshot, its refs must continue from the first snapshot's highest number. The first snapshot's `Save` ref fails `element_not_found` for `click` and `wait_for` while the button is still on the page, and the new `Save` ref passes `wait_for`. `Search` is taken from the second snapshot. No existing unit test assumed per-snapshot numbering across two snapshots.
+
+Evidence:
+
+- Red, with only the `lastRef` field added: all four new unit tests fail. The second snapshot starts at `e1`. The stale `click e3` completes. `click e9` fails `element_not_found`. The wrapped snapshot starts at `e1`.
+- Red, real Chromium, with the implementation forced to start each snapshot at 0: `ref 0 is e1, want e20 after first snapshot ending at e19`.
+- Green: the unit tests and 5 of 5 real tests pass.
+
+Checks (8 December 2026; heavy runs through `~/.local/bin/heavy`, the lock was waited for and never bypassed):
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `heavy go test -count=1 -race ./internal/assistantbrowser/...`: ok (75.4 s).
+- `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome heavy go test -count=1 -race -run Real ./internal/assistantbrowser/`: 5 of 5 pass.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0 (0 reachable vulnerabilities).
+
+S5 open questions:
+
+- **OQ-S5-1 (planner; resolved 8 December 2026, see "S5 planner correction (OQ-S5-1)").** Decision: the app's REQ-19 wins. Ref numbers are monotonic per browser session, only the latest snapshot's refs resolve, older refs fail `element_not_found`, the pattern stays `^e[0-9]{1,6}$`, and numbering wraps to `e1` after `e999999`. REQ-51 is amended. Original question: a stale ref from an earlier snapshot resolves to the current snapshot's ref with the same number, instead of failing `element_not_found`. The app's ref pattern `^e[0-9]{1,6}$` cannot carry a generation. The only runner-side remedy is numbering that continues across snapshots in a session. That conflicts with REQ-51's "numbered from 1 per snapshot" and would exhaust the 999999 cap in a long session. The app is not changed. The planner decides whether to amend REQ-51 or the app schema.
+- For review, unchanged from S5: the 500 ms window after a click or submit adds 500 ms to every click that starts no navigation.
+
+### S5 re-review
+
+8 December 2026, fresh `develop-reviewer`, Opus 5.5. Scope: S5 repair 1 (S5-F1, S5-F2, notes 1 and 2), the planner correction OQ-S5-1, and regressions in REQ-50 to REQ-57. Judged from the contract, the app (`app/.worktrees/gitlab-integration` at `63e0d0baa`, read only), the source and runtime probes, not from the implementer's summary. Uncommitted tree on `ca0ac4f`. Reviewer probes lived only in the session scratchpad and were applied with `go test -overlay`; no source was changed.
+
+| ID | Status | Source | Evidence |
+| --- | --- | --- | --- |
+| REQ-50 | implemented | `action_navigation.go`, `page_state.go` | `TestRealChromiumActions` (`open` 200, 404 with masked token, `navigation_blocked` for the 302 off-origin) and the reviewer probe pass. Reviewer `open` events parse with the app's `assistantBrowserActionResultEventSchema`. |
+| REQ-51 | implemented | `action_snapshot.go` (`renderSnapshot`, `nextRef`), `action_elements.go` (`snapshot`, `lookup`), `session.go` (`lastRef`) | Amended contract met (see OQ-S5-1 below). `action_refs_test.go` passes. Reviewer probes `TestReReviewRefsFailedSnapshotKeepsRegistryAndCounter` and `TestReReviewRefsTruncatedRenderConsumesCutNumber` pass. Real Chromium: the first snapshot's `Save` ref fails `element_not_found` for `click` and `wait_for` while the button is on the page; the second snapshot continues the numbering. Reviewer snapshots at shifts 0, 7, 23 and 41 are `truncated`, show only `[redacted]` where the tokens were, and parse with the app schema. |
+| REQ-52 | implemented | `action_elements.go` (`interactable`, `lookup`), `runtime_functions.go` | Stale refs from an earlier snapshot fail `element_not_found` for `click`, `type` and `select` without dispatching input (`TestRefsFromAnEarlierSnapshotFailElementNotFound` asserts no `Input.dispatchMouseEvent`). Reviewer `select` with the value `a"]);x` completes; a click below the fold scrolls and completes. |
+| REQ-53 | implemented | `action_navigation.go` `waitFor` | `wait_for {ref}` checks `session.refs` under the session lock first and fails `element_not_found` for a stale or unknown ref, then polls `lookup`. The text-injection probe fails `action_timeout` cleanly. |
+| REQ-54 | implemented | `action_screenshot.go` | S5-F2 fixed. Viewport clips use `cssVisualViewport.pageX/pageY`; full page starts at 0,0 with `captureBeyondViewport`. Real Chromium: after scrolling to `Deep`, the viewport screenshot is 1280 × 800 with a blue centre (`TestRealChromiumViewportScreenshotShowsTheScrolledViewport`, reviewer probe, first reviewer's probe). With `max_screenshot_bytes` 60000 and a noise canvas, the full page falls back to 320 × 200 at the scrolled offset (blue centre). |
+| REQ-55 | implemented | `action_logs.go`, `observations.go`, `network_error_code.go` | Note 1: console counts text bytes only, matching `assistant-browser-console.schema.ts`; network counts host plus path, matching `assistant-browser-network-errors.schema.ts`. Note 2: `ERR_TIMED_OUT` and `ERR_CONNECTION_TIMED_OUT` map to `timeout`, which is in the app enum. Reviewer console and network events parse with the app schema. |
+| REQ-56 | implemented | `action_run.go`, `session_action.go`, `captured_text.go` | D-09 now holds at the capture boundary: a cut capture goes through `Result.PrefixSection`, an uncut one through `Section`, then truncation to the limit. One action at a time per session (`s.running`, `ErrSessionBusy`). All 19 reviewer events from real Chromium parse with the app schema. |
+| REQ-57 | implemented | `internal/browsermask/prefix_section.go`, `origin_mapped_text.go`, `literal_matcher.go` | S5-F1 fixed. First reviewer's probe rerun: 0 leaking cases out of 1960 across 0 to 3 encodings (was up to 41 of 49 token characters); a plain repeated token gives only `[redacted]`. Reviewer real-Chromium probe at shifts 0, 7, 23, 41 across title, snapshot, console, `console.error` (percent-encoded) and a double-encoded long path: no `tok_` or `ok_sen` in any decoded event. Masking oracle probe: see S5-F1 below. |
+
+S5-F1 (fixed). `PrefixSection` holds back, per decoding level, from the earliest start of any unfinished literal match (automaton depth over the certain bytes) and from a pending `%` or `\` escape within the last 11 bytes, and cuts the origin-mapped masked output before that point, never mid-rune. By induction over the levels the result is a prefix of `Section` of the full text, so no part of a value can appear that the full mask would redact. The `secretPattern` path uses the same origin map. It is linear: one automaton pass per level plus the mapped redaction. It fails closed on the budget and on a decode error. The held-back tail is a side effect by design: a capture cut inside a partial match loses at most that partial match, and the output is still truncated to the limit afterwards. Reviewer oracle probe (`TestReReviewPrefixSectionIsAPrefixOfTheFullMask`, every rune-boundary cut of 600 random texts up to 1200 bytes across 10 value sets with percent, JSON and plus/backslash encodings, asserting `PrefixSection(text[:cut])` is valid UTF-8 and a prefix of `Section(text)`): not completed. The first attempt, on texts of up to about 23 KB, ran into the 10 minute `go test` timeout while still in the loop over every cut; that cost comes from the probe itself, which does one full mask per cut, not from `PrefixSection`. The rerun capped at 1200 bytes then waited more than an hour behind another session's heavy run and was withdrawn without bypassing the lock. This probe adds evidence and is not required. The verdict rests on the source argument above, the first reviewer's probe (0 leaks), and the real-Chromium probe.
+
+S5-F2 (fixed). See REQ-54.
+
+Notes 1 and 2 (fixed). See REQ-55.
+
+OQ-S5-1 planner correction (reviewed, accepted):
+
+- Matches app REQ-19 (`docs/development/org-assistants-runner-browser.md`: a stale ref fails `element_not_found`) and keeps the `^e[0-9]{1,6}$` pattern.
+- Counter: `snapshot()` reads `lastRef` under `s.mu`, renders outside it, and stores `refs` and `lastRef` together under `s.mu`. The unlocked window is safe because actions in a session are serialized by `s.running` (a second action gets `ErrSessionBusy`) and nothing else writes `lastRef`.
+- Failed snapshot: when `Accessibility.getFullAXTree` fails the action returns `page_crashed` before touching the session, so the registry and counter stay as they were and the previous snapshot's refs still resolve (reviewer probe: `lastRef` 6 and 6 refs after the failure, `click e3` completes, the next snapshot starts at `e7`). A failed snapshot is not a snapshot, so this is consistent with "only the latest snapshot's refs resolve".
+- Truncated snapshot: the number of the line cut at the capture bound is consumed but not registered (reviewer probe: from 10, `e11` and `e12` registered, `e13` consumed, the next render starts at `e14`). Lines inside the 16 KiB capture margin that the final truncation drops stay registered but are never shown; harmless, since a model cannot name them.
+- Wrap: `nextRef` returns 1 after `maxSnapshotRefs` (999999). `TestSnapshotRefNumbersWrapAfterTheLargestRef` covers `e999998`, `e999999`, `e1`, and `e1000000` failing `element_not_found`. A collision needs a ref about a million numbers old; acceptable.
+- One registry for every ref path: `click`, `type` and `select` via `interactable` and `lookup`; `wait_for {ref}` via `s.refs`, then `lookup`. No other reader.
+
+Non-blocking, unchanged from the first review: a deadline result on a hung page arrives about 2 s late (title `Runtime.evaluate` timeout; reviewer probe 2.02 s), and the 500 ms post-click window.
+
+Checks (8 December 2026; every heavy run went through `~/.local/bin/heavy`; the lock was held by other sessions for long periods and was waited for, never bypassed):
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `heavy go test -count=1 -race ./api/runner/v1/... ./internal/browsermask/... ./internal/cdp/... ./internal/assistantbrowser/... ./internal/daemon/...`: all ok (before the OQ-S5-1 correction; the correction only touches `internal/assistantbrowser`).
+- After the correction: `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome heavy go test -count=1 -race -overlay <reviewer probes> -v ./internal/assistantbrowser/`: ok (110.8 s), 0 failures. This run covers the whole package race suite, `action_refs_test.go`, all 5 `Real` tests, the reviewer probes and the first reviewer's probe.
+- App schema: 19 of 19 reviewer real-Chromium events parse with `node_modules/.bin/tsx --tsconfig tsconfig.json` from the app directory.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0, 0 reachable vulnerabilities.
+
+S5 status: done
 
 ## Review findings and repair
 
