@@ -59,6 +59,7 @@ func Merge(local Local, delivery Delivery) (Merged, error) {
 	cfg.ProviderBinaries = local.ProviderBinaries
 	cfg.PreviewHosting = local.PreviewHosting
 	cfg.PreviewBlueprintDraft = local.PreviewBlueprintDraft
+	cfg.AssistantBrowser = local.AssistantBrowser
 	cfg.JobAdmissionConfig = local.JobAdmissionConfig
 	if local.Supervisor != "" {
 		cfg.Supervisor = local.Supervisor

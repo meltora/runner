@@ -1,0 +1,73 @@
+package assistantbrowser
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+
+	v1 "github.com/example/app-runner/api/runner/v1"
+)
+
+var errChromiumPath = errors.New("assistant browser: chromium path must be an absolute, executable regular file the runner cannot write")
+
+type LaunchSpec struct {
+	ChromiumPath string
+	Profile      Profile
+	ProxyAddr    string
+	ExtraArgs    []string
+}
+
+func launchArgs(spec LaunchSpec) []string {
+	args := []string{
+		"--headless",
+		"--remote-debugging-pipe",
+		"--user-data-dir=" + filepath.Join(spec.Profile.Dir, "chrome"),
+		"--proxy-server=http://" + spec.ProxyAddr,
+		"--proxy-bypass-list=<-loopback>",
+		"--disable-quic",
+		"--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+		"--dns-prefetch-disable",
+		"--disable-background-networking",
+		"--disable-component-update",
+		"--disable-sync",
+		"--disable-extensions",
+		"--disable-default-apps",
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--disable-breakpad",
+		"--password-store=basic",
+		"--disable-popup-blocking",
+		"--window-size=" + strconv.Itoa(v1.AssistantBrowserViewportWidth) + "," + strconv.Itoa(v1.AssistantBrowserViewportHeight),
+	}
+	args = append(args, spec.ExtraArgs...)
+	return append(args, "about:blank")
+}
+
+func launchEnv(profile Profile) []string {
+	home := filepath.Join(profile.Dir, "home")
+	return []string{
+		"HOME=" + home,
+		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
+		"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"),
+		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"),
+		"XDG_RUNTIME_DIR=" + filepath.Join(profile.Dir, "run"),
+		"TMPDIR=" + profile.Temp,
+		"LANG=C.UTF-8",
+		"PATH=/usr/local/bin:/usr/bin:/bin",
+	}
+}
+
+func ValidateChromiumPath(path string) error {
+	if path == "" || !filepath.IsAbs(path) {
+		return errChromiumPath
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+		return errChromiumPath
+	}
+	if runnerCanWrite(path) {
+		return errChromiumPath
+	}
+	return nil
+}

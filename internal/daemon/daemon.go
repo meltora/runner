@@ -126,6 +126,7 @@ type Daemon struct {
 	previewLifecycleKeyActive                             map[string]struct{}
 	previewLifecycleCommands                              sync.WaitGroup
 	previewHostController                                 previewhost.Controller
+	assistantBrowser                                      assistantBrowserSessions
 	previewDeployCommandMu                                sync.Mutex
 	previewDeployCommandActive                            map[string]struct{}
 	previewDeployKeyActive                                map[string]struct{}
@@ -477,6 +478,7 @@ func newDaemon(
 		}
 		d.previewHostController = controller
 	}
+	d.assistantBrowser = newAssistantBrowserSessions(cfg, os.TempDir(), logger, d.emitAssistantBrowserEvent)
 	leaseManager.SetClock(d.leaseRenewalClock)
 	return d, nil
 }
@@ -570,6 +572,7 @@ func (d *Daemon) newControlClient(tlsCfg *tls.Config) *transport.Client {
 
 func (d *Daemon) shutdownAfterRun() {
 	d.stopAgentConfigScan(context.Canceled)
+	d.shutdownAssistantBrowser()
 	d.agentConfigScanCommands.Wait()
 	d.sourcePublicationCommands.Wait()
 	d.previewObservationCommands.Wait()
@@ -1029,6 +1032,7 @@ func (d *Daemon) OnCommand(ctx context.Context, env v1.Envelope) error {
 		return fmt.Errorf("durably receive command %s: %w", env.ID, err)
 	}
 	if commandReceiptTerminal(receipt) {
+		d.reopenAssistantBrowserSession(env)
 		d.sendDurableCommandAck(ctx, receipt)
 		d.recordCommandAckAttempt(env.Payload, receipt)
 		return nil
@@ -1496,6 +1500,8 @@ func (d *Daemon) executeCommand(ctx context.Context, env v1.Envelope, cmd v1.Com
 		return d.executeReviewerIdentityVerification(ctx, env.ID, *cmd.ReviewerIdentityVerification, env.ProviderCredential)
 	case v1.CmdWorkIntakeProposal:
 		return d.executeWorkIntakeProposal(ctx, env.ID, *cmd.WorkIntakeProposal)
+	case v1.CmdAssistantBrowserSessionOpen, v1.CmdAssistantBrowserAction, v1.CmdAssistantBrowserSessionClose:
+		return d.executeAssistantBrowserCommand(env.ID, cmd)
 	}
 	return rejectCommand(v1.CommandAckReasonUnsupportedCommand, nil)
 }

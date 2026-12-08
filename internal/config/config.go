@@ -62,6 +62,7 @@ type Config struct {
 	PreviewLifecycleControllers    map[string]PreviewLifecycleControllerConfig    `yaml:"preview_lifecycle_controllers,omitempty"`
 	PreviewHosting                 PreviewHostingConfig                           `yaml:"preview_hosting,omitempty"`
 	PreviewBlueprintDraft          PreviewBlueprintDraftConfig                    `yaml:"preview_blueprint_draft,omitempty"`
+	AssistantBrowser               AssistantBrowserConfig                         `yaml:"assistant_browser,omitempty"`
 	Labels                         map[string]string                              `yaml:"labels,omitempty"`
 	RunnerConfigurationDigest      string                                         `yaml:"-"`
 	RevokedAgentPackDigests        []string                                       `yaml:"-"`
@@ -225,6 +226,7 @@ func Normalize(in Config) Config {
 	out.PreviewObservationProfiles = normalizePreviewObservationProfiles(in.PreviewObservationProfiles)
 	out.PreviewLifecycleControllers = normalizePreviewLifecycleControllers(in.PreviewLifecycleControllers)
 	out.PreviewHosting = normalizePreviewHosting(in.PreviewHosting)
+	out.AssistantBrowser = normalizeAssistantBrowser(in.AssistantBrowser)
 	out.AllowedArtifactOrigins = append([]string(nil), in.AllowedArtifactOrigins...)
 	return out
 }
@@ -454,6 +456,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := validatePreviewHosting(c.PreviewHosting, c.Isolation); err != nil {
+		return err
+	}
+	if err := validateAssistantBrowser(c.AssistantBrowser); err != nil {
 		return err
 	}
 	return nil

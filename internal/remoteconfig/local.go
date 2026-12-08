@@ -34,6 +34,7 @@ type Local struct {
 	Checks                    map[string]config.CheckConfig      `yaml:"checks,omitempty"`
 	PreviewHosting            config.PreviewHostingConfig        `yaml:"preview_hosting,omitempty"`
 	PreviewBlueprintDraft     config.PreviewBlueprintDraftConfig `yaml:"preview_blueprint_draft,omitempty"`
+	AssistantBrowser          config.AssistantBrowserConfig      `yaml:"assistant_browser,omitempty"`
 	Supervisor                string                             `yaml:"supervisor,omitempty"`
 	config.JobAdmissionConfig `yaml:",inline"`
 }

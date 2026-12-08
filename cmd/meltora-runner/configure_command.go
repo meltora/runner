@@ -467,6 +467,7 @@ func startingLocal(opts configureOptions) (remoteconfig.Local, error) {
 		local.Checks = existing.Checks
 		local.PreviewHosting = existing.PreviewHosting
 		local.PreviewBlueprintDraft = existing.PreviewBlueprintDraft
+		local.AssistantBrowser = existing.AssistantBrowser
 		local.JobAdmissionConfig = existing.JobAdmissionConfig
 		local.Supervisor = existing.Supervisor
 		local.ProviderAPIKeys = existing.ProviderAPIKeys
