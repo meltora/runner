@@ -50,6 +50,12 @@ func TestDefaultMode(t *testing.T) {
 	if DefaultMode("claude") != ModeProviderProxy || DefaultMode("codex") != ModeProviderProxy || DefaultMode("opencode") != ModeNone {
 		t.Fatal("unexpected default modes")
 	}
+	if DefaultModeFor("claude", "direct") != ModeNone || DefaultModeFor("opencode", "direct") != ModeNone {
+		t.Fatal("direct isolation must default to none")
+	}
+	if DefaultModeFor("claude", "docker") != ModeProviderProxy || DefaultModeFor("opencode", "docker") != ModeNone {
+		t.Fatal("docker isolation must use the provider default")
+	}
 }
 
 func TestSupportedModes(t *testing.T) {

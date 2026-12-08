@@ -35,6 +35,12 @@
 
 ### Fixed
 
+- `meltora-runner start --config <file>` refused a file without `job_network`
+  when it set `isolation: direct` or `provider: opencode`: it kept the
+  `provider_proxy` default and then rejected it. A file without `job_network`
+  now gets the same default as a dashboard configuration: `none` for direct
+  isolation, otherwise `provider_proxy` for Claude and Codex and `none` for
+  OpenCode. An explicit `job_network` is kept as written.
 - `meltora-runner start` exited with status 1 and logged
   `error: context canceled` on a normal `systemctl stop`. A stop by SIGTERM or
   SIGINT now exits 0; any other error still exits non-zero.

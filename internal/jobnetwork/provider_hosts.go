@@ -46,6 +46,13 @@ func DefaultMode(provider string) string {
 	return ModeNone
 }
 
+func DefaultModeFor(provider, isolation string) string {
+	if isolation == "direct" {
+		return ModeNone
+	}
+	return DefaultMode(provider)
+}
+
 func ProviderHosts(provider string) []string {
 	allowlist, ok := providerAllowlists[provider]
 	if !ok {

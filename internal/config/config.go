@@ -157,7 +157,7 @@ func Normalize(in Config) Config {
 		out.JournalMaxMB = defaults.JournalMaxMB
 	}
 	if out.JobNetwork == "" {
-		out.JobNetwork = jobnetwork.DefaultMode(out.Provider)
+		out.JobNetwork = jobnetwork.DefaultModeFor(out.Provider, out.Isolation)
 	}
 	if out.UpdateSocketPath == "" {
 		out.UpdateSocketPath = defaults.UpdateSocketPath
@@ -235,6 +235,7 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("read private config: %w", err)
 	}
 	cfg.StateDir = ""
+	cfg.JobNetwork = ""
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&cfg); err != nil {

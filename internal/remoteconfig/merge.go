@@ -107,12 +107,8 @@ func Merge(local Local, delivery Delivery) (Merged, error) {
 }
 
 func EffectiveJobNetwork(remote Remote) string {
-	switch {
-	case remote.JobNetwork != "":
+	if remote.JobNetwork != "" {
 		return remote.JobNetwork
-	case remote.Isolation == "direct":
-		return jobnetwork.ModeNone
-	default:
-		return jobnetwork.DefaultMode(remote.Provider)
 	}
+	return jobnetwork.DefaultModeFor(remote.Provider, remote.Isolation)
 }
