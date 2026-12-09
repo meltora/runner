@@ -17,7 +17,7 @@ func (d *Daemon) executeHostedPreviewLifecycle(
 	commandMessageID string,
 	operation v1.PreviewLifecycleOperation,
 ) error {
-	if d.previewHostController == nil {
+	if d.previewHostController == nil && !hostedPreviewLifecycleGatedByAdvertisement(operation.Action) {
 		return rejectCommand(v1.CommandAckReasonUnsupportedCommand, nil)
 	}
 	if err := validation.PreviewLifecycleCommandMessageID(commandMessageID); err != nil {
@@ -61,8 +61,12 @@ func (d *Daemon) executeHostedPreviewLifecycle(
 	return d.finishHostedPreviewLifecycleLocked(ctx, commandMessageID, operation, host, apply, result)
 }
 
+func hostedPreviewLifecycleGatedByAdvertisement(action v1.PreviewLifecycleAction) bool {
+	return action == v1.PreviewLifecycleStop || action == v1.PreviewLifecycleStart
+}
+
 func (d *Daemon) hostedPreviewLifecycleActionAdvertised(action v1.PreviewLifecycleAction) bool {
-	if action != v1.PreviewLifecycleStop && action != v1.PreviewLifecycleStart {
+	if !hostedPreviewLifecycleGatedByAdvertisement(action) {
 		return true
 	}
 	capability := d.previewHostingCapability()

@@ -6,7 +6,7 @@
 | --- | --- |
 | ID | RUNNER-15R `runner-15r` |
 | Kind | feature (runner half of app feature 15; three slices S1 to S3) |
-| Status | S1 done (REQ-01 to REQ-06 verified by fresh review, 9 December 2026); S2 done (REQ-07 to REQ-16 verified by a fresh re-review after repair 1, 9 December 2026; see "S2 re-review"); S3 done (REQ-17 to REQ-19 plus the N-S2-03 and N-RR-02 scope additions verified by fresh review, 9 December 2026; see "S3 review"). RUNNER-15R is ready for release 0.5.5 (9 December 2026). |
+| Status | S1 done (REQ-01 to REQ-06 verified by fresh review, 9 December 2026); S2 done (REQ-07 to REQ-16 verified by a fresh re-review after repair 1, 9 December 2026; see "S2 re-review"); S3 done (REQ-17 to REQ-19 plus the N-S2-03 and N-RR-02 scope additions verified by fresh review, 9 December 2026; see "S3 review"). RUNNER-15R is ready for release 0.5.5 (9 December 2026). The 0.5.5 follow-up for N-S3-01 and N-S3-03 was verified by fresh review the same day (see "0.5.5 follow-up review"). |
 | Risk | critical. Stop and start change the run state of untrusted customer containers on the customer's host, start reports readiness the app turns into a user-visible "running" state, and a start that holds the preview host lock could delay an emergency stop. |
 | Complexity | standard. One new pair of lifecycle actions on an existing, verified lifecycle path (`preview_hosted_lifecycle_command.go`, 235 lines; `previewhost/docker.go`, 622 lines), two new engine calls, one new journal column pair, and real Docker tests. |
 | Parent scope | App `docs/development/org-assistants-preview-leases.md` (REQ-12 protocol, D-02 to D-05, D-11, master decisions of 2 December 2026, the 15-R scope line and the V-LIVE row). 15a and 15b app sides `done` (verified 2 December 2026). Runner `docs/development/runner-16r.md` section "14-R and 15-R" (measured estimate: 1 to 2 slices, standard, critical). |
@@ -702,9 +702,9 @@ No blocking finding.
 
 Non-blocking notes:
 
-- **N-S3-01 (test name over-claims).** `TestUnadvertisedStopDoesNotBlockExtendOrDestroy` sends only a destroy. Code alone shows that extend is never gated (`hostedPreviewLifecycleActionAdvertised` returns true for every action other than stop and start), but no test sends an extend with a capability that lacks stop and start. When convenient, add an extend case or rename the test.
+- **N-S3-01 (test name over-claims).** Verified-resolved: fixed in the [0.5.5 follow-up](#055-follow-up-n-s3-01-n-s3-03) and confirmed by the [0.5.5 follow-up review](#055-follow-up-review). `TestUnadvertisedStopDoesNotBlockExtendOrDestroy` sends only a destroy. Code alone shows that extend is never gated (`hostedPreviewLifecycleActionAdvertised` returns true for every action other than stop and start), but no test sends an extend with a capability that lacks stop and start. When convenient, add an extend case or rename the test.
 - **N-S3-02 (unverifiable claim).** `release-0.5.5.md` says app commit `53c4e6a79` "is already live in production". The reviewer verified only that the commit is on app `origin/main`. Production state cannot be verified from the runner. The master should confirm it before installing 0.5.5, or the sentence should be softened.
-- **N-S3-03 (doc precision).** `docs/security.md` and `docs/operations.md` say an unadvertised stop or start is refused with `policy_denied`. That is true for a runner with preview hosting on. With hosting off there is no controller, and every hosted lifecycle command is acked `unsupported_command` (`preview_hosted_lifecycle_command.go:20-21`, existing behaviour). This is harmless, because such a runner advertises no `preview_hosting` at all.
+- **N-S3-03 (doc precision).** Verified-resolved: fixed in the [0.5.5 follow-up](#055-follow-up-n-s3-01-n-s3-03) and confirmed by the [0.5.5 follow-up review](#055-follow-up-review); the code now matches the docs, and the rest of this note describes the behaviour before the fix. `docs/security.md` and `docs/operations.md` say an unadvertised stop or start is refused with `policy_denied`. That is true for a runner with preview hosting on. With hosting off there is no controller, and every hosted lifecycle command is acked `unsupported_command` (`preview_hosted_lifecycle_command.go:20-21`, existing behaviour). This is harmless, because such a runner advertises no `preview_hosting` at all.
 - **N-S3-04 (test plan shape).** The failed-check real Docker test gives start a restart plan that differs from the deployed blueprint (an extra `missing` check and a service health command that never passes). This is valid because start reads only the persisted plan, but it is a synthetic plan rather than one produced by deploy.
 
 ### Pins and inputs
@@ -722,6 +722,81 @@ Non-blocking notes:
 | `~/.local/bin/heavy go test -race -count=1 ./internal/daemon/ ./internal/previewhost/` | waited for another worktree's heavy run; daemon `ok` 319.5s, previewhost `ok` 4.0s, no data race |
 | `RUN_PREVIEW_HOST_DOCKER=1 ~/.local/bin/heavy go test -count=1 -v -run 'TestRealDocker' ./internal/previewhost/` | 7 PASS, 1 SKIP (`ClaudeSandboxReachesPreviewIngress` needs `JOB_IMAGE`): failed checks 29.92s, exiting app 22.01s, keeps every object 24.99s, recover 12.84s, foreign 1.17s, job network 8.45s, deploy and destroy 30.40s; `ok` 129.8s |
 | `docker ps -a --filter name=our-preview-`, `docker network ls --filter name=our-preview-`, `docker images --filter label=com.ourplatform.test-image=runner-15r` | 0, 0, 0 left |
+
+## 0.5.5 follow-up (N-S3-01, N-S3-03)
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, 9 December 2026. Baseline HEAD `d7fef46` (S3). Changes are uncommitted. Folded into 0.5.5 (not yet released).
+
+### Changes
+
+- N-S3-03: with preview hosting off (no controller), a hosted `stop` or `start` no longer gets the ack `unsupported_command`. It goes through the same path as with hosting on: message id check, idempotency key, journal replay, pause and lease rules, then the advertisement gate, which finds no capability and returns permanent `policy_denied`. The result is journalled under the idempotency key and published with the stable event id, so a resend replays the stored result. No controller call, no host or run state change, no tunnel reset. `docs/operations.md`, `docs/security.md` and `release-0.5.5.md` already say an unadvertised stop or start is refused with `policy_denied`; they now hold for hosting off too, so no wording changed.
+- N-S3-01: `TestUnadvertisedStopDoesNotBlockExtendOrDestroy` is renamed `TestUnadvertisedStopAndStartDoNotBlockExtendOrDestroy` and now sends an `extend` and a `destroy`, each with a capability lacking stop and start, and checks the outcome is `succeeded` (not `policy_denied`) and that the controller log is exactly that one apply.
+
+### Decisions
+
+- **Narrow.** Only stop and start bypass the hosting-off `unsupported_command` ack, through `hostedPreviewLifecycleGatedByAdvertisement`, the same predicate the advertisement gate uses. Hosted `extend` and `destroy` with hosting off keep `unsupported_command` (pinned by a new test, and by the existing `TestHostedPreviewLifecycleRoutesToHostController/unsupported_without_host_controller`). No doc describes those, so nothing required widening.
+- **Same order as hosting on.** A paused runner answers a hosting-off start with `runner_paused` and an expired lease with `lease_rejected`, exactly as with hosting on; the gate stays after those rules.
+- **Replay check.** The event outbox does not republish an event id it already holds, so a replayed send yields no second sink event. The test therefore checks after each send: one published `policy_denied` event, a journalled result with the stable event id equal to the published event, and an identical journal row after the second send.
+
+### Changed files
+
+- `internal/daemon/preview_hosted_lifecycle_command.go`: hosting-off check lets stop and start through; `hostedPreviewLifecycleGatedByAdvertisement` shared with `hostedPreviewLifecycleActionAdvertised`.
+- `internal/daemon/preview_hosted_stop_start_capability_test.go`: renamed and extended extend/destroy test; `TestStopAndStartArePolicyDeniedWithPreviewHostingOffOrUnadvertised`; `TestPreviewHostingOffStillRejectsOtherHostedActionsAsUnsupported`.
+- `docs/development/runner-15r.md` (this record): this section; N-S3-01 and N-S3-03 marked resolved.
+
+### Test evidence
+
+Red before the change: `TestStopAndStartArePolicyDeniedWithPreviewHostingOffOrUnadvertised` failed its six hosting-off subtests (stop and start × running, stopped, absent) with `command rejected (unsupported_command)`; the six hosting-on subtests and both new extend/destroy and unsupported tests passed.
+
+| Command | Outcome |
+| --- | --- |
+| `go build ./...`, `go vet ./...` | pass |
+| `go test -count=1 ./...` | 9464 passed in 69 packages, exit 0 (browsermask timing test passed) |
+| `go test -count=1 -v -run 'TestUnadvertisedStopAndStartDoNotBlock\|TestStopAndStartArePolicyDeniedWithPreviewHosting\|TestPreviewHostingOffStillRejects\|TestUnadvertisedStopAndStartArePolicyDeniedBeforeThePrecheck\|TestHostedPreviewLifecycleRoutesToHostController' ./internal/daemon/` | 50 passed |
+| `sh scripts/check.sh format names vet` | exit 0 |
+| `~/.local/bin/heavy go test -race -count=1 ./internal/daemon/` | waited for another worktree's heavy run; `ok` 309.8s, no data race |
+
+### Candidate coverage
+
+| ID | Evidence |
+| --- | --- |
+| N-S3-03 / REQ-18 | `TestStopAndStartArePolicyDeniedWithPreviewHostingOffOrUnadvertised`: hosting off and hosting on without stop and start, × stop and start, × running, stopped and absent hosts, each sent twice: permanent `policy_denied`, journalled with the stable event id, the replay leaves the journal row unchanged and publishes nothing new, zero controller applies, host and run state unchanged, no tunnel reset. `TestPreviewHostingOffStillRejectsOtherHostedActionsAsUnsupported` pins the narrow scope. |
+| N-S3-01 | `TestUnadvertisedStopAndStartDoNotBlockExtendOrDestroy/extend` and `/destroy`. |
+
+## 0.5.5 follow-up review
+
+Reviewer: Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent (fresh, did not write the code), 9 December 2026. Reviewed the uncommitted diff on `feat/runner-15r` over `d7fef46` (`internal/daemon/preview_hosted_lifecycle_command.go`, `internal/daemon/preview_hosted_stop_start_capability_test.go`, this record) against REQ-17, REQ-18, the S3 review notes, `docs/operations.md` and `docs/security.md` ("Hosted preview stop and start"), CHANGELOG v0.5.5 and `release-0.5.5.md`. No product code was changed. Runner only, so no prototype or browser check applies.
+
+Verdict: **N-S3-03 verified-resolved, N-S3-01 verified-resolved.** No blocking or non-blocking finding. RUNNER-15R stays ready for release 0.5.5.
+
+### N-S3-03 (hosting off): verified
+
+- **Path.** `executeHostedPreviewLifecycle` (`preview_hosted_lifecycle_command.go:20`) now acks `unsupported_command` for a nil controller only when `hostedPreviewLifecycleGatedByAdvertisement` is false, so stop and start continue through the same steps as hosting on: message id validation, `previewLifecycleKeyStart`, `PreviewHostedLifecycleResultByKey` replay, then `admitHostedPreviewLifecycleLocked` (stop directly, start through `startHostedPreview`).
+- **Gate with no controller.** `admitHostedPreviewLifecycleLocked` runs pause, then lease, then `hostedPreviewLifecycleActionAdvertised`, which calls `previewHostingCapability()`; that returns nil when `previewHostController == nil` (`preview_hosting_capability.go:48`), so the gate returns permanent `policy_denied` with `apply == false` before `PreviewHostByPreviewID`, the precheck, `cancelPreviewHostStartLocked` or the starting/in-flight checks. Pause and lease order matches hosting on.
+- **No nil dereference.** With `apply == false` neither `ApplyLifecycle` call (`preview_hosted_lifecycle_command.go:53`, `preview_hosted_start_command.go:34`) nor `markPreviewHostRunningLocked`, `registerPreviewHostStartLocked` or `resetPreviewTunnel` is reached. `finishHostedPreviewLifecycleLocked` with `apply == false` builds no host update, so no run state change and no tunnel reset; it only journals the result and sends it under `previewLifecycleResultEventID(commandMessageID)`. `replayHostedPreviewLifecycle` uses only the journal and the event sender. Every other controller use stays guarded: `emergencyStopPreviewHosts`, `expirePreviewHosts`, `reapPreviewHosts`, `reconcilePreviewHostsAtStartup` and `previewHostExpiryLoop` return early on a nil controller (`preview_hosting_runtime.go:220, 270, 352, 415, 476`); `proveUncertainPreviewDeploys` and `finishPreviewHostDestroy` are reached only through those guarded callers; `recoverInterruptedPreviewDeploy` is on the deploy path, which keeps its own nil guard (`preview_deploy_command.go:55`). No new path reaches a nil `previewHostController`.
+- **Journal and replay.** Permanent outcomes are journalled (only retryable ones are not), keyed by idempotency key with the operation digest, so a resend replays the stored event with its stable id and a changed operation gets `command_conflict`, as with hosting on.
+- **Extend and destroy with hosting off** still ack `unsupported_command` with nothing journalled or published (`TestPreviewHostingOffStillRejectsOtherHostedActionsAsUnsupported`; `TestHostedPreviewLifecycleRoutesToHostController/unsupported_without_host_controller`).
+- **Tests.** `TestStopAndStartArePolicyDeniedWithPreviewHostingOffOrUnadvertised` drives the full `executeCommand` dispatch for hosting off and hosting on without stop and start, × stop and start, × running, stopped and absent hosts, sending each command twice: one published permanent `policy_denied`, a journalled row with the stable event id equal to the published event, an unchanged row after the resend, zero controller applies, unchanged host state and run state, no tunnel reset. The resend check cannot by itself tell replay from re-execution (both converge on the same row and event id), but the code takes the replay branch on `found`, which the reviewer confirmed by reading.
+
+### N-S3-01: verified
+
+`TestUnadvertisedStopAndStartDoNotBlockExtendOrDestroy/extend` and `/destroy` use a capability without stop and start, assert outcome `succeeded` (not `policy_denied`) and that the controller log is exactly `apply <action> <preview>`. Both pass.
+
+### Docs and regressions
+
+- `docs/operations.md` ("A runner whose capability does not list `stop` or `start` refuses them with `policy_denied` before any of these checks"; "A paused runner refuses a start with `runner_paused`"), `docs/security.md` ("refuses a stop or start its signed capability does not advertise with `policy_denied` before it reads the preview's state") and `release-0.5.5.md` line 30 now hold for hosting off too: a runner without hosting has no capability, the refusal is `policy_denied`, and it comes before the host read and precheck. CHANGELOG v0.5.5 does not describe the refusal and needs no change.
+- REQ-17 unchanged: a runner without hosting still advertises no `preview_hosting` (capability nil). REQ-18 holds for hosting on (`TestUnadvertisedStopAndStartArePolicyDeniedBeforeThePrecheck`, the hosting-on subtests) and now also for hosting off. `TestAdvertisedStopAndStartStillReachTheController` and the S1/S2 suites pass unchanged.
+
+### Commands
+
+| Command | Outcome |
+| --- | --- |
+| `go build ./...` | pass |
+| `go vet ./...` | pass |
+| `sh scripts/check.sh format names vet` | exit 0 |
+| `go test -count=1 ./...` | exit 0, every package `ok` (browsermask timing test passed, no rerun needed) |
+| `go test -count=1 -v -run 'TestUnadvertisedStopAndStartDoNotBlock\|TestStopAndStartArePolicyDeniedWithPreviewHosting\|TestPreviewHostingOffStillRejects\|TestUnadvertisedStopAndStartArePolicyDeniedBeforeThePrecheck\|TestHostedPreviewLifecycleRoutesToHostController\|TestAdvertisedStopAndStart' ./internal/daemon/` | 51 PASS lines, 0 FAIL |
+| `~/.local/bin/heavy go test -race -count=1 ./internal/daemon/` | waited for another worktree's heavy run; `ok` 335.7s, no data race |
 
 ## S1 review
 

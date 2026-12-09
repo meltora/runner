@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,13 +137,113 @@ func TestAdvertisedStopAndStartStillReachTheController(t *testing.T) {
 	}
 }
 
-func TestUnadvertisedStopDoesNotBlockExtendOrDestroy(t *testing.T) {
-	f := newRunStateFixture(t, keepHost)
-	f.controller.capability = capabilityWithoutStopAndStart()
-	if err := f.run(t, hostedRunStateCommand(v1.PreviewLifecycleDestroy, f.deploy, "1"), "1"); err != nil {
-		t.Fatal(err)
+func TestUnadvertisedStopAndStartDoNotBlockExtendOrDestroy(t *testing.T) {
+	for _, action := range []v1.PreviewLifecycleAction{v1.PreviewLifecycleExtend, v1.PreviewLifecycleDestroy} {
+		t.Run(string(action), func(t *testing.T) {
+			f := newRunStateFixture(t, keepHost)
+			f.controller.capability = capabilityWithoutStopAndStart()
+			if err := f.run(t, hostedRunStateCommand(action, f.deploy, "1"), "1"); err != nil {
+				t.Fatal(err)
+			}
+			outcome := f.lastOutcome(t)
+			if outcome.Code == v1.PreviewLifecyclePolicyDenied || outcome.Kind != v1.PreviewLifecycleSucceeded {
+				t.Fatalf("%s outcome = %+v", action, outcome)
+			}
+			want := []string{"apply " + string(action) + " " + f.deploy.PreviewID}
+			if entries := f.controller.entries(); !slices.Equal(entries, want) {
+				t.Fatalf("controller log = %v, want %v", entries, want)
+			}
+		})
 	}
-	if outcome := f.lastOutcome(t); outcome.Kind != v1.PreviewLifecycleSucceeded || f.controller.applied() != 1 {
-		t.Fatalf("destroy outcome = %+v log = %v", outcome, f.controller.entries())
+}
+
+func TestStopAndStartArePolicyDeniedWithPreviewHostingOffOrUnadvertised(t *testing.T) {
+	configurations := map[string]func(*runStateFixture){
+		"hosting off": func(f *runStateFixture) { f.d.previewHostController = nil },
+		"hosting on without stop and start": func(f *runStateFixture) {
+			f.controller.capability = capabilityWithoutStopAndStart()
+		},
+	}
+	hosts := map[string]func(*journal.PreviewHost){
+		"running": keepHost,
+		"stopped": func(host *journal.PreviewHost) { host.RunState = journal.PreviewHostStopped },
+		"absent":  nil,
+	}
+	for configuration, configure := range configurations {
+		for hostName, mutate := range hosts {
+			for _, action := range []v1.PreviewLifecycleAction{v1.PreviewLifecycleStop, v1.PreviewLifecycleStart} {
+				t.Run(configuration+" "+string(action)+" "+hostName, func(t *testing.T) {
+					f := newRunStateFixture(t, mutate)
+					configure(&f)
+					var before journal.PreviewHost
+					if mutate != nil {
+						before = f.host(t)
+					}
+					command := hostedRunStateCommand(action, f.deploy, "1")
+					var first journal.PreviewHostedLifecycleResult
+					for attempt := range 2 {
+						if err := f.run(t, command, "1"); err != nil {
+							t.Fatalf("attempt %d: %v", attempt, err)
+						}
+						events := f.lifecycleEvents()
+						if len(events) != 1 {
+							t.Fatalf("attempt %d lifecycle events = %d, want 1", attempt, len(events))
+						}
+						if events[0].Outcome.Kind != v1.PreviewLifecyclePermanent || events[0].Outcome.Code != v1.PreviewLifecyclePolicyDenied {
+							t.Fatalf("attempt %d outcome = %+v", attempt, events[0].Outcome)
+						}
+						stored, found, err := f.d.journal.PreviewHostedLifecycleResultByKey(context.Background(), command.PreviewLifecycle.IdempotencyKey)
+						if err != nil || !found {
+							t.Fatalf("attempt %d policy_denied result journalled = %v err = %v", attempt, found, err)
+						}
+						if stored.EventID != previewLifecycleResultEventID(hostedLifecycleCommandID("1")) {
+							t.Fatalf("attempt %d journalled event id = %q", attempt, stored.EventID)
+						}
+						var journalled v1.PreviewLifecycleResultEvent
+						if err := json.Unmarshal(stored.Result, &journalled); err != nil || !reflect.DeepEqual(journalled, events[0]) {
+							t.Fatalf("attempt %d journalled result = %+v err = %v, sent %+v", attempt, journalled, err, events[0])
+						}
+						if attempt == 0 {
+							first = stored
+						} else if !reflect.DeepEqual(stored, first) {
+							t.Fatalf("replay changed the journalled result: %+v then %+v", first, stored)
+						}
+					}
+					if f.controller.applied() != 0 {
+						t.Fatalf("refused action reached the controller: %v", f.controller.entries())
+					}
+					if mutate != nil {
+						after := f.host(t)
+						if after.State != before.State || after.RunState != before.RunState {
+							t.Fatalf("refusal changed the host: before %+v after %+v", before, after)
+						}
+					}
+					if ids := f.tunnel.resetIDs(); len(ids) != 0 {
+						t.Fatalf("refusal reset the tunnel for %v", ids)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestPreviewHostingOffStillRejectsOtherHostedActionsAsUnsupported(t *testing.T) {
+	for _, action := range []v1.PreviewLifecycleAction{v1.PreviewLifecycleExtend, v1.PreviewLifecycleDestroy} {
+		t.Run(string(action), func(t *testing.T) {
+			f := newRunStateFixture(t, keepHost)
+			f.d.previewHostController = nil
+			command := hostedRunStateCommand(action, f.deploy, "1")
+			err := f.run(t, command, "1")
+			if reason := commandRejectionReason(err); reason != v1.CommandAckReasonUnsupportedCommand {
+				t.Fatalf("reason = %q err = %v", reason, err)
+			}
+			if events := f.lifecycleEvents(); len(events) != 0 {
+				t.Fatalf("lifecycle events = %+v", events)
+			}
+			_, found, err := f.d.journal.PreviewHostedLifecycleResultByKey(context.Background(), command.PreviewLifecycle.IdempotencyKey)
+			if err != nil || found {
+				t.Fatalf("result journalled = %v err = %v", found, err)
+			}
+		})
 	}
 }
