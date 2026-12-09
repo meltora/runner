@@ -29,6 +29,7 @@ type previewHostRunStateProposal struct {
 	candidate      previewHostRunStateCandidate
 	to             journal.PreviewHostRunState
 	classification string
+	observedAt     time.Time
 }
 
 type previewHostRunStateTransition struct {
@@ -58,6 +59,7 @@ func (d *Daemon) reconcilePreviewHostRunStates(ctx context.Context) error {
 	for _, candidate := range candidates {
 		observeCtx, cancel := context.WithTimeout(passCtx, previewHostRunStateObserveTimeout)
 		observed := observer.ObserveRunState(observeCtx, candidate.host)
+		observedAt := d.previewHostNow()
 		cancel()
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -71,7 +73,7 @@ func (d *Daemon) reconcilePreviewHostRunStates(ctx context.Context) error {
 		d.warnIncompletePreviewHost(candidate.host, observed)
 		if to := observed.Reconciled(candidate.host.RunState); to != candidate.host.RunState {
 			proposals = append(proposals, previewHostRunStateProposal{
-				candidate: candidate, to: to, classification: observed.Classification(),
+				candidate: candidate, to: to, classification: observed.Classification(), observedAt: observedAt,
 			})
 		}
 	}
@@ -83,7 +85,7 @@ func (d *Daemon) reconcilePreviewHostRunStates(ctx context.Context) error {
 		d.logger.Info("hosted preview run state reconciled", "preview_id", transition.PreviewID,
 			"from", string(transition.From), "to", string(transition.To), "classification", transition.Classification)
 	}
-	return err
+	return errors.Join(err, d.deliverPreviewHostRunStateReports(ctx))
 }
 
 func (d *Daemon) clearPreviewHostRunStateAbort() {
@@ -174,9 +176,7 @@ func (d *Daemon) commitPreviewHostRunStates(
 		if !found || !d.previewHostRunStateCommittableLocked(proposal.candidate, current) {
 			continue
 		}
-		if err := d.journal.UpdatePreviewHost(ctx, journal.PreviewHostUpdate{
-			IdempotencyKey: current.IdempotencyKey, State: journal.PreviewHostDeployed, RunState: proposal.to,
-		}); err != nil {
+		if err := d.commitPreviewHostRunState(ctx, current, proposal); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -189,6 +189,19 @@ func (d *Daemon) commitPreviewHostRunStates(
 		})
 	}
 	return transitions, errors.Join(errs...)
+}
+
+func (d *Daemon) commitPreviewHostRunState(
+	ctx context.Context,
+	current journal.PreviewHost,
+	proposal previewHostRunStateProposal,
+) error {
+	if current.RunState == journal.PreviewHostRunning && proposal.to == journal.PreviewHostStopped {
+		return d.commitPreviewHostStoppedWithReport(ctx, current, proposal.observedAt)
+	}
+	return d.journal.UpdatePreviewHost(ctx, journal.PreviewHostUpdate{
+		IdempotencyKey: current.IdempotencyKey, State: journal.PreviewHostDeployed, RunState: proposal.to,
+	})
 }
 
 func (d *Daemon) previewHostRunStateCommittableLocked(

@@ -850,6 +850,10 @@ func (d *Daemon) OnEventAck(ctx context.Context, eventID string) {
 	}
 	if err := d.journal.AckKind(ctx, eventID, journal.KindEvent); err != nil {
 		d.logger.Debug("event ack", "id", eventID, "err", err)
+		return
+	}
+	if isPreviewHostRunStateReport(eventID) {
+		d.logger.Info("hosted preview run state report acknowledged", "event_id", eventID)
 	}
 }
 
@@ -859,6 +863,9 @@ func (d *Daemon) OnEventRejected(ctx context.Context, eventID, code string) erro
 	}
 	code = journal.NormalizeRejectionCode(code)
 	d.logger.Debug("event rejected by control plane", "id", eventID, "code", code)
+	if isPreviewHostRunStateReport(eventID) {
+		d.logger.Warn("hosted preview run state report rejected", "event_id", eventID, "code", code)
+	}
 	d.previewJobDeployEventRejected(eventID, code)
 	return d.journal.RecordEventRejection(ctx, eventID, code, time.Now())
 }

@@ -20,6 +20,7 @@ type previewHostingEvents struct {
 	destroyed  []v1.PreviewHostedDestroyedEvent
 	deploys    []v1.PreviewDeployResultEvent
 	lifecycles []v1.PreviewLifecycleResultEvent
+	runStates  []v1.PreviewHostedRunStateEvent
 }
 
 func capturePreviewHostingEvents(d *Daemon) *previewHostingEvents {
@@ -34,10 +35,18 @@ func capturePreviewHostingEvents(d *Daemon) *previewHostingEvents {
 			events.deploys = append(events.deploys, event)
 		case v1.PreviewLifecycleResultEvent:
 			events.lifecycles = append(events.lifecycles, event)
+		case v1.PreviewHostedRunStateEvent:
+			events.runStates = append(events.runStates, event)
 		}
 		return nil
 	}
 	return events
+}
+
+func (events *previewHostingEvents) runStateReports() []v1.PreviewHostedRunStateEvent {
+	events.mu.Lock()
+	defer events.mu.Unlock()
+	return slices.Clone(events.runStates)
 }
 
 func (events *previewHostingEvents) snapshot() ([]v1.PreviewHostedDestroyedEvent, []v1.PreviewDeployResultEvent, []v1.PreviewLifecycleResultEvent) {

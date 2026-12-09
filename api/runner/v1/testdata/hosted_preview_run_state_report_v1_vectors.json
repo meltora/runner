@@ -1,0 +1,177 @@
+{
+  "description": "Frozen hosted preview run state report v1 vectors (preview_hosted_run_state event, delivery id derivation and refused shapes). Copy byte-for-byte to app-runner for runner 0.5.6 REQ-19. Contract: docs/development/preview-run-state-report.md REQ-15. Regenerate with pnpm previews:hosting-vectors.",
+  "report-stopped": {
+    "envelope": {
+      "version": 1,
+      "type": "event",
+      "id": "preview-hosted-run-state-08dffe3629e3cbb541b3e260e1e545818e2093611ebd9fd4cfba7463d99c2ac0",
+      "sent_at": "2030-08-14T12:40:01.000Z",
+      "runner_id": "runner-run-state-vector",
+      "payload": {
+        "kind": "preview_hosted_run_state",
+        "schema_version": 1,
+        "preview_id": "hosted-preview-run-state-vector",
+        "organization_id": "organization-run-state-vector",
+        "project_id": "project-run-state-vector",
+        "preview_key": "abcdefghijklmnopqrstuvwxyz",
+        "idempotency_key": "preview-deploy-7777777777777777777777777777777777777777777777777777777777777777",
+        "run_state": "stopped",
+        "observed_at": "2030-08-14T12:40:00.250Z"
+      }
+    },
+    "expected": {
+      "schema": "accept",
+      "delivery_id": "preview-hosted-run-state-08dffe3629e3cbb541b3e260e1e545818e2093611ebd9fd4cfba7463d99c2ac0",
+      "payload_checksum": "478fe37eed6c8b4ac93b4ca5f05be321111eb8952ec213dbaacf11edff654547"
+    }
+  },
+  "delivery-id-derivation": {
+    "input": {
+      "preview_id": "hosted-preview-run-state-vector",
+      "idempotency_key": "preview-deploy-7777777777777777777777777777777777777777777777777777777777777777",
+      "observed_at": "2030-08-14T12:40:00.250Z"
+    },
+    "expected": {
+      "delivery_id": "preview-hosted-run-state-08dffe3629e3cbb541b3e260e1e545818e2093611ebd9fd4cfba7463d99c2ac0"
+    }
+  },
+  "invalid-run-state-running": {
+    "envelope": {
+      "version": 1,
+      "type": "event",
+      "id": "preview-hosted-run-state-08dffe3629e3cbb541b3e260e1e545818e2093611ebd9fd4cfba7463d99c2ac0",
+      "sent_at": "2030-08-14T12:40:01.000Z",
+      "runner_id": "runner-run-state-vector",
+      "payload": {
+        "kind": "preview_hosted_run_state",
+        "schema_version": 1,
+        "preview_id": "hosted-preview-run-state-vector",
+        "organization_id": "organization-run-state-vector",
+        "project_id": "project-run-state-vector",
+        "preview_key": "abcdefghijklmnopqrstuvwxyz",
+        "idempotency_key": "preview-deploy-7777777777777777777777777777777777777777777777777777777777777777",
+        "run_state": "running",
+        "observed_at": "2030-08-14T12:40:00.250Z"
+      }
+    },
+    "expected": {
+      "schema": "reject"
+    }
+  },
+  "invalid-run-state-missing": {
+    "envelope": {
+      "version": 1,
+      "type": "event",
+      "id": "preview-hosted-run-state-08dffe3629e3cbb541b3e260e1e545818e2093611ebd9fd4cfba7463d99c2ac0",
+      "sent_at": "2030-08-14T12:40:01.000Z",
+      "runner_id": "runner-run-state-vector",
+      "payload": {
+        "kind": "preview_hosted_run_state",
+        "schema_version": 1,
+        "preview_id": "hosted-preview-run-state-vector",
+        "organization_id": "organization-run-state-vector",
+        "project_id": "project-run-state-vector",
+        "preview_key": "abcdefghijklmnopqrstuvwxyz",
+        "idempotency_key": "preview-deploy-7777777777777777777777777777777777777777777777777777777777777777",
+        "observed_at": "2030-08-14T12:40:00.250Z"
+      }
+    },
+    "expected": {
+      "schema": "reject"
+    }
+  },
+  "invalid-schema-version-2": {
+    "envelope": {
+      "version": 1,
+      "type": "event",
+      "id": "preview-hosted-run-state-08dffe3629e3cbb541b3e260e1e545818e2093611ebd9fd4cfba7463d99c2ac0",
+      "sent_at": "2030-08-14T12:40:01.000Z",
+      "runner_id": "runner-run-state-vector",
+      "payload": {
+        "kind": "preview_hosted_run_state",
+        "schema_version": 2,
+        "preview_id": "hosted-preview-run-state-vector",
+        "organization_id": "organization-run-state-vector",
+        "project_id": "project-run-state-vector",
+        "preview_key": "abcdefghijklmnopqrstuvwxyz",
+        "idempotency_key": "preview-deploy-7777777777777777777777777777777777777777777777777777777777777777",
+        "run_state": "stopped",
+        "observed_at": "2030-08-14T12:40:00.250Z"
+      }
+    },
+    "expected": {
+      "schema": "reject"
+    }
+  },
+  "invalid-unknown-field": {
+    "envelope": {
+      "version": 1,
+      "type": "event",
+      "id": "preview-hosted-run-state-08dffe3629e3cbb541b3e260e1e545818e2093611ebd9fd4cfba7463d99c2ac0",
+      "sent_at": "2030-08-14T12:40:01.000Z",
+      "runner_id": "runner-run-state-vector",
+      "payload": {
+        "kind": "preview_hosted_run_state",
+        "schema_version": 1,
+        "preview_id": "hosted-preview-run-state-vector",
+        "organization_id": "organization-run-state-vector",
+        "project_id": "project-run-state-vector",
+        "preview_key": "abcdefghijklmnopqrstuvwxyz",
+        "idempotency_key": "preview-deploy-7777777777777777777777777777777777777777777777777777777777777777",
+        "run_state": "stopped",
+        "observed_at": "2030-08-14T12:40:00.250Z",
+        "reason": "host_restart"
+      }
+    },
+    "expected": {
+      "schema": "reject"
+    }
+  },
+  "invalid-observed-at-second-precision": {
+    "envelope": {
+      "version": 1,
+      "type": "event",
+      "id": "preview-hosted-run-state-08dffe3629e3cbb541b3e260e1e545818e2093611ebd9fd4cfba7463d99c2ac0",
+      "sent_at": "2030-08-14T12:40:01.000Z",
+      "runner_id": "runner-run-state-vector",
+      "payload": {
+        "kind": "preview_hosted_run_state",
+        "schema_version": 1,
+        "preview_id": "hosted-preview-run-state-vector",
+        "organization_id": "organization-run-state-vector",
+        "project_id": "project-run-state-vector",
+        "preview_key": "abcdefghijklmnopqrstuvwxyz",
+        "idempotency_key": "preview-deploy-7777777777777777777777777777777777777777777777777777777777777777",
+        "run_state": "stopped",
+        "observed_at": "2030-08-14T12:40:00Z"
+      }
+    },
+    "expected": {
+      "schema": "reject"
+    }
+  },
+  "invalid-envelope-id-mismatch": {
+    "envelope": {
+      "version": 1,
+      "type": "event",
+      "id": "preview-hosted-run-state-0000000000000000000000000000000000000000000000000000000000000000",
+      "sent_at": "2030-08-14T12:40:01.000Z",
+      "runner_id": "runner-run-state-vector",
+      "payload": {
+        "kind": "preview_hosted_run_state",
+        "schema_version": 1,
+        "preview_id": "hosted-preview-run-state-vector",
+        "organization_id": "organization-run-state-vector",
+        "project_id": "project-run-state-vector",
+        "preview_key": "abcdefghijklmnopqrstuvwxyz",
+        "idempotency_key": "preview-deploy-7777777777777777777777777777777777777777777777777777777777777777",
+        "run_state": "stopped",
+        "observed_at": "2030-08-14T12:40:00.250Z"
+      }
+    },
+    "expected": {
+      "schema": "accept",
+      "service": "delivery_conflict"
+    }
+  }
+}

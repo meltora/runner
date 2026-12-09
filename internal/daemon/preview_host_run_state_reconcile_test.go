@@ -38,8 +38,12 @@ func runStateMatrix(t *testing.T, journalled journal.PreviewHostRunState, rows [
 			if touched := f.observer.touched(); len(touched) != 0 {
 				t.Fatalf("the pass called the controller beyond observation: %v", touched)
 			}
-			if sent := f.sent.Load(); sent != 0 {
-				t.Fatalf("the pass published %d events", sent)
+			wantReports := 0
+			if journalled == journal.PreviewHostRunning && row.want == journal.PreviewHostStopped {
+				wantReports = 1
+			}
+			if sent, reports := f.sent.Load(), len(f.events.runStateReports()); sent != int32(wantReports) || reports != wantReports {
+				t.Fatalf("the pass published %d events and %d run state reports, want %d", sent, reports, wantReports)
 			}
 		})
 	}
@@ -377,8 +381,9 @@ func TestRunStateReconcileWhilePaused(t *testing.T) {
 	if reason := commandRejectionReason(f.run(t, start, "1")); reason != v1.CommandAckReasonRunnerPaused {
 		t.Fatalf("paused start reason = %q", reason)
 	}
-	if sent := f.sent.Load(); sent != 0 {
-		t.Fatalf("pass or refusal published %d events", sent)
+	if sent, reports := f.sent.Load(), f.events.runStateReports(); sent != 1 || len(reports) != 1 ||
+		reports[0].PreviewID != f.deploy.PreviewID {
+		t.Fatalf("pass or refusal published %d events, run state reports %+v", sent, reports)
 	}
 }
 
@@ -408,13 +413,18 @@ func TestLifecycleAfterTheReconcileRecordedStopped(t *testing.T) {
 	}
 }
 
-func TestRunStateReconcilePublishesNothingAndKeepsTheProtocol(t *testing.T) {
+func TestRunStateReconcilePublishesOnlyTheStopReportAndKeepsTheProtocol(t *testing.T) {
 	f := newReconcileFixture(t, keepHost)
 	f.observer.setObservation(f.deploy.PreviewID, allObserved(obsStopped))
 	f.pass(t)
+	reports := f.events.runStateReports()
+	if len(reports) != 1 {
+		t.Fatalf("reports = %+v", reports)
+	}
+	f.d.OnEventAck(context.Background(), v1.PreviewHostedRunStateEventID(reports[0].PreviewID, reports[0].IdempotencyKey, reports[0].ObservedAt))
 	f.observer.setObservation(f.deploy.PreviewID, allObserved(obsRunning))
 	f.pass(t)
-	if sent := f.sent.Load(); sent != 0 {
+	if sent := f.sent.Load(); sent != 1 || len(f.events.runStateReports()) != 1 {
 		t.Fatalf("passes published %d events", sent)
 	}
 	capability := f.d.previewHostingCapability()

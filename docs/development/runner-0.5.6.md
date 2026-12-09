@@ -6,15 +6,15 @@
 | --- | --- |
 | ID | RUNNER-0.5.6 `runner-0.5.6` (follow-up OQ-05 of RUNNER-15R) |
 | Kind | feature (runner slices S1, S3 and S2; S3 consumes a separate app slice that ships first) |
-| Status | S1 done (2026-12-09). A fresh re-review after repair attempt 1 verified all sixteen S1 IDs implemented and F-01 and N-01 resolved; see "S1 re-review". OQ-01 to OQ-06 were answered on 2026-12-09 (source: master, relaying owner). S3 is blocked on the app slice (see "Dependencies"). S2 runs last, after S3. Release 0.5.6 happens once, with S1, S3 and S2. |
+| Status | S1 done (2026-12-09). A fresh re-review after repair attempt 1 verified all sixteen S1 IDs implemented and F-01 and N-01 resolved; see "S1 re-review". OQ-01 to OQ-06 were answered on 2026-12-09 (source: master, relaying owner). S3 review_ready (2026-12-09): REQ-19 was re-planned from the app contract (app commit `a63496f43`, app record `docs/development/preview-run-state-report.md`) into REQ-19 to REQ-24 and implemented; see "S3 implementation". S3 done (2026-12-09): a fresh review verified REQ-19 to REQ-24 implemented, with no blocking finding; see "S3 review". S2 runs last, after S3. Release 0.5.6 happens once, with S1, S3 and S2. |
 | Order | S1 (runner), then the app run-state report slice (app repository, own record), then S3 (runner), then S2 (runner docs and release) |
 | Risk | critical. The reconcile writes `run_state`, which the stop short cut trusts (D-07 of RUNNER-15R: a stop of a `stopped` row is answered without Docker). A wrong `stopped` while containers run would make a person's stop free nothing (the F-01 failure class). It runs concurrently with stop, start, destroy, expiry and emergency stop on untrusted customer containers, and it must never delay an emergency stop or start a container without a command. |
 | Complexity | standard. One read-only observation on the existing Docker controller (inspect only, reusing `restartTargets` naming and `ownedContainer` label checks), one reconcile pass in the existing expiry loop, an optimistic commit under `previewHostMu`, no protocol change, no journal schema change, real Docker tests through `heavy`. |
 | Parent scope | `docs/development/runner-15r.md` OQ-05 ("reconcile `run_state` in `Recover`; mark such hosts `stopped` so the app can start them"), D-07 as amended in repair 1, D-17 (OQ-05 approved as out of scope and the first 0.5.6 candidate), notes N-S2-04 and N-RR-01. `docs/development/release-0.5.5.md` "Known issues" first bullet. |
 | Product sources | App `PRODUCT.md` through app record `docs/development/org-assistants-preview-leases.md` (D-03 guarded run state, edge refusal while not running, assistant leases with `startIfStopped`); customer-owned execution, expiry always wins, runner-reported data is untrusted (DAT-02). App ADRs `0027-independent-preview-observation.md`, `0050-runner-hosted-preview-controller.md`. |
 | Planner | Opus 5.5 (`claude-opus-5-5`), `develop-planner` subagent, 9 December 2026 |
-| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, S1, 9 December 2026 |
-| Reviewer | Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent, S1 review 9 December 2026 (changes_requested, F-01); S1 re-review 9 December 2026 (done) |
+| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, S1, 9 December 2026; S3 (re-plan of REQ-19 and implementation), 9 December 2026 |
+| Reviewer | Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent, S1 review 9 December 2026 (changes_requested, F-01); S1 re-review 9 December 2026 (done); S3 review 9 December 2026 (done) |
 | Repair attempt | 1 (F-01, N-01; 9 December 2026) |
 | Updated | 9 December 2026 |
 | Baseline | Runner worktree `app-runner.worktrees/runner-056`, branch `feat/runner-0.5.6`, created on `d7fef46` (0.5.5 tip: "advertise hosted preview stop and start for 0.5.5"). A small 0.5.5 follow-up commit will land below this branch and it will be rebased; this record is the only file written so far. App repository read only: worktree `app/.worktrees/gitlab-integration` at `63e0d0baa`, app `origin/main` at `d7367940e` (no hosted preview change after `53c4e6a79`). |
@@ -87,13 +87,13 @@ Explicit exclusions:
 Dependencies:
 
 - S1: none.
-- S3: blocked on the app slice "hosted preview run-state report" (OQ-01 = B). It gets its own app record under the app's `docs/development/`, written by a later app planner on a new app worktree from app `origin/main` `d7367940e`. That slice must define the unsolicited event's schema, a guard path that allows only `running` to `stopped`, frozen vectors with a published SHA-256 pin, and the UI notice. S3 may start only when that app record is `done`, the app change is deployed, and the vector file and its pin are known. Until then REQ-19 stays `todo (blocked)`.
+- S3: blocked on the app slice "hosted preview run-state report" (OQ-01 = B). It gets its own app record under the app's `docs/development/`, written by a later app planner on a new app worktree from app `origin/main` `d7367940e`. That slice must define the unsolicited event's schema, a guard path that allows only `running` to `stopped`, frozen vectors with a published SHA-256 pin, and the UI notice. S3 may start only when that app record is `done`, the app change is deployed, and the vector file and its pin are known. Until then REQ-19 stays `todo (blocked)`. Cleared on 9 December 2026 by the master's S3 hand-off: app contract at app commit `a63496f43` (record `docs/development/preview-run-state-report.md`), vector file `hosted_preview_run_state_report_v1_vectors.json` with SHA-256 `829fa31498bda37968622d08201c6ad6e68721f38f94b610c8df00ba1bfb68c3`. The implementer did not verify the app deployment itself; D-01 keeps "app deployed before any runner with S3 is installed" as a release step.
 - S2: after S3, because the CHANGELOG and release record describe the full fix.
 
 ## Decisions
 
 - **D-01 Release.** 0.5.6 after 0.5.5, released once with S1, S3 and S2 (OQ-06 = hold). Nothing from S1 is tagged or released on its own. The app slice is deployed before any runner that contains S3 is installed. S2 bumps `packaging/release-version` and `internal/daemon.Version` to `0.5.6` and adds `## v0.5.6` to `CHANGELOG.md`. No tag is created by any slice.
-- **D-01a Combined v0.5.6 release (master decision, Argon from Omar, 2026-12-09).** Only Omar has a runner installed, so v0.5.3, v0.5.4 and v0.5.5 are never tagged. The whole linear stack (be77dd7, RUNNER-16R, RUNNER-15R, 0.5.6 S1, S3, S2) ships once as v0.5.6, after the 0.5.6 app slice is deployed to prod, followed by one live sitting with Omar on the 0.5.6 build. The stack stays linear. The `## v0.5.6` CHANGELOG section and `docs/development/release-0.5.6.md` cover everything since v0.5.2 and state the minimum app sha. Order is unchanged: app slice, then S3, then S2.
+- **D-01a Combined v0.5.6 release (master decision, Argon from Omar, 2026-12-09).** Only Omar has a runner installed, so v0.5.3, v0.5.4 and v0.5.5 are never tagged. The whole linear stack (be77dd7, RUNNER-16R, RUNNER-15R, 0.5.6 S1, S3, S2) ships once as v0.5.6, after the 0.5.6 app slice is deployed to prod, followed by one live sitting with Omar on the 0.5.6 build. The stack stays linear. The `## v0.5.6` CHANGELOG section and `docs/development/release-0.5.6.md` cover everything since v0.5.2 and state the minimum app sha. Order is unchanged: app slice, then S3, then S2. The approved live sitting plan, `docs/development/live-sitting-0.5.6.md`, is part of the stack (cherry-picked from 90aac2055), and `release-0.5.6.md` links to it.
 - **D-02 Cause-agnostic reconcile; no boot id.** The runner decides from the observed container state only, not from why it changed.
   - A Docker daemon restart without a host reboot stops the containers just like a reboot, and a host with Docker `live-restore` keeps them running across a daemon restart, so a host boot id would give the wrong answer in both directions.
   - `/proc/sys/kernel/random/boot_id` exists only on Linux, while the runner also ships `darwin` builds (`.goreleaser.yml`).
@@ -124,7 +124,7 @@ Dependencies:
 
 S1 review (9 December 2026): the fourteen S1 rows still marked `review_ready` were verified `implemented` by the fresh reviewer (see "S1 review"). S1 re-review (9 December 2026): after repair 1, all sixteen S1 rows were verified `implemented` and set to `done`.
 
-IDs are stable. Status values: `todo` (waiting on an earlier slice or a dependency), `ready` (approved and implementable now), `review_ready`, `done` (set only by a verified review). S1 rows are `ready`; S3 is `todo (blocked)` on the app slice; S2 rows are `todo` until S3 is `done`.
+IDs are stable. Status values: `todo` (waiting on an earlier slice or a dependency), `ready` (approved and implementable now), `review_ready`, `done` (set only by a verified review). S1 rows are `ready`; S3 rows were `review_ready` (re-planned from the app contract on 9 December 2026) and are `done` after the S3 review; S2 rows are `todo` until S3 is `done`.
 
 Observation vocabulary used below, per derived container: `running` (owned, `State.Running` true), `stopped` (owned, not running, including `created` and `exited`), `missing` (`ErrContainerMissing`), `foreign` (exists, labels do not match this runner and preview), `error` (any other inspect failure, including timeout).
 
@@ -149,11 +149,18 @@ Observation vocabulary used below, per derived container: `running` (owned, `Sta
 | REQ-15 | Security (D-03, D-11, D-14). The observation inspects only names derived from `ResourcePrefix(runnerID, previewID)` and the plan's validated service names, each matching `dockerObjectNamePattern`; it never lists by name pattern. A `foreign` container is never inspected beyond the single inspect, never stopped, started or removed, and never moves a row to `stopped`. Real Docker: a container carrying another runner id label under the derived app name stays running with the same id after a pass. A log capture test shows the D-14 lines carry only preview id, roles, run states and classification, and no env key or value, label value, container id, plan text or Docker error text. No new capability, mount, port, network, env variable, image, credential or configuration key. | done |
 | REQ-16 | Real Docker, through `heavy` only (D-12). New `internal/previewhost/docker_real_run_state_observe_test.go`, gated by `RUN_PREVIEW_HOST_DOCKER=1`, using the pinned busybox digest and the labelled local service image of the RUNNER-15R real tests. One deployed preview with one service: (1) all running observed `running` for every container; (2) after an out-of-band `docker stop` of all three, every container `stopped`; (3) after an out-of-band `docker kill` (exit 137) of all three, every container `stopped`; (4) after `docker start` of the gateway only, gateway `running`, others `stopped`; (5) after `docker rm -f` of the app, app `missing`; (6) a foreign-labelled container under a derived name, `foreign`, untouched. After the observation the controller's `startPreview` from a journal `stopped` brings the preview back with the same container ids and checks `passed` (reboot recovery path end to end). Afterwards 0 `our-preview-` containers, networks and volumes and 0 test images remain. | done |
 
-### S3: report to the app (after the app slice is deployed; blocked)
+### S3: report to the app
+
+Re-planned on 9 December 2026 from the app contract (app commit `a63496f43`, app record `docs/development/preview-run-state-report.md`), as the master's S3 hand-off instructed. The original REQ-19 placeholder is split into REQ-19 to REQ-24 (REQ-17 and REQ-18 stay with S2). The runner invents no field: the payload, its order, the delivery id and the canonical time all come from the app's frozen vectors. OQ-01 = B still holds: only a committed `running` to `stopped` transition of the reconcile is reported.
 
 | ID | Requirement and observable scenario | Status |
 | --- | --- | --- |
-| REQ-19 | Placeholder. Blocked on (1) the app record for the hosted preview run-state report reaching `done`, (2) that app change being deployed, and (3) its frozen vector file and SHA-256 pin being available to copy into `api/runner/v1/testdata/`. The master then re-plans this slice in this record from the app contract; the runner does not invent fields. Fixed by OQ-01 = B: only a committed `running` to `stopped` transition (D-03, D-08) is reported, never `stopped` to `running`, never a missing or foreign observation, and never a transition written by an app stop. The report must survive a runner crash between the journal write and delivery (re-planning decides how: a durable outbox row, a journal column, or a re-send on the next pass with a stable id), and it must be validated by a runner validator and pinned by the app's vectors alongside the two existing pins. | todo (blocked) |
+| REQ-19 | Contract and vectors. `api/runner/v1/testdata/hosted_preview_run_state_report_v1_vectors.json` is a byte-for-byte copy of the app's vectors, pinned at SHA-256 `829fa31498bda37968622d08201c6ad6e68721f38f94b610c8df00ba1bfb68c3` by a test that tells the reader to ask the app owner rather than edit the copy. The runner's `preview_hosted_run_state` v1 encoder reproduces the `report-stopped` payload byte for byte (fields in app order: `kind`, `schema_version`, `preview_id`, `organization_id`, `project_id`, `preview_key`, `idempotency_key`, `run_state` literal `stopped`, `observed_at` canonical UTC milliseconds), its sorted-key checksum matches `payload_checksum`, and the id helper `preview-hosted-run-state-` + sha256(`preview_id`\0`idempotency_key`\0`observed_at`) matches `delivery-id-derivation`. A runner validator accepts `report-stopped` and the schema-valid `invalid-envelope-id-mismatch`, and the strict decoder plus validator reject `running`, missing `run_state`, `schema_version` 2, an unknown field and second-precision `observed_at`. The stop-start pin `ee8eebf8…dc08` and the deploy vectors stay unchanged. | done |
+| REQ-20 | Only a committed reconcile `running` to `stopped` is reported (D-03, D-08). The REQ-02 matrix row (2) produces exactly one report and every other REQ-02 and REQ-03 row produces none; `stopped` to `running`, partial, missing, foreign and error observations, an unchanged row and a `stopped` written by an app stop produce no report and no journal record. This replaces REQ-13's zero-event check: a pass publishes only the report, and the capability manifest still lists the same six actions (deploy, extend, destroy, observe, stop, start). No new capability action, configuration key or command. | done |
+| REQ-21 | Crash-safe, durable before delivery. The report's full envelope (stable id, `sent_at`, `runner_id`, payload with `observed_at` fixed at observation time) is inserted into the journal `records` outbox in the same SQLite transaction as the `run_state` write (`RecordPreviewHostRunStateReport`, `BEGIN IMMEDIATE`). A failed commit (journal full, missing row, invalid update or record) writes neither the row nor the record and sends nothing; the next pass retries. Delivery starts only after the commit, so a crash before delivery leaves an unacked record. No journal schema change or migration. | done |
+| REQ-22 | Delivery until acknowledged, exactly once in effect. After each pass the runner sends every unacked report from its stored bytes (in-session retry), and every reconnect replays it through the existing `replayUnacked` with the same id and byte-identical payload, including after a restart on the same journal. An `event_ack` (the app answers accepted, duplicate, ignored and permanent denials with one) acks the record and ends retries; an `error` answer leaves it pending and it is sent again unchanged. Logs: INFO `hosted preview run state report acknowledged` and WARN `hosted preview run state report rejected` carry only `event_id` and the normalised `code`; a failed send logs DEBUG `hosted preview run state report queued for replay` with `event_id` only. | done |
+| REQ-23 | Concurrency (D-08). An emergency stop, an app destroy or the preview's expiry that happens while the pass observes leaves no report and no record. A report committed before an emergency stop is delivered before the `preview_hosted_destroyed` event of the following reap. The race checks run through `heavy`. | done |
+| REQ-24 | Pause, security and logs. While paused the pass still records and sends the report (the report states a fact; pause only refuses commands), and a following start is still refused with `runner_paused` (amends REQ-11's "journal only"). The report carries only the contract fields; no log line carries the preview key, idempotency key, organization or project id, plan text or Docker detail. | done |
 
 ### S2: docs and release (last, after S3)
 
@@ -187,7 +194,12 @@ Cardinality: per pass, 0 to `max_concurrent` hosts; per host, 2 + number of plan
 
 ### Report (S3)
 
-Defined by the app slice first; this record does not invent its fields. Re-planned here once REQ-19's blockers are cleared.
+Defined by the app slice (app commit `a63496f43`); re-planned here on 9 December 2026 as REQ-19 to REQ-24.
+
+- Contract, `api/runner/v1/preview_hosted_run_state_report.go`: `PreviewHostedRunStateEvent` with a wire struct in app field order, canonical millisecond `observed_at`, a strict decoder (unknown fields and non-canonical time refused), `NewPreviewHostedRunStateEvent` and `PreviewHostedRunStateEventID`. Validator `internal/validation/preview_hosted_run_state_report.go`.
+- Outbox: the existing journal `records` table. `journal.RecordPreviewHostRunStateReport` writes the `run_state` update and inserts the full envelope in one `BEGIN IMMEDIATE` transaction after the capacity check; `UnackedEventsWithIDPrefix` lists pending reports. No schema change.
+- Commit seam: `commitPreviewHostRunState` in the reconcile sends only a `running` to `stopped` proposal that passed the D-08 rechecks under `previewHostMu` to `commitPreviewHostStoppedWithReport`; every other proposal keeps the S1 `UpdatePreviewHost` write. `observed_at` is taken right after the host's observation.
+- Delivery: at the end of every pass `deliverPreviewHostRunStateReports` sends each unacked report from its stored bytes (typed event to the test sink, stored envelope to the client). Reconnect replay (`replayUnacked`) already resends unacked event records with their id. `OnEventAck` acks; `OnEventRejected` keeps the record and logs.
 
 ## Slices
 
@@ -195,7 +207,7 @@ Defined by the app slice first; this record does not invent its fields. Re-plann
 | --- | --- | --- | --- |
 | S1 | REQ-01 to REQ-16: observation, transition rule, reconcile pass with optimistic commit, cadence, tunnel reset, fake engine and real Docker tests | medium (critical) | 1, `ready` now |
 | App slice | Hosted preview run-state report in the app repository: schema, guard path allowing only `running` to `stopped`, frozen vectors and pin, UI notice. Own record by a later app planner on a new app worktree from app `origin/main` `d7367940e` | outside this repository | 2, can be planned in parallel with S1 |
-| S3 | REQ-19: runner report of a committed `running` to `stopped` transition | small to medium | 3, blocked until the app slice is `done` and deployed |
+| S3 | REQ-19 to REQ-24: runner report of a committed `running` to `stopped` transition | small to medium | 3, `done` |
 | S2 | REQ-17 and REQ-18: docs, CHANGELOG, version 0.5.6, release record | small | 4, after S3 |
 
 Release 0.5.6 happens once, after S2, with S1, S3 and S2 together. S1 is merged to the runner branch when its review passes, but no 0.5.6 version, tag or CHANGELOG entry is written before S2.
@@ -209,8 +221,8 @@ Release 0.5.6 happens once, after S2, with S1, S3 and S2 together. S1 is merged 
 - [x] S1 step 5, test first: lifecycle generation and the concurrency scenarios (a) to (g) with a blocking inspect hook (REQ-08); run with `-race` through `heavy`.
 - [x] S1 step 6: real Docker observation test (REQ-16) through `heavy`.
 - [x] S1 step 7: `go build ./...`, `go vet ./...`, `sh scripts/check.sh format names vet vuln sec`, `go test -count=1 ./...`, the race and real Docker commands below; record results in this file; hand to a fresh reviewer (handing over now).
-- [ ] App slice (outside this repository): app record written, implemented, reviewed `done` and deployed; vector file and pin published.
-- [ ] S3: master re-plans REQ-19 in this record from the app contract; implement test first; copy and pin the app's vectors; rerun the S1 race and real Docker checks; hand to a fresh reviewer.
+- [x] App slice (outside this repository): app record written and implemented; vector file and pin published (app `a63496f43`). Deployment is a release step confirmed by the master (D-01).
+- [x] S3: REQ-19 re-planned into REQ-19 to REQ-24 from the app contract; implemented test first; app vectors copied and pinned; S1 race and real Docker checks rerun; handed to a fresh reviewer.
 - [ ] S2 (last): docs, CHANGELOG, version, release record (REQ-17, REQ-18); rerun `TestSourceVersionIsTheDeclaredReleaseVersion` and the full checks; hand to a fresh reviewer.
 
 Release steps for 0.5.6 (after S2 is `done`; performed by the master, never by a worker): confirm the app slice is deployed; confirm the CHANGELOG, version files and `release-0.5.6.md` from S2 are on the branch; run the full verification plan once more on the rebased branch; build and install the runner; check the first reboot-simulation on the installed runner reaches the app as `stopped`.
@@ -223,7 +235,7 @@ Release steps for 0.5.6 (after S2 is `done`; performed by the master, never by a
 | Race | `~/.local/bin/heavy go test -race -count=1 ./internal/daemon/ ./internal/previewhost/ ./internal/journal/` | S1 (REQ-08), S3 and S2 rerun |
 | Real Docker | `RUN_PREVIEW_HOST_DOCKER=1 ~/.local/bin/heavy go test -count=1 -v -run 'TestRealDocker(ObserveRunState\|StopStart\|Recover\|StopAndStart)' ./internal/previewhost/`; afterwards `docker ps -a --filter name=our-preview-`, `docker network ls --filter name=our-preview-`, `docker volume ls --filter label=com.ourplatform.preview-host`, `docker images --filter label=com.ourplatform.test-image=runner-15r` all empty | S1 (REQ-16, regression of RUNNER-15R REQ-07, REQ-09, REQ-14, REQ-16) |
 | Static | `sh scripts/check.sh format names vet vuln sec` | every slice |
-| Pins | `sha256sum api/runner/v1/testdata/hosted_preview_stop_start_v1_vectors.json` equals `ee8eebf8…dc08`; existing pin tests pass; in S3 also the app's new vector pin | REQ-13, REQ-19 |
+| Pins | `sha256sum api/runner/v1/testdata/hosted_preview_stop_start_v1_vectors.json` equals `ee8eebf8…dc08`; existing pin tests pass; in S3 also `sha256sum api/runner/v1/testdata/hosted_preview_run_state_report_v1_vectors.json` equals `829fa314…68c3` | REQ-13, REQ-19 |
 
 Never run Docker or race tests outside `~/.local/bin/heavy`, never call `heavy --status`, never restart the Docker daemon or the host, and never run against the dev database, dev Redis, `:3120` or `app.shortstack.dev`.
 
@@ -239,7 +251,8 @@ Never run Docker or race tests outside `~/.local/bin/heavy`, never call `heavy -
 | Docker unavailable after a reboot leaves the row wrong | Periodic pass; REQ-14 (a) and (b) |
 | Inspection load on a busy host | 5 minute cadence, bounded by `max_concurrent` and 10 inspections per host; REQ-06 |
 | Users still see "running" in the app | OQ-01 = B: app slice then S3; 0.5.6 is not released before both (OQ-06) |
-| A report is lost if the runner stops between the journal write and delivery, leaving the app `running` forever | REQ-19 requires crash-safe delivery; decided when S3 is re-planned |
+| A report is lost if the runner stops between the journal write and delivery, leaving the app `running` forever | The report is inserted into the journal outbox in the same transaction as the `run_state` write and resent until an `event_ack`, in session and on every reconnect (REQ-21, REQ-22) |
+| A report reaches the app for a transition the D-08 checks rejected | The report is built only inside the committed `running` to `stopped` branch under `previewHostMu`; REQ-20, REQ-23 |
 
 ## Product questions (answered)
 
@@ -378,6 +391,64 @@ Implementer: Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, 9 Dec
 #### Open items
 
 - None blocking S1. The REQ-12 daemon assertion of "start from a reconciled `stopped`" uses the fake controller; the real gateway, services, app and checks path is covered by the REQ-16 real Docker test.
+
+### S3 implementation
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, 9 December 2026. Same worktree and branch, no commit made. S3 rows REQ-19 to REQ-24 are `review_ready`; none is `done`. The pre-existing uncommitted D-01a edit is kept. Version, CHANGELOG and user docs are left to S2.
+
+#### Execution notes
+
+- Test first: the vector, validator, journal and daemon report tests were written and seen failing (missing symbols, then wrong counts in the S1 matrices that expected zero events) before the code existed.
+- The app contract was read from the app's frozen vectors and from app `runner-session.ts` (`answerRejectedEvent`): the app answers a bare `event_ack` for accepted, duplicate, ignored and permanently denied reports (logging the discarded code on its side), and an `error` with `runner_event_rejected` only for retryable failures. The runner therefore cannot tell a permanent denial from an acceptance; any `event_ack` is final and stops retries, which is the "permanent denials stop retrying" rule.
+- The app's vectors were copied byte for byte (SHA-256 `829fa314…68c3` checked before and after); the stop-start pin `ee8eebf8…dc08` is unchanged.
+
+#### Decisions
+
+- I-10: the outbox is the existing journal `records` table, written in the same transaction as the `run_state` update (`RecordPreviewHostRunStateReport`). No journal migration, which the record did not prescribe.
+- I-11: the envelope (id, `sent_at`, `runner_id`, payload) is fixed at commit time and every later send reuses those stored bytes, so reconnect replay and in-session retries are byte-identical. The test sink receives the decoded typed event; the client receives the stored envelope.
+- I-12: in-session retry happens at the end of every reconcile pass (startup and every 5 minutes) for every unacked report, in addition to the existing reconnect replay. A stored record that no longer decodes or validates is skipped by the pass and left for replay rather than deleted.
+- I-13: `observed_at` is the time right after the host's observation returned, truncated to UTC milliseconds; the event id is derived from it, so one committed transition has exactly one id.
+- I-14: a paused runner still records and sends the report (REQ-24). This amends REQ-11's "journal only" wording for the `running` to `stopped` case only; pause still refuses every command.
+- I-15: a report committed before an emergency stop is still delivered; the following reap then sends `preview_hosted_destroyed`, so the app sees `stopped` then `destroyed`, never the reverse.
+- I-16: `OnEventAck` now returns after an `AckKind` error before logging; that is the only behaviour change for other event kinds (they were not logged on ack before and are not now).
+
+#### Changed files
+
+- `api/runner/v1/testdata/hosted_preview_run_state_report_v1_vectors.json` (new, byte copy of the app's vectors).
+- `api/runner/v1/preview_hosted_run_state_report.go` (new): event type, canonical encoder, strict decoder, constructor, id helper.
+- `api/runner/v1/hosted_preview_run_state_report_vectors_test.go` (new): pin, encoder, checksum, id, decode tests.
+- `internal/validation/preview_hosted_run_state_report.go` and `_test.go` (new): report validator.
+- `internal/journal/preview_host_run_state_report.go` and `_test.go` (new): atomic run-state plus outbox write; unacked-by-prefix query.
+- `internal/daemon/preview_host_run_state_report.go` and `_test.go` (new): commit with report, delivery, send.
+- `internal/daemon/preview_host_run_state_reconcile.go`: `observedAt` on the proposal, `commitPreviewHostRunState` seam, delivery at the end of the pass.
+- `internal/daemon/daemon.go`: ack and rejection logs for report ids.
+- `internal/daemon/preview_hosting_runtime_test.go`: the test sink captures run-state reports.
+- `internal/daemon/preview_host_run_state_reconcile_test.go`: S1 matrices and REQ-13 test updated to expect exactly one report for `running` to `stopped`.
+- `docs/development/runner-0.5.6.md` (this record).
+
+#### Test evidence (9 December 2026)
+
+- `go build ./...`: pass. `go vet ./...`: pass.
+- `sh scripts/check.sh format names vet vuln sec`: pass (exit 0; govulncheck reports 0 called vulnerabilities).
+- `go test -count=1 -json ./...` (report in the session scratchpad `s3-gotest.json`): exit 0, 9587 tests passed, 44 skipped, 0 failed, 64 packages ok.
+- `~/.local/bin/heavy go test -race -count=1 ./internal/daemon/ ./internal/previewhost/ ./internal/journal/`: `ok` daemon 326.9 s, previewhost 4.1 s, journal 5.4 s.
+- `RUN_PREVIEW_HOST_DOCKER=1 ~/.local/bin/heavy go test -count=1 -v -run 'TestRealDocker(ObserveRunState|StopStart|Recover|StopAndStart)' ./internal/previewhost/`: all six PASS, including `TestRealDockerObserveRunStateAfterAnOutOfBandReboot` (20.2 s); `ok` 111.5 s.
+- Leftovers after the real Docker run: 0 `our-preview-` containers, 0 networks, 0 volumes, 0 images labelled `com.ourplatform.test-image`.
+- `sha256sum`: `hosted_preview_run_state_report_v1_vectors.json` `829fa31498bda37968622d08201c6ad6e68721f38f94b610c8df00ba1bfb68c3`; `hosted_preview_stop_start_v1_vectors.json` `ee8eebf8297b0419812f8fcf866be2c8fb4367a8e06c1c314747e35cf6a8dc08` (unchanged).
+
+#### Candidate coverage by requirement
+
+- REQ-19: `api/runner/v1/hosted_preview_run_state_report_vectors_test.go` (pin, byte-for-byte encoder, checksum, id derivation and envelope id, strict decode rejects); `internal/validation/preview_hosted_run_state_report_test.go`.
+- REQ-20: `TestRunStateReconcileFromJournalRunning` and `TestRunStateReconcileFromJournalStopped` (one report only for row (2)); `TestRunStateReportIsOnlyForRunningToStopped` (7 cases); `TestRunStateReportIsNotSentForAStopTheAppCommanded`; `TestRunStateReconcilePublishesOnlyTheStopReportAndKeepsTheProtocol` (six actions unchanged).
+- REQ-21: `internal/journal/preview_host_run_state_report_test.go` (atomic commit survives reopen, missing host and full journal write neither); `TestRunStateReportIsNotRecordedWhenTheCommitFails`; `TestRunStateReportIsDurableBeforeDeliveryAndReplaysAfterARestart` (record and row present when the sink is called).
+- REQ-22: `TestRunStateReportIsDurableBeforeDeliveryAndReplaysAfterARestart` (reopened daemon replays the same id and bytes, a later pass resends without a second record); `TestRunStateReportRetriesUntilTheAppAcknowledges` (rejection keeps it and resends identically, ack stops resends); `TestRunStateReportCarriesTheAppContractForACommittedStop`.
+- REQ-23: `TestRunStateReportYieldsToEmergencyStopDestroyAndExpiry` (four subtests, including report then destroyed ordering); S1 concurrency tests unchanged; race run above.
+- REQ-24: `TestRunStateReconcileWhilePaused`; `TestRunStateReportLogsOnlySafeFields`.
+
+#### Open items
+
+- The client send branch (`d.client.SendEvent` with the stored envelope) has no daemon unit test because the daemon tests have no client fake; the stored bytes it sends are the ones `replayUnacked` resends, which the restart test covers.
+- App deployment of `a63496f43` was not verified by the implementer; D-01 keeps it as a master release step.
 
 ## Reviewer requirement review
 
@@ -650,7 +721,83 @@ Leftover checks:
 - N-02: remains a non-blocking note.
 - N-03 (non-blocking, coverage note): no test places an emergency stop exactly between the last observation and the commit. The rechecks of `emergencyGeneration` and `deployed` in `previewHostRunStateCommittableLocked` guard that window. REQ-08 (a) exercises the same guard with the block placed earlier. No change required.
 
+## S3 review
+
+Reviewer: Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent, 9 December 2026. This was a fresh review: the reviewer did not write the S3 code. Scope:
+
+- the uncommitted S3 diff and the untracked files on `feat/runner-0.5.6` over `f17aa7f`;
+- checked against REQ-19 to REQ-24, the "Report (S3)" design, D-03, D-06, D-08, I-10 to I-16 and the risk register;
+- checked against the app contract at app commit `a63496f43`, read with `git show` only: `preview-hosted-run-state-event.schema.ts`, `preview-hosting-event-ids.ts`, the frozen vectors, `runner-session.ts`, `runner-event-rejection.ts`, the run-state report repository, service and ignored-reason policy, and the app record `docs/development/preview-run-state-report.md`.
+
+The "S3 implementation" section was treated as a set of claims and checked against the source, the tests and the app code. No product code was changed. The runner has no UI, so no prototype or browser check applies. The app dev database, dev Redis, `:3120`, `app.shortstack.dev` and prod were not touched.
+
+Verdict: **done**. Every S3 ID is `implemented`. No blocking finding. Six non-blocking notes follow.
+
+### Commands run (reviewer, 9 December 2026)
+
+| Command | Result |
+| --- | --- |
+| `go build ./...`, `go vet ./...` | pass |
+| `sh scripts/check.sh format names vet` | exit 0 |
+| `go test -count=1 -json ./...` (report in the session scratchpad `s3-review-gotest.json`) | exit 0; 9587 passed, 0 failed, 44 skipped; 64 packages ok, 5 without tests |
+| `~/.local/bin/heavy go test -race -count=1 ./internal/daemon/ ./internal/previewhost/ ./internal/journal/` | `ok` daemon 345.5 s, previewhost 4.3 s, journal 22.4 s |
+| `~/.local/bin/heavy go test -race -count=20 -run 'TestRunStateReport\|TestRunStateReconcileWhilePaused\|TestRunStateReconcilePublishesOnly\|TestRunStateReconcileFrom' ./internal/daemon/ ./internal/journal/` | `ok` daemon 65.5 s, journal 7.2 s (20 iterations; no race, no failure) |
+| `RUN_PREVIEW_HOST_DOCKER=1 ~/.local/bin/heavy go test -count=1 -v -run 'TestRealDocker(ObserveRunState\|StopStart\|Recover\|StopAndStart)' ./internal/previewhost/` | six PASS, including `TestRealDockerObserveRunStateAfterAnOutOfBandReboot` (10.0 s); `ok` 99.9 s |
+| Leftovers after the real Docker run (containers and networks named `our-preview-`, volumes labelled `com.ourplatform.preview-host`, images labelled `com.ourplatform.test-image`) | all 0 |
+| `sha256sum` of the runner copy and of `git show a63496f43:src/server/previews/hosting/test-support/hosted-preview-run-state-report-v1-vectors.json` | both `829fa31498bda37968622d08201c6ad6e68721f38f94b610c8df00ba1bfb68c3` |
+| `sha256sum api/runner/v1/testdata/hosted_preview_stop_start_v1_vectors.json` | `ee8eebf8297b0419812f8fcf866be2c8fb4367a8e06c1c314747e35cf6a8dc08` (unchanged) |
+| `git diff --stat f17aa7f -- internal/previewhost api/runner/v1/testdata/hosted_preview_stop_start_v1_vectors.json api/runner/v1/testdata/preview_deploy_v1_vectors.json` | empty (S1 observation and the existing pins untouched) |
+| Reviewer wire probe (scratchpad only): a Go program built the envelope exactly as `commitPreviewHostStoppedWithReport` does, through `api/runner/v1`, with `sent_at` and `observed_at` in local time, UTC+05:30 and UTC; a `tsx` script parsed each with the app's own `envelopeSchema` and `previewHostedRunStateEventSchema` from `a63496f43` and recomputed `hostedPreviewRunStateEventId` | all four envelopes accepted by both schemas, stable id equal; the fixed-input payload checksum equals the vector's `478fe37e…4547` |
+| Reviewer round-trip probe (scratchpad only): 600 stored envelopes decoded the way `decodeReplayEnvelope` does and marshalled again, as `Client.send` does | byte identical in every case |
+
+### Wire compatibility (verified)
+
+- Payload: field names and order (`kind`, `schema_version`, `preview_id`, `organization_id`, `project_id`, `preview_key`, `idempotency_key`, `run_state`, `observed_at`) match the app's `z.strictObject`. `schema_version` is the integer 1, `run_state` is the literal `stopped`, and `observed_at` is UTC with exactly three fraction digits (`previewLifecycleCanonicalTime`, after `UTC().Truncate(time.Millisecond)`). This satisfies the app's `canonicalRfc3339Milliseconds` check. The encoder test reproduces the `report-stopped` payload byte for byte from a non-UTC time with sub-millisecond noise.
+- Id: `preview-hosted-run-state-` + hex sha256 of `preview_id\0idempotency_key\0observed_at`, which is the same derivation as the app's `hostedPreviewRunStateEventId`. The id is derived from the truncated `observed_at`, so one committed transition has one id.
+- Envelope: `sent_at` is Go's `time.Time` default (RFC 3339 with nanoseconds and the local offset), as for every other runner event. The app's envelope `sent_at` is `z.iso.datetime({ offset: true })`, which accepts it (probe above), and the app checksum covers the payload only. The envelope is therefore not byte equal to the vector envelope (`…01Z` against `…01.000Z`), which the contract does not require (N-S3-01).
+
+### Delivery, ack and retry (verified)
+
+- Outbox: `RecordPreviewHostRunStateReport` runs the `preview_hosts` update and `INSERT OR IGNORE INTO records` on one connection inside `BEGIN IMMEDIATE … COMMIT`, with a deferred `ROLLBACK`, after `ensureCapacity`. A missing row (`ErrPreviewHostNotFound`) or a full journal writes neither. It is called only from `commitPreviewHostRunState` under `previewHostMu`, after `previewHostRunStateCommittableLocked` passed and only when the fresh row is `running` and the proposal is `stopped`. No schema change.
+- Replay: `replayUnacked` resends every unacked `KindEvent` record in sequence order on each reconnect. The stored bytes survive a decode and marshal unchanged (probe above), so the payload checksum the app compares on replay is stable. In-session retry runs at the end of every pass (startup and every 5 minutes), at most 100 records per pass, from the stored envelope. That is neither unbounded nor hot.
+- I-10 matches the app. `acknowledgeAcceptedEvent` answers `event_ack` for an accepted report (applied, duplicate or ignored). `answerRejectedEvent` answers `event_ack` for the four permanent denials of the `preview_hosted_run_state` policy (`preview_not_found`, `authority_mismatch`, `preview_state_conflict`, `delivery_conflict`; `windowCode` null). Every other denial gets `error` with `runner_event_rejected`. The runner acks on `event_ack` and keeps the record on `error` (`OnEventRejected` only counts it in `event_rejections`). Because `windowCode` is null, an old stored `sent_at` never turns a retryable answer into a discard.
+- Growth: acked records are deleted by the existing periodic `journal.Prune` (`daemon.go:640`). Only unacked reports stay, at most one per committed `running` to `stopped` transition (N-S3-04).
+
+### Concurrency and ordering (verified)
+
+- Emergency stop, destroy and expiry during observation produce no record: the commit rechecks state, expiry, run state, in-flight, the per-key lifecycle generation and the emergency generation under `previewHostMu`. `TestRunStateReportYieldsToEmergencyStopDestroyAndExpiry` covers all three, and the S1 concurrency tests still pass under `-race`.
+- A report committed before an emergency stop is sent by the same pass, before the stop can reap. The ordering subtest shows `run_state` then `destroyed`. If the app answered the report with a retryable `error`, the destroyed event can arrive first. The app then records the later report as `not_live` and acks it, which is harmless (N-S3-03).
+
+### Product rules (verified)
+
+- Only a committed reconcile `running` to `stopped` is reported. `stopped` to `running`, partial, missing, foreign, error, unchanged rows and an app-commanded stop produce no record (`TestRunStateReportIsOnlyForRunningToStopped`, `TestRunStateReportIsNotSentForAStopTheAppCommanded`, the S1 matrices).
+- S1 regressions: none. `internal/previewhost` is unchanged since `f17aa7f`, so the asymmetric proof rule, inspect-only observation and no auto start or stop all stand. The capability manifest still lists the six actions (`TestRunStateReconcilePublishesOnlyTheStopReportAndKeepsTheProtocol`). The `ee8eebf8…dc08` pin is unchanged.
+- I-14 (paused runner still reports) is consistent: pause refuses commands only (`preview_hosting_runtime.go:127`), and the expiry path already sends `preview_hosted_destroyed` while paused. The app accepts the report regardless of runner pause, and `TestRunStateReconcileWhilePaused` shows the start is still refused with `runner_paused`.
+- Logs: the new lines carry `event_id`, `code`, `preview_id`, `from`, `to` and `classification` only. `TestRunStateReportLogsOnlySafeFields` checks keys against an allow list and values against the preview key, idempotency key, organization id, project id and plan text.
+
+### Per-requirement verdicts
+
+| ID | Verdict | Evidence |
+| --- | --- | --- |
+| REQ-19 | implemented | `api/runner/v1/preview_hosted_run_state_report.go`. `hosted_preview_run_state_report_vectors_test.go` covers the pin, byte-for-byte encoder, checksum, id derivation, round trip, strict decode rejects and the id-mismatch vector. `internal/validation/preview_hosted_run_state_report_test.go` covers accept and reject vectors. The reviewer's app-schema probe accepts the runner's envelopes. |
+| REQ-20 | implemented | `commitPreviewHostRunState` (`preview_host_run_state_reconcile.go`) is the only path to the report. Matrix tests expect exactly one report for REQ-02 row (2). `TestRunStateReportIsOnlyForRunningToStopped` (7 cases). `TestRunStateReportIsNotSentForAStopTheAppCommanded`. Six actions unchanged. |
+| REQ-21 | implemented | `internal/journal/preview_host_run_state_report.go` (one `BEGIN IMMEDIATE` transaction). Journal tests cover reopen, missing host, full journal and invalid input. `TestRunStateReportIsNotRecordedWhenTheCommitFails`. The sink assertion in `TestRunStateReportIsDurableBeforeDeliveryAndReplaysAfterARestart` shows the row and record exist before delivery. |
+| REQ-22 | implemented | `deliverPreviewHostRunStateReports`, `replayUnacked`, `OnEventAck` and `OnEventRejected`. Tests: replay after restart with identical id and bytes, and retry until ack with identical resend. Log lines are asserted. The production `client.SendEvent` branch is verified by source and the round-trip probe, not by a daemon test (N-S3-02). |
+| REQ-23 | implemented | `previewHostRunStateCommittableLocked` rechecks. `TestRunStateReportYieldsToEmergencyStopDestroyAndExpiry` (four subtests). Race and 20-iteration race runs pass. |
+| REQ-24 | implemented | `TestRunStateReconcileWhilePaused` (report sent; start refused `runner_paused`). `TestRunStateReportLogsOnlySafeFields`. The validator restricts the payload to contract fields, and the strict wire struct has no other field. |
+
+### Findings
+
+No blocking finding. Notes for later work (none is required for S3):
+
+1. N-S3-01 (envelope `sent_at` format). The stored envelope uses Go's nanosecond RFC 3339 `sent_at` with the local offset, not the vector's millisecond UTC form. The app accepts it and the checksum ignores it. If a future app contract pins the whole envelope, format `sent_at` with `previewLifecycleCanonicalTime`.
+2. N-S3-02 (coverage). No daemon test drives the production branch `d.client.SendEvent(ctx, envelope)` in `sendPreviewHostRunStateReport`. The "S3 implementation" open item says the daemon tests have no client fake, but several daemon tests already run a real `transport.Client` against a test server (for example `preview_tunnel_test.go` and `job_composition_test.go`). Suggested follow-up: one test that connects a client, runs a pass, and asserts that the frame the server receives equals the stored record bytes and that `SendEvent`'s `RunnerID` check passes.
+3. N-S3-03 (ordering is best effort). "Report before destroyed" holds when the in-session send succeeds or when both events are replayed in sequence order. After a retryable `error` on the report, the destroyed event can arrive first. The app then acks the report as `not_live`, so no wrong state results. Consider rewording REQ-23 in S2's docs as "never destroyed then a state change".
+4. N-S3-04 (permanently retryable answers). A report that the app keeps answering with a retryable code (`invalid_input`, `runner_identity_mismatch`, or `timestamp_out_of_window` while the runner clock is ahead) stays unacked. It is resent every 5 minutes and on each reconnect, and it is never pruned. The rate is bounded and the runner validates before sending, so this is acceptable. Operators can see it through `event_rejections`.
+5. N-S3-05 (pre-existing, not S3). `transport.Client.connect` publishes `c.conn` before the hello exchange, so an event sent in that window, by S3's startup pass or by any other event path, can precede `hello`. The session then fails and the reconnect replays the record. This is not introduced by S3; it is noted for a transport follow-up.
+6. N-S3-06 (app behaviour, informational). The app acks a report that meets an open lifecycle operation as ignored (`lifecycle_in_progress`), so that report is final and is not resent. This is the app's D-06 design. The runner reports again only after a later `stopped` to `running` to `stopped` cycle.
+
 ## Completion
 
-- Decision: S1 `done` (re-review, 9 December 2026). S3 is blocked on the app slice; S2 waits for S3.
+- Decision: S1 `done` (re-review, 9 December 2026). S3 `done` (S3 review, 9 December 2026; notes N-S3-01 to N-S3-06 are non-blocking). S2 is next.
 - Remaining parent work: RUNNER-15R OQ-02 (capacity of stopped previews) and OQ-04 (`/tmp`) stay as recorded there; N-RR-01 stays a note; PREVIEW-UNCERTAIN-SILENT-TEARDOWN is its own ticket.
