@@ -125,5 +125,8 @@ func PreviewHostedLifecycleReceiptDigest(operation PreviewLifecycleOperation, st
 	if state.ExpiresAt != nil {
 		material["expires_at"] = previewLifecycleCanonicalTime(*state.ExpiresAt)
 	}
+	if state.Kind == PreviewLifecycleResourceStarted {
+		material["checks"] = previewCanonicalStartChecks(state.Checks)
+	}
 	return PreviewCanonicalDigest(material)
 }

@@ -64,7 +64,7 @@ func previewLifecycleAuthority(value v1.PreviewLifecycleOperationAuthority, host
 			return err
 		}
 	}
-	if value.Action != v1.PreviewLifecycleExtend && value.Action != v1.PreviewLifecycleDestroy {
+	if !previewLifecycleActionAllowed(value.Action, hosted) {
 		return fmt.Errorf("preview lifecycle action is invalid")
 	}
 	if !previewLifecycleIdempotencyPattern.MatchString(value.IdempotencyKey) {
@@ -128,6 +128,13 @@ func previewLifecycleBinding(
 		if desiredExpiresAt != nil {
 			return fmt.Errorf("destroy preview lifecycle operation forbids desired_expires_at")
 		}
+	case v1.PreviewLifecycleStop, v1.PreviewLifecycleStart:
+		if !hosted {
+			return fmt.Errorf("preview lifecycle action is invalid")
+		}
+		if desiredExpiresAt != nil {
+			return fmt.Errorf("%s preview lifecycle operation forbids desired_expires_at", action)
+		}
 	default:
 		return fmt.Errorf("preview lifecycle action is invalid")
 	}
@@ -185,6 +192,9 @@ func previewLifecycleSuccess(value v1.PreviewLifecycleResultEvent) error {
 		return fmt.Errorf("preview lifecycle result resource binding does not match authority")
 	}
 	state := outcome.ResourceState
+	if value.Action != v1.PreviewLifecycleStart && len(state.Checks) != 0 {
+		return fmt.Errorf("%s preview lifecycle resource state forbids checks", value.Action)
+	}
 	switch value.Action {
 	case v1.PreviewLifecycleExtend:
 		if state.Kind != v1.PreviewLifecycleResourceActive || state.PreviewURL != value.PreviewURL ||
@@ -199,6 +209,11 @@ func previewLifecycleSuccess(value v1.PreviewLifecycleResultEvent) error {
 			state.PreviewURL != "" || state.Blueprint != nil || len(state.CommitSet) != 0 || state.ExpiresAt != nil {
 			return fmt.Errorf("destroyed preview lifecycle resource state is invalid")
 		}
+	case v1.PreviewLifecycleStop, v1.PreviewLifecycleStart:
+		if !value.Hosted() {
+			return fmt.Errorf("preview lifecycle action is invalid")
+		}
+		return previewHostedRunResourceState(value.Action, *state, value.ObservedAt)
 	default:
 		return fmt.Errorf("preview lifecycle action is invalid")
 	}

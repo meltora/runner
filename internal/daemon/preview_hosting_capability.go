@@ -12,6 +12,8 @@ var previewHostingActions = map[v1.PreviewLifecycleAction]bool{
 	v1.PreviewLifecycleExtend:  true,
 	v1.PreviewLifecycleDestroy: true,
 	"observe":                  true,
+	v1.PreviewLifecycleStop:    true,
+	v1.PreviewLifecycleStart:   true,
 }
 
 func validPreviewHostingCapability(capability v1.PreviewHostingCapability) bool {

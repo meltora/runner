@@ -18,6 +18,8 @@ type PreviewLifecycleAction string
 const (
 	PreviewLifecycleDestroy PreviewLifecycleAction = "destroy"
 	PreviewLifecycleExtend  PreviewLifecycleAction = "extend"
+	PreviewLifecycleStop    PreviewLifecycleAction = "stop"
+	PreviewLifecycleStart   PreviewLifecycleAction = "start"
 )
 
 type PreviewLifecycleOperationAuthority struct {
@@ -224,6 +226,8 @@ type PreviewLifecycleResourceKind string
 const (
 	PreviewLifecycleResourceActive    PreviewLifecycleResourceKind = "active"
 	PreviewLifecycleResourceDestroyed PreviewLifecycleResourceKind = "destroyed"
+	PreviewLifecycleResourceStopped   PreviewLifecycleResourceKind = "stopped"
+	PreviewLifecycleResourceStarted   PreviewLifecycleResourceKind = "started"
 )
 
 type PreviewLifecycleDestroyDisposition string
@@ -240,6 +244,7 @@ type PreviewLifecycleResourceState struct {
 	CommitSet   []PreviewObservationCommit         `json:"commit_set,omitempty"`
 	ExpiresAt   *time.Time                         `json:"expires_at,omitempty"`
 	Disposition PreviewLifecycleDestroyDisposition `json:"disposition,omitempty"`
+	Checks      []PreviewLifecycleStartCheck       `json:"checks,omitempty"`
 }
 
 type PreviewLifecycleResultOutcome struct {

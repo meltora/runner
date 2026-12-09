@@ -202,16 +202,34 @@ func (checker *previewBlueprintChecker) service(path []string, service v1.Previe
 		checker.env(previewBlueprintPath(path, "env"), service.Env)
 	}
 	if service.Health != nil {
-		healthPath := previewBlueprintPath(path, "health")
-		commandPath := previewBlueprintPath(healthPath, "command")
-		if !checker.overCap(commandPath, len(service.Health.Command), 16) {
-			for index, command := range service.Health.Command {
-				checker.plainText(previewBlueprintPath(commandPath, strconv.Itoa(index)), command, 256)
-			}
-			checker.atLeast(commandPath, len(service.Health.Command), 1)
-		}
-		checker.integerRange(previewBlueprintPath(healthPath, "interval_seconds"), service.Health.IntervalSeconds, 1, 300)
+		checker.serviceHealth(previewBlueprintPath(path, "health"), *service.Health)
 	}
+}
+
+func (checker *previewBlueprintChecker) serviceHealth(healthPath []string, health v1.PreviewBlueprintServiceHealthV1) {
+	commandPath := previewBlueprintPath(healthPath, "command")
+	if !checker.overCap(commandPath, len(health.Command), 16) {
+		for index, command := range health.Command {
+			checker.plainText(previewBlueprintPath(commandPath, strconv.Itoa(index)), command, 256)
+		}
+		checker.atLeast(commandPath, len(health.Command), 1)
+	}
+	checker.integerRange(previewBlueprintPath(healthPath, "interval_seconds"), health.IntervalSeconds, 1, 300)
+}
+
+func (checker *previewBlueprintChecker) healthChecks(checksPath []string, checks []v1.PreviewBlueprintHealthCheckV1) {
+	if checker.overCap(checksPath, len(checks), 16) {
+		return
+	}
+	for index, check := range checks {
+		checkPath := previewBlueprintPath(checksPath, strconv.Itoa(index))
+		if !previewBlueprintHealthCheckID.MatchString(check.ID) {
+			checker.add(previewBlueprintPath(checkPath, "id"), "Invalid health check id")
+		}
+		checker.healthPath(previewBlueprintPath(checkPath, "path"), check.Path)
+		checker.integerRange(previewBlueprintPath(checkPath, "expected_status"), check.ExpectedStatus, 100, 599)
+	}
+	checker.atLeast(checksPath, len(checks), 1)
 }
 
 func (checker *previewBlueprintChecker) app(path []string, app v1.PreviewBlueprintAppV1) {
@@ -237,18 +255,7 @@ func (checker *previewBlueprintChecker) app(path []string, app v1.PreviewBluepri
 	}
 	checker.command(previewBlueprintPath(path, "start"), app.Start)
 	checker.integerRange(previewBlueprintPath(path, "port"), app.Port, 1024, 65535)
-	checksPath := previewBlueprintPath(path, "health_checks")
-	if !checker.overCap(checksPath, len(app.HealthChecks), 16) {
-		for index, check := range app.HealthChecks {
-			checkPath := previewBlueprintPath(checksPath, strconv.Itoa(index))
-			if !previewBlueprintHealthCheckID.MatchString(check.ID) {
-				checker.add(previewBlueprintPath(checkPath, "id"), "Invalid health check id")
-			}
-			checker.healthPath(previewBlueprintPath(checkPath, "path"), check.Path)
-			checker.integerRange(previewBlueprintPath(checkPath, "expected_status"), check.ExpectedStatus, 100, 599)
-		}
-		checker.atLeast(checksPath, len(app.HealthChecks), 1)
-	}
+	checker.healthChecks(previewBlueprintPath(path, "health_checks"), app.HealthChecks)
 	checker.env(previewBlueprintPath(path, "env"), app.Env)
 }
 

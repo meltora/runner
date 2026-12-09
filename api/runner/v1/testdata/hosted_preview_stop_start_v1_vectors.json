@@ -1,0 +1,259 @@
+{
+  "description": "Frozen hosted preview stop and start v1 vectors (operations and signed result events). Copy byte-for-byte to app-runner for 15-R. Contract: docs/development/org-assistants-preview-leases.md REQ-12. Regenerate with pnpm previews:hosting-vectors.",
+  "stop-request": {
+    "input": {
+      "schema_version": 1,
+      "preview_lifecycle_effect_id": "preview-lifecycle-effect-stop",
+      "preview_lifecycle_effect_revision": 1,
+      "preview_lifecycle_operation_id": "preview-lifecycle-operation-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "organization_id": "organization-1",
+      "project_id": "project-1",
+      "workflow_run_id": "workflow-1",
+      "execution_manifest_id": "manifest-1",
+      "execution_manifest_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "action": "stop",
+      "idempotency_key": "preview-lifecycle-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lease_id": "lease-1",
+      "fencing_token": 4,
+      "lease_expires_at": "2030-08-14T12:45:00.000Z",
+      "preview_id": "preview-1",
+      "preview_key": "abcdefghijklmnopqrstuvwxyz",
+      "blueprint": {
+        "blueprint_id": "node-web",
+        "version": "1",
+        "digest": "83ded9d685a2c763c73dd2ea0f56a054fe1e851b8b44c8307211ea518fa60563"
+      },
+      "commit_set": [
+        {
+          "repository_id": "api",
+          "commit_sha": "1111111111111111111111111111111111111111"
+        },
+        {
+          "repository_id": "web",
+          "commit_sha": "2222222222222222222222222222222222222222"
+        }
+      ],
+      "original_expires_at": "2030-08-14T18:00:00.000Z",
+      "current_effective_expires_at": "2030-08-14T18:00:00.000Z"
+    },
+    "expected": {
+      "commit_set_digest": "e830a1a3a3babcad9157ee58ea049d39d4c05e506af12d577e9230f200e03415",
+      "resource_binding_digest": "fa6022784ad8b18c621db969095219151fb30a5d2d9f49d145df38a1f7c440d5",
+      "operation_digest": "120b5637964dda91c903611d44a37070e9d59613637d12499fef3b075346ed8a",
+      "command_digest": "b89072f14a7679030144ce1cf29a2c6377d33605ef38888a09ef8079223dcb88"
+    }
+  },
+  "stop-result-succeeded": {
+    "event": {
+      "kind": "preview_lifecycle_result",
+      "schema_version": 1,
+      "preview_lifecycle_effect_id": "preview-lifecycle-effect-stop",
+      "preview_lifecycle_effect_revision": 1,
+      "preview_lifecycle_operation_id": "preview-lifecycle-operation-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "organization_id": "organization-1",
+      "project_id": "project-1",
+      "workflow_run_id": "workflow-1",
+      "execution_manifest_id": "manifest-1",
+      "execution_manifest_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "action": "stop",
+      "idempotency_key": "preview-lifecycle-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "lease_id": "lease-1",
+      "fencing_token": 4,
+      "lease_expires_at": "2030-08-14T12:45:00.000Z",
+      "preview_id": "preview-1",
+      "preview_key": "abcdefghijklmnopqrstuvwxyz",
+      "blueprint": {
+        "blueprint_id": "node-web",
+        "version": "1",
+        "digest": "83ded9d685a2c763c73dd2ea0f56a054fe1e851b8b44c8307211ea518fa60563"
+      },
+      "commit_set": [
+        {
+          "repository_id": "api",
+          "commit_sha": "1111111111111111111111111111111111111111"
+        },
+        {
+          "repository_id": "web",
+          "commit_sha": "2222222222222222222222222222222222222222"
+        }
+      ],
+      "original_expires_at": "2030-08-14T18:00:00.000Z",
+      "current_effective_expires_at": "2030-08-14T18:00:00.000Z",
+      "commit_set_digest": "e830a1a3a3babcad9157ee58ea049d39d4c05e506af12d577e9230f200e03415",
+      "resource_binding_digest": "fa6022784ad8b18c621db969095219151fb30a5d2d9f49d145df38a1f7c440d5",
+      "operation_digest": "120b5637964dda91c903611d44a37070e9d59613637d12499fef3b075346ed8a",
+      "command_digest": "b89072f14a7679030144ce1cf29a2c6377d33605ef38888a09ef8079223dcb88",
+      "command_message_id": "preview-lifecycle-command-b89072f14a7679030144ce1cf29a2c6377d33605ef38888a09ef8079223dcb88",
+      "observed_at": "2030-08-14T12:32:00.000Z",
+      "outcome": {
+        "kind": "succeeded",
+        "controller_receipt_digest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "resource_binding_digest": "fa6022784ad8b18c621db969095219151fb30a5d2d9f49d145df38a1f7c440d5",
+        "resource_state": {
+          "kind": "stopped"
+        }
+      }
+    }
+  },
+  "start-request": {
+    "input": {
+      "schema_version": 1,
+      "preview_lifecycle_effect_id": "preview-lifecycle-effect-start",
+      "preview_lifecycle_effect_revision": 1,
+      "preview_lifecycle_operation_id": "preview-lifecycle-operation-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "organization_id": "organization-1",
+      "project_id": "project-1",
+      "workflow_run_id": "workflow-1",
+      "execution_manifest_id": "manifest-1",
+      "execution_manifest_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "action": "start",
+      "idempotency_key": "preview-lifecycle-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "lease_id": "lease-1",
+      "fencing_token": 4,
+      "lease_expires_at": "2030-08-14T12:45:00.000Z",
+      "preview_id": "preview-1",
+      "preview_key": "abcdefghijklmnopqrstuvwxyz",
+      "blueprint": {
+        "blueprint_id": "node-web",
+        "version": "1",
+        "digest": "83ded9d685a2c763c73dd2ea0f56a054fe1e851b8b44c8307211ea518fa60563"
+      },
+      "commit_set": [
+        {
+          "repository_id": "api",
+          "commit_sha": "1111111111111111111111111111111111111111"
+        },
+        {
+          "repository_id": "web",
+          "commit_sha": "2222222222222222222222222222222222222222"
+        }
+      ],
+      "original_expires_at": "2030-08-14T18:00:00.000Z",
+      "current_effective_expires_at": "2030-08-14T18:00:00.000Z"
+    },
+    "expected": {
+      "commit_set_digest": "e830a1a3a3babcad9157ee58ea049d39d4c05e506af12d577e9230f200e03415",
+      "resource_binding_digest": "fa6022784ad8b18c621db969095219151fb30a5d2d9f49d145df38a1f7c440d5",
+      "operation_digest": "768231eef2bc91f40051b57fa080469ddfd3b41aa8d7c18597bc19936ed705ec",
+      "command_digest": "8919b17ad9ebfdac7b3c2a4fbc1ed36466b82638ea7eef79a37195af3d3327b0"
+    }
+  },
+  "start-result-passed": {
+    "event": {
+      "kind": "preview_lifecycle_result",
+      "schema_version": 1,
+      "preview_lifecycle_effect_id": "preview-lifecycle-effect-start",
+      "preview_lifecycle_effect_revision": 1,
+      "preview_lifecycle_operation_id": "preview-lifecycle-operation-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "organization_id": "organization-1",
+      "project_id": "project-1",
+      "workflow_run_id": "workflow-1",
+      "execution_manifest_id": "manifest-1",
+      "execution_manifest_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "action": "start",
+      "idempotency_key": "preview-lifecycle-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "lease_id": "lease-1",
+      "fencing_token": 4,
+      "lease_expires_at": "2030-08-14T12:45:00.000Z",
+      "preview_id": "preview-1",
+      "preview_key": "abcdefghijklmnopqrstuvwxyz",
+      "blueprint": {
+        "blueprint_id": "node-web",
+        "version": "1",
+        "digest": "83ded9d685a2c763c73dd2ea0f56a054fe1e851b8b44c8307211ea518fa60563"
+      },
+      "commit_set": [
+        {
+          "repository_id": "api",
+          "commit_sha": "1111111111111111111111111111111111111111"
+        },
+        {
+          "repository_id": "web",
+          "commit_sha": "2222222222222222222222222222222222222222"
+        }
+      ],
+      "original_expires_at": "2030-08-14T18:00:00.000Z",
+      "current_effective_expires_at": "2030-08-14T18:00:00.000Z",
+      "commit_set_digest": "e830a1a3a3babcad9157ee58ea049d39d4c05e506af12d577e9230f200e03415",
+      "resource_binding_digest": "fa6022784ad8b18c621db969095219151fb30a5d2d9f49d145df38a1f7c440d5",
+      "operation_digest": "768231eef2bc91f40051b57fa080469ddfd3b41aa8d7c18597bc19936ed705ec",
+      "command_digest": "8919b17ad9ebfdac7b3c2a4fbc1ed36466b82638ea7eef79a37195af3d3327b0",
+      "command_message_id": "preview-lifecycle-command-8919b17ad9ebfdac7b3c2a4fbc1ed36466b82638ea7eef79a37195af3d3327b0",
+      "observed_at": "2030-08-14T12:32:00.000Z",
+      "outcome": {
+        "kind": "succeeded",
+        "controller_receipt_digest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "resource_binding_digest": "fa6022784ad8b18c621db969095219151fb30a5d2d9f49d145df38a1f7c440d5",
+        "resource_state": {
+          "kind": "started",
+          "checks": [
+            {
+              "check_id": "home",
+              "status": "passed",
+              "observed_at": "2030-08-14T12:31:30.000Z"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "start-result-failed-check": {
+    "event": {
+      "kind": "preview_lifecycle_result",
+      "schema_version": 1,
+      "preview_lifecycle_effect_id": "preview-lifecycle-effect-start",
+      "preview_lifecycle_effect_revision": 1,
+      "preview_lifecycle_operation_id": "preview-lifecycle-operation-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "organization_id": "organization-1",
+      "project_id": "project-1",
+      "workflow_run_id": "workflow-1",
+      "execution_manifest_id": "manifest-1",
+      "execution_manifest_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "action": "start",
+      "idempotency_key": "preview-lifecycle-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "lease_id": "lease-1",
+      "fencing_token": 4,
+      "lease_expires_at": "2030-08-14T12:45:00.000Z",
+      "preview_id": "preview-1",
+      "preview_key": "abcdefghijklmnopqrstuvwxyz",
+      "blueprint": {
+        "blueprint_id": "node-web",
+        "version": "1",
+        "digest": "83ded9d685a2c763c73dd2ea0f56a054fe1e851b8b44c8307211ea518fa60563"
+      },
+      "commit_set": [
+        {
+          "repository_id": "api",
+          "commit_sha": "1111111111111111111111111111111111111111"
+        },
+        {
+          "repository_id": "web",
+          "commit_sha": "2222222222222222222222222222222222222222"
+        }
+      ],
+      "original_expires_at": "2030-08-14T18:00:00.000Z",
+      "current_effective_expires_at": "2030-08-14T18:00:00.000Z",
+      "commit_set_digest": "e830a1a3a3babcad9157ee58ea049d39d4c05e506af12d577e9230f200e03415",
+      "resource_binding_digest": "fa6022784ad8b18c621db969095219151fb30a5d2d9f49d145df38a1f7c440d5",
+      "operation_digest": "768231eef2bc91f40051b57fa080469ddfd3b41aa8d7c18597bc19936ed705ec",
+      "command_digest": "8919b17ad9ebfdac7b3c2a4fbc1ed36466b82638ea7eef79a37195af3d3327b0",
+      "command_message_id": "preview-lifecycle-command-8919b17ad9ebfdac7b3c2a4fbc1ed36466b82638ea7eef79a37195af3d3327b0",
+      "observed_at": "2030-08-14T12:32:00.000Z",
+      "outcome": {
+        "kind": "succeeded",
+        "controller_receipt_digest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "resource_binding_digest": "fa6022784ad8b18c621db969095219151fb30a5d2d9f49d145df38a1f7c440d5",
+        "resource_state": {
+          "kind": "started",
+          "checks": [
+            {
+              "check_id": "home",
+              "status": "failed",
+              "observed_at": "2030-08-14T12:31:30.000Z"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

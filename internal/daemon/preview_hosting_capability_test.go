@@ -117,6 +117,18 @@ func TestPublishCapabilityDropsAnInvalidPreviewHostingCapability(t *testing.T) {
 		"max extension at cap":       {with(func(c *v1.PreviewHostingCapability) { c.MaxExtensionMS = &atCap }), true},
 		"no max extension":           {with(func(c *v1.PreviewHostingCapability) { c.MaxExtensionMS = nil }), true},
 		"single observe action only": {with(func(c *v1.PreviewHostingCapability) { c.Actions = []v1.PreviewLifecycleAction{"observe"} }), true},
+		"stop and start allowed": {with(func(c *v1.PreviewHostingCapability) {
+			c.Actions = []v1.PreviewLifecycleAction{"deploy", v1.PreviewLifecycleExtend, v1.PreviewLifecycleDestroy, "observe", v1.PreviewLifecycleStop, v1.PreviewLifecycleStart}
+		}), true},
+		"duplicate stop": {with(func(c *v1.PreviewHostingCapability) {
+			c.Actions = []v1.PreviewLifecycleAction{"deploy", v1.PreviewLifecycleStop, v1.PreviewLifecycleStop}
+		}), false},
+		"duplicate start": {with(func(c *v1.PreviewHostingCapability) {
+			c.Actions = []v1.PreviewLifecycleAction{v1.PreviewLifecycleStart, "deploy", v1.PreviewLifecycleStart}
+		}), false},
+		"unknown pause action": {with(func(c *v1.PreviewHostingCapability) {
+			c.Actions = []v1.PreviewLifecycleAction{v1.PreviewLifecycleStop, "pause"}
+		}), false},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

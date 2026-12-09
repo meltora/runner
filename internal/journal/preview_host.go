@@ -63,6 +63,8 @@ type PreviewHost struct {
 	State                   PreviewHostState
 	Result                  []byte
 	DestroyReason           v1.PreviewHostedDestroyReason
+	RunState                PreviewHostRunState
+	RestartPlan             []byte
 	CreatedAt               time.Time
 	UpdatedAt               time.Time
 }
@@ -81,6 +83,8 @@ type PreviewHostUpdate struct {
 	Result         []byte
 	ExpiresAt      *time.Time
 	DestroyReason  v1.PreviewHostedDestroyReason
+	RunState       PreviewHostRunState
+	RestartPlan    []byte
 }
 
 func validPreviewHostDestroyReason(reason v1.PreviewHostedDestroyReason) bool {
@@ -137,7 +141,10 @@ func (j *Journal) ensurePreviewHostingSchema() error {
 	if err != nil {
 		return err
 	}
-	return j.ensurePreviewHostDestroyReasonColumn()
+	if err := j.ensurePreviewHostDestroyReasonColumn(); err != nil {
+		return err
+	}
+	return j.ensurePreviewHostRunColumns()
 }
 
 func (j *Journal) ensurePreviewHostDestroyReasonColumn() error {
@@ -291,15 +298,22 @@ func validatePreviewHost(host PreviewHost) error {
 	if len(host.Result) > maxPreviewHostResultBytes {
 		return fmt.Errorf("preview host result is too large")
 	}
-	return nil
+	if err := validPreviewHostRunState(host.RunState); err != nil {
+		return err
+	}
+	return validPreviewHostRestartPlan(host.RestartPlan)
 }
 
 func (j *Journal) InsertPreviewHost(ctx context.Context, host PreviewHost) (PreviewHost, bool, error) {
 	if err := validatePreviewHost(host); err != nil {
 		return PreviewHost{}, false, err
 	}
-	if err := j.ensureCapacity(ctx, len(host.Result)+1024); err != nil {
+	if err := j.ensureCapacity(ctx, len(host.Result)+len(host.RestartPlan)+1024); err != nil {
 		return PreviewHost{}, false, err
+	}
+	runState := host.RunState
+	if runState == "" {
+		runState = PreviewHostRunning
 	}
 	conn, err := j.db.Conn(ctx)
 	if err != nil {
@@ -339,13 +353,14 @@ func (j *Journal) InsertPreviewHost(ctx context.Context, host PreviewHost) (Prev
 			(idempotency_key, preview_id, preview_key, operation_digest, organization_id, project_id,
 			 execution_manifest_id, execution_manifest_digest, commit_set_digest,
 			 blueprint_id, blueprint_version, blueprint_digest, memory_mb, original_expires_at, expires_at,
-			 state, result, destroy_reason, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			 state, result, destroy_reason, run_state, restart_plan, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		host.IdempotencyKey, host.PreviewID, host.PreviewKey, host.OperationDigest, host.OrganizationID, host.ProjectID,
 		host.ExecutionManifestID, host.ExecutionManifestDigest, host.CommitSetDigest,
 		host.BlueprintID, host.BlueprintVersion, host.BlueprintDigest, host.MemoryMB,
 		host.OriginalExpiresAt.UTC().UnixMilli(), host.ExpiresAt.UTC().UnixMilli(),
-		string(host.State), host.Result, string(host.DestroyReason), now.UnixNano(), now.UnixNano()); err != nil {
+		string(host.State), host.Result, string(host.DestroyReason), string(runState), restartPlanArgument(host.RestartPlan),
+		now.UnixNano(), now.UnixNano()); err != nil {
 		return PreviewHost{}, false, err
 	}
 	stored, _, err := loadPreviewHost(ctx, conn, `WHERE idempotency_key=?`, host.IdempotencyKey)
@@ -372,14 +387,17 @@ func validatePreviewHostUpdate(update PreviewHostUpdate) error {
 	if update.ExpiresAt != nil && update.ExpiresAt.IsZero() {
 		return fmt.Errorf("preview host expires_at is required")
 	}
-	return nil
+	if err := validPreviewHostRunState(update.RunState); err != nil {
+		return err
+	}
+	return validPreviewHostRestartPlan(update.RestartPlan)
 }
 
 func (j *Journal) UpdatePreviewHost(ctx context.Context, update PreviewHostUpdate) error {
 	if err := validatePreviewHostUpdate(update); err != nil {
 		return err
 	}
-	if err := j.ensureCapacity(ctx, len(update.Result)+256); err != nil {
+	if err := j.ensureCapacity(ctx, len(update.Result)+len(update.RestartPlan)+256); err != nil {
 		return err
 	}
 	return applyPreviewHostUpdate(ctx, j.db, update)
@@ -400,9 +418,11 @@ func applyPreviewHostUpdate(ctx context.Context, execer previewHostExecer, updat
 	}
 	outcome, err := execer.ExecContext(ctx, `
 		UPDATE preview_hosts SET state=?, result=COALESCE(?, result), expires_at=COALESCE(?, expires_at),
-			destroy_reason=COALESCE(NULLIF(?, ''), destroy_reason), updated_at=?
+			destroy_reason=COALESCE(NULLIF(?, ''), destroy_reason),
+			run_state=COALESCE(NULLIF(?, ''), run_state), restart_plan=COALESCE(?, restart_plan), updated_at=?
 		WHERE idempotency_key=?`,
-		string(update.State), result, expiresAt, string(update.DestroyReason), time.Now().UTC().UnixNano(), update.IdempotencyKey)
+		string(update.State), result, expiresAt, string(update.DestroyReason),
+		string(update.RunState), restartPlanArgument(update.RestartPlan), time.Now().UTC().UnixNano(), update.IdempotencyKey)
 	if err != nil {
 		return err
 	}
@@ -564,7 +584,7 @@ const previewHostColumns = `
 	SELECT idempotency_key, preview_id, preview_key, operation_digest, organization_id, project_id,
 		execution_manifest_id, execution_manifest_digest, commit_set_digest,
 		blueprint_id, blueprint_version, blueprint_digest, memory_mb, original_expires_at, expires_at,
-		state, result, destroy_reason, created_at, updated_at
+		state, result, destroy_reason, run_state, restart_plan, created_at, updated_at
 	FROM preview_hosts`
 
 type previewHostScanner interface {
@@ -573,17 +593,22 @@ type previewHostScanner interface {
 
 func scanPreviewHost(row previewHostScanner) (PreviewHost, error) {
 	var host PreviewHost
-	var state, destroyReason string
+	var state, destroyReason, runState string
 	var originalExpiresAt, expiresAt, createdAt, updatedAt int64
-	var result []byte
+	var result, restartPlan []byte
 	if err := row.Scan(&host.IdempotencyKey, &host.PreviewID, &host.PreviewKey, &host.OperationDigest,
 		&host.OrganizationID, &host.ProjectID, &host.ExecutionManifestID, &host.ExecutionManifestDigest, &host.CommitSetDigest,
 		&host.BlueprintID, &host.BlueprintVersion, &host.BlueprintDigest,
-		&host.MemoryMB, &originalExpiresAt, &expiresAt, &state, &result, &destroyReason, &createdAt, &updatedAt); err != nil {
+		&host.MemoryMB, &originalExpiresAt, &expiresAt, &state, &result, &destroyReason, &runState, &restartPlan,
+		&createdAt, &updatedAt); err != nil {
 		return PreviewHost{}, err
 	}
 	host.State = PreviewHostState(state)
 	host.DestroyReason = v1.PreviewHostedDestroyReason(destroyReason)
+	host.RunState = PreviewHostRunState(runState)
+	if restartPlan != nil {
+		host.RestartPlan = append([]byte(nil), restartPlan...)
+	}
 	host.OriginalExpiresAt = time.UnixMilli(originalExpiresAt).UTC()
 	host.ExpiresAt = time.UnixMilli(expiresAt).UTC()
 	host.CreatedAt = time.Unix(0, createdAt).UTC()

@@ -765,6 +765,31 @@ func TestCapability(t *testing.T) {
 	}
 }
 
+func TestCapabilityDoesNotAdvertiseStopOrStartYet(t *testing.T) {
+	capability := newHarness(t).build().Capability()
+	if slices.Contains(capability.Actions, v1.PreviewLifecycleStop) || slices.Contains(capability.Actions, v1.PreviewLifecycleStart) {
+		t.Fatalf("actions = %v", capability.Actions)
+	}
+}
+
+func TestApplyLifecycleRefusesStopAndStartWithoutTouchingContainers(t *testing.T) {
+	for _, action := range []v1.PreviewLifecycleAction{v1.PreviewLifecycleStop, v1.PreviewLifecycleStart} {
+		t.Run(string(action), func(t *testing.T) {
+			h := newHarness(t)
+			current := time.Now().Add(time.Hour)
+			result := h.build().ApplyLifecycle(context.Background(), LifecycleRequest{
+				Operation: lifecycleOperation(action, current, nil), Host: testHost(current),
+			})
+			if result.Outcome.Kind != v1.PreviewLifecyclePermanent || result.Outcome.Code != v1.PreviewLifecyclePolicyDenied {
+				t.Fatalf("outcome = %+v", result.Outcome)
+			}
+			if events := h.engine.Events(); len(events) != 0 {
+				t.Fatalf("engine events = %v", events)
+			}
+		})
+	}
+}
+
 func lifecycleOperation(action v1.PreviewLifecycleAction, current time.Time, desired *time.Time) v1.PreviewLifecycleOperation {
 	operation := v1.PreviewLifecycleOperation{
 		PreviewID:         testPreviewID,

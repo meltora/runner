@@ -85,6 +85,10 @@ func (d *Daemon) executePreviewDeploy(
 	if err != nil {
 		return rejectCommand(v1.CommandAckReasonInvalidCommand, err)
 	}
+	restartPlan, err := previewhost.NewRestartPlan(content).Marshal()
+	if err != nil {
+		return rejectCommand(v1.CommandAckReasonInvalidCommand, err)
+	}
 	host := journal.PreviewHost{
 		PreviewID: operation.PreviewID, PreviewKey: operation.PreviewKey, IdempotencyKey: operation.IdempotencyKey,
 		OperationDigest: operation.OperationDigest, OrganizationID: operation.OrganizationID, ProjectID: operation.ProjectID,
@@ -138,7 +142,7 @@ func (d *Daemon) executePreviewDeploy(
 		}
 	}
 	if err := d.recordPreviewDeployOutcome(ctx, operation.PreviewID, operation.IdempotencyKey, admission,
-		previewHostStateForOutcome(event.Outcome.Kind), raw); err != nil {
+		previewHostStateForOutcome(event.Outcome.Kind), raw, restartPlan); err != nil {
 		return rejectCommand(v1.CommandAckReasonInternalRejection, err)
 	}
 	return d.sendPreviewDeployResult(ctx, event)

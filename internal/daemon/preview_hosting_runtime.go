@@ -179,6 +179,7 @@ func (d *Daemon) recordPreviewDeployOutcome(
 	admission *previewDeployAdmission,
 	state journal.PreviewHostState,
 	raw []byte,
+	restartPlan []byte,
 ) error {
 	d.previewHostMu.Lock()
 	delete(d.previewHostDeployCancels, idempotencyKey)
@@ -188,6 +189,8 @@ func (d *Daemon) recordPreviewDeployOutcome(
 	if stopped {
 		update.State = journal.PreviewHostDestroying
 		update.DestroyReason = v1.PreviewHostedDestroyEmergencyStop
+	} else if state == journal.PreviewHostDeployed {
+		update.RestartPlan = restartPlan
 	}
 	err := d.journal.UpdatePreviewHost(ctx, update)
 	if stopped && err == nil {
