@@ -358,8 +358,9 @@ rules digest and approved hosts in the `egress_rules` field of the
 
 ## Hosted preview stop and start
 
-From 0.5.5 a runner with preview hosting on advertises `stop` and `start` in
-`preview_hosting.actions` next to `deploy`, `extend`, `destroy` and `observe`.
+From 0.5.6 a runner with preview hosting on advertises `stop` and `start` in
+`preview_hosting.actions` next to `deploy`, `extend`, `destroy` and `observe`
+(the work was prepared as 0.5.5, which was never released).
 The app shows the two actions only for runners that advertise them. There is no
 new configuration key.
 
@@ -389,7 +390,7 @@ new configuration key.
   running.
 - **Restart plan.** At deploy the runner stores a restart plan with the service
   names, their health commands and the app health checks; it holds no env value
-  or secret. Previews deployed by 0.5.4 or earlier have no plan, and stop or
+  or secret. Previews deployed by v0.5.2 or earlier have no plan, and stop or
   start of such a preview is refused with `redeploy_required` before any
   container is touched. The app then asks for a redeploy, after which stop and
   start work.
@@ -404,10 +405,65 @@ new configuration key.
 - **Known limits.** A stopped preview still counts toward `max_concurrent`,
   because its volumes still use disk and a start must never fail for lack of
   capacity. The app container's `/tmp` is a tmpfs and is empty after a start;
-  persistent data belongs in a service volume. After a Docker host reboot every
-  preview container is stopped while the journal still says `running`; stop
-  then succeeds and start brings the preview back, but the app is not told
-  about the reboot.
+  persistent data belongs in a service volume. A preview whose containers were
+  removed outside the runner (for example by `docker container prune`) is left
+  unchanged by the run state check below; the next stop or start marks it
+  uncertain, and the runner then removes what is left without telling the app.
+
+### After a reboot or a Docker restart
+
+Preview containers have no Docker restart policy. A host reboot, or a Docker
+daemon restart without `live-restore`, therefore leaves every preview container
+stopped, while containers, networks, volumes and the workspace stay. From 0.5.6
+the runner notices this on its own:
+
+- **What it checks.** At start, after its other preview recovery steps, and
+  then every 5 minutes, the runner inspects the containers of each deployed,
+  unexpired hosted preview that has a restart plan: the gateway, the services
+  and the app. It only reads their state. It addresses them by the names it
+  derives from the runner ID, the preview ID and the restart plan, and checks
+  the runner's and the preview's labels. The interval is fixed; there is no
+  configuration key.
+- **What it records.** When every container exists, carries this preview's
+  labels and is stopped, the runner records the preview as `stopped`. When at
+  least one of its containers is running (for example after someone ran
+  `docker start` by hand), it records `running`. A missing container, a
+  container with another runner's or preview's labels, or an inspect error
+  changes nothing. The check never marks a preview uncertain, never destroys
+  it and never moves its expiry.
+- **Nothing starts or stops on its own.** The check never runs `docker start`,
+  `docker stop` or any other changing Docker command. A preview stays stopped
+  after a reboot until someone starts it, and a container someone started by
+  hand keeps running until the app stops the preview.
+- **What the app sees.** For each preview the runner records as `stopped`, it
+  sends one `preview_hosted_run_state` event to the app. The app then shows
+  the preview as stopped with a notice, and the person, or an assistant
+  through a preview lease, starts it again with one Start. The event is stored
+  in the journal together with the run state and sent again until the app
+  acknowledges it, also after a runner restart. A move back to `running` is
+  recorded locally only; the edge keeps answering a preview the app holds as
+  stopped as unavailable.
+- **A runner restart alone changes nothing.** When only the runner restarts,
+  the containers keep running and every preview stays `running`.
+- **Docker not ready yet.** When the runner starts before Docker answers (for
+  example a rootless Docker after a reboot), the first check writes nothing
+  and the next check after Docker answers corrects the record.
+- **Safety.** The check runs on its own loop and never holds up an emergency
+  stop, an expiry or a person's stop, start, extend or destroy. An emergency
+  stop cancels a check in progress, and a check never overwrites what such an
+  action wrote meanwhile. A paused runner still checks and still tells the
+  app; it keeps refusing a start.
+- **Logs.** `hosted preview run state reconciled` (info) names the preview id
+  and the old and new run state. `hosted preview run state unobservable`
+  (warn, once per check) gives how many previews could not be inspected.
+  `hosted preview containers missing or foreign` (warn, once per preview until
+  its containers are complete again) names the preview id and the roles
+  (`gateway`, `service`, `app`). `hosted preview run state report
+  acknowledged` (info) and `hosted preview run state report rejected` (warn)
+  carry only the event id and, for a rejection, the answer code. A rejected
+  report stays in the journal, is sent again at the next check and on every
+  reconnect, and counts under rejected events in `meltora-runner status` (see
+  [Status and rejected events](#status-and-rejected-events)).
 
 ## Assistant browser
 
@@ -418,8 +474,8 @@ the app:
    can change the binary and the directories that hold it. The runner refuses
    a binary that the runner user owns or can write, or that sits in (or is
    reached through a symbolic link in) a directory the runner user owns or can
-   write. Release 0.5.4 was tested with Google Chrome
-   153.0.8010.36 from Google's apt repository (`/usr/bin/google-chrome`). A
+   write. The assistant browser (prepared as the never released 0.5.4, first
+   shipped in 0.5.6) was tested with Google Chrome 153.0.8010.36 from Google's apt repository (`/usr/bin/google-chrome`). A
    Debian `chromium` package (`/usr/bin/chromium`) is expected to work. A snap
    wrapper, such as Ubuntu's `chromium-browser`, was not tested.
 2. Chromium's sandbox must be able to start on the host. If it cannot (for
@@ -612,20 +668,31 @@ curl -fsSL https://meltora.dev/install.sh | MELTORA_RUNNER_VERSION=<older tag> s
 The host stays on that release while updates are off. Turning them on again
 moves it forward to the current release of its channel.
 
-Going back below `v0.5.3`, by hand or through the updater's automatic
-rollback, drops the job leases the runner saved: 0.5.3 moves them to a new
-journal table that older releases do not read. The platform then waits for
+Going back from `v0.5.6` to `v0.5.2`, by hand or through the updater's
+automatic rollback, drops the job leases the runner saved: `v0.5.6` moves them
+to a new journal table that `v0.5.2` does not read. The platform then waits for
 those leases to expire, and startup removes the runner's containers, so no job
-runs twice. Before upgrading to 0.5.3 or later, and before going back by hand,
-drain the recovered leases: let the platform reconcile every lease the runner
-recovered after a restart, so none is left for an older release to drop.
+runs twice. Before upgrading from `v0.5.2` to `v0.5.6`, and before going back
+by hand, drain the recovered leases: let the platform reconcile every lease the
+runner recovered after a restart, so none is left for `v0.5.2` to drop.
 
-A runner older than `v0.5.3` also refuses a `runner.local.yaml` that holds a
-`supervisor:` key, which `configure --supervisor` or the herdr offer saves, and
-does not start. Before going back by hand, run
-`sudo meltora-runner configure --supervisor auto`, which saves it empty, or
-remove the key. The updater's automatic rollback right after an update comes
-before any configure on the new release, so it does not meet the key.
+`v0.5.2` also refuses a `runner.local.yaml` or an
+`/etc/meltora-runner/config.yaml` that holds a key it does not know, and does
+not start. Before going back by hand, make both files hold none of the keys
+added after `v0.5.2`:
+
+- `supervisor` in `runner.local.yaml`, which `configure --supervisor` or the
+  herdr offer saves: run `sudo meltora-runner configure --supervisor auto`,
+  which saves it empty, or remove the key (`v0.5.2` already knows
+  `supervisor` in `/etc/meltora-runner/config.yaml`);
+- the job admission keys `max_jobs`, `job_memory_reservation_mb`,
+  `job_cpu_reservation` and `host_memory_reserve_mb`: remove them from
+  whichever file holds them;
+- the `preview_blueprint_draft` and `assistant_browser` blocks: remove them
+  from whichever file holds them.
+
+The updater's automatic rollback right after an update comes before any
+configure or edit on the new release, so it does not meet these keys.
 
 `meltora-runner doctor` reports three rows:
 

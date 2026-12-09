@@ -1,8 +1,82 @@
 # Changelog
 
-## v0.5.5
+## v0.5.6
+
+v0.5.6 is the first release since v0.5.2. The work prepared as 0.5.3, 0.5.4
+and 0.5.5 was never tagged or released; it ships in v0.5.6 and is listed below
+under its own headings. Install the app first: this runner needs an app at or
+after commit a63496f43.
 
 ### Added
+
+- Hosted previews after a Docker host reboot or a Docker daemon restart. Such a
+  restart stops every preview container, while the runner still recorded the
+  preview as running. The runner now checks each hosted preview's containers
+  at start and every 5 minutes. When all of them are stopped, it records the
+  preview as stopped and tells the app, which shows the preview as stopped
+  with a notice. The person, or an assistant, starts it again with one Start;
+  the database, files and address are kept. Nothing is started or stopped on
+  its own: a preview never comes back by itself after a reboot.
+- When someone runs `docker start` on a stopped preview's containers outside
+  the runner, the runner records the preview as running again, so the next
+  stop from the app really stops it. The app is not told about this
+  direction.
+- New runner-to-app event `preview_hosted_run_state` (schema version 1). It
+  says only that a hosted preview was found `stopped`, with the preview's ids
+  and the time it was observed. It is written to the journal together with the
+  run state and sent until the app acknowledges it, also after a runner
+  restart.
+
+### Changed
+
+- The check only reads container state (`docker inspect` of the preview's own
+  containers by name, with the runner's and the preview's labels checked).
+  Containers that are missing or belong to someone else leave the preview as
+  it is. It never slows down an emergency stop, an expiry or a person's stop,
+  start, extend or destroy.
+
+### Upgrade notes
+
+- Install the app at or after commit a63496f43 before this runner. That app
+  release understands the new event and `redeploy_required` (below).
+- 0.5.6 itself adds no configuration key and no journal schema change; the
+  report uses the existing journal outbox. Coming from v0.5.2 you also get the
+  never released work listed below:
+  - Journal: 0.5.3 moves the saved job leases from the `active_lease` table to
+    a new `active_leases` table and drops the old one, and 0.5.5 adds the run
+    state and restart plan columns to the hosted preview table. Both happen in
+    place at the first start.
+  - Configuration: 0.5.3 adds the optional keys `supervisor` (to
+    `runner.local.yaml`), `max_jobs`, `job_memory_reservation_mb`,
+    `job_cpu_reservation` and `host_memory_reserve_mb`, and 0.5.4 adds the
+    `preview_blueprint_draft` and `assistant_browser` blocks, both off by
+    default. None has to be set to upgrade.
+- Previews deployed by v0.5.2 have no restart plan. Stop or start of such a
+  preview is refused with `redeploy_required`, and the reboot check leaves it
+  alone. Redeploy long-lived previews after the upgrade.
+- Going back to v0.5.2 by hand: v0.5.2 does not start when
+  `runner.local.yaml` or `/etc/meltora-runner/config.yaml` holds a key it does
+  not know. Before going back, drain the recovered job leases (see the 0.5.3
+  upgrade notes below and `docs/operations.md`). Then run
+  `sudo meltora-runner configure --supervisor auto`, which saves `supervisor`
+  empty, or remove that key from `runner.local.yaml` (v0.5.2 already knows
+  it in `/etc/meltora-runner/config.yaml`).
+  Remove `max_jobs`, `job_memory_reservation_mb`, `job_cpu_reservation`,
+  `host_memory_reserve_mb` and the `preview_blueprint_draft` and
+  `assistant_browser` blocks from whichever of the two files holds them.
+
+### Known limits
+
+- A preview whose containers were removed outside the runner (for example by
+  `docker container prune`) is left as it is by the reboot check. The next
+  stop or start marks it uncertain, and the runner then removes what is left
+  without telling the app.
+- A stopped preview still counts toward `max_concurrent`, and the app
+  container's `/tmp` is empty after a start.
+
+### Included from 0.5.5 (never released; ships in v0.5.6)
+
+#### Added
 
 - Hosted preview stop and start. A runner with preview hosting on advertises
   `stop` and `start` in `preview_hosting.actions`, so the app can stop a
@@ -19,14 +93,14 @@
   health commands and the app health checks. The plan holds no env value or
   secret. The columns are added in place on an existing journal.
 
-### Changed
+#### Changed
 
 - `extend` now also works on a stopped preview; it checks that the preview's
   containers exist instead of that the app container is running.
 - Expiry, emergency stop and destroy cancel a start that is still waiting for
   its checks and then remove the preview, stopped or not.
 
-### Upgrade notes
+#### Upgrade notes
 
 - Previews deployed by 0.5.4 or earlier have no restart plan. Stop or start of
   such a preview is refused with `redeploy_required` before any container is
@@ -35,9 +109,9 @@
 - The app must already understand `redeploy_required` (app release with
   commit 53c4e6a79 or later) before this runner is installed.
 
-## v0.5.4
+### Included from 0.5.4 (never released; ships in v0.5.6)
 
-### Added
+#### Added
 
 - Preview blueprint drafts. With `preview_blueprint_draft.enabled: true` in
   `runner.local.yaml` the runner advertises `preview_blueprint_draft_v1` and,
@@ -66,7 +140,7 @@
   `assistant-browser` check that runs the same probe and names the failing
   step.
 
-### Changed
+#### Changed
 
 - The preview gateway and the preview image registry check now also refuse
   IPv4-compatible and IPv4-translated addresses that embed a non-public IPv4
@@ -75,9 +149,9 @@
   IPv4-compatible and IPv4-translated addresses that embed a public IPv4
   address, such as `::8.8.8.8`, are still accepted.
 
-## Unreleased / v0.5.3
+### Included from 0.5.3 (never released; ships in v0.5.6)
 
-### Added
+#### Added
 
 - Claude signs in with a long-lived setup token. `configure` runs
   `claude setup-token` in the sign-in container and saves a login that lasts a
@@ -108,7 +182,7 @@
   run, and exits 0. Without the flag `configure` still runs `doctor` and
   fails when a check fails.
 
-### Fixed
+#### Fixed
 
 - `meltora-runner start --config <file>` refused a file without `job_network`
   when it set `isolation: direct` or `provider: opencode`: it kept the
@@ -142,7 +216,7 @@
   `--setting-sources ""` and `--disable-slash-commands`. `doctor` says which
   login work intake uses.
 
-### Upgrade notes
+#### Upgrade notes
 
 - Going back below v0.5.3 drops the job leases the runner saved. Drain the
   recovered leases before upgrading and before going back by hand; see

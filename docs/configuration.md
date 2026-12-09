@@ -875,7 +875,11 @@ and make `start` and `doctor` refuse the configuration. `configure` prints
 is off, and `doctor` reports it as the `preview-hosting` check. Changing it needs
 a restart. With preview hosting on, the runner also lets the app stop and start
 a hosted preview; there is no separate key for it (see
-[operations.md](operations.md#hosted-preview-stop-and-start)).
+[operations.md](operations.md#hosted-preview-stop-and-start)). The run state
+check after a host reboot or a Docker restart also comes with preview hosting.
+It runs at start and every 5 minutes, a fixed interval, and 0.5.6 adds no
+configuration key for it (see
+[operations.md](operations.md#after-a-reboot-or-a-docker-restart)).
 
 Preview blueprint drafts are also a host decision. Add
 

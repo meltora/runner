@@ -233,15 +233,53 @@ cleanup; nothing else is pulled.
 - `TestRealDockerStopAndStartNeverTouchAForeignContainer` checks that a
   container with the preview's name but foreign labels is never stopped or
   started.
+- `TestRealDockerObserveRunStateAfterAnOutOfBandReboot` (0.5.6) simulates a
+  host reboot without restarting Docker or the host: it deploys a preview with
+  one service and acts on that preview's own labelled containers from the
+  test. It checks the run state observation after each step: all running;
+  after `docker stop` of all three containers, all stopped; after
+  `docker kill` (exit code 137), all stopped; after `docker start` of the
+  gateway only, the gateway running and the rest stopped. It then starts the
+  preview from a journal `stopped` and expects the same container ids and the
+  check `passed`. After `docker rm -f` of the app container, the app is
+  `missing`. A container with the app's name but another runner's labels is
+  `foreign` and keeps running with the same id. Only `docker inspect` is used
+  for the observation.
 
 ```sh
 RUN_PREVIEW_HOST_DOCKER=1 \
-go test ./internal/previewhost/ -run 'TestRealDocker(StopStart|Recover|StopAndStart)' -v -count=1
+go test ./internal/previewhost/ -run 'TestRealDocker(ObserveRunState|StopStart|Recover|StopAndStart)' -v -count=1
 docker ps -a --filter name=our-preview-
-docker images --filter label=com.ourplatform.test-image=runner-15r
+docker network ls --filter name=our-preview-
+docker volume ls --filter label=com.ourplatform.preview-host
+docker images --filter label=com.ourplatform.test-image
 ```
 
-The last two commands must list nothing after the run.
+The last four commands must list nothing but their header lines after the run.
+
+The reconcile and the report around that observation are covered without
+Docker by the normal `go test ./...` run, with a fake controller and a real
+journal:
+
+- `internal/daemon/preview_host_run_state_reconcile_test.go`: the transition
+  rule from `running` and from `stopped`, a runner restart against a reboot,
+  no start or stop, startup order and the 5 minute tick, host selection, the
+  tunnel reset, failure and recovery, and safe log fields.
+- `internal/daemon/preview_host_run_state_concurrency_test.go`: emergency
+  stop, expiry, stop, start, extend and destroy while a check observes, and a
+  clean shutdown. Run it with `-race` as well.
+- `internal/daemon/preview_host_run_state_report_test.go`: one
+  `preview_hosted_run_state` report only for a committed `running` to
+  `stopped`, stored with the run state before delivery, replayed with the same
+  id and bytes after a restart, resent until acknowledged, and never left
+  behind by an emergency stop, a destroy or an expiry.
+- `internal/journal/preview_host_run_state_report_test.go`: the run state and
+  the report are written in one transaction or not at all.
+- `api/runner/v1/hosted_preview_run_state_report_vectors_test.go` and
+  `internal/validation/preview_hosted_run_state_report_test.go`: the app's
+  frozen vectors (`hosted_preview_run_state_report_v1_vectors.json`, SHA-256
+  `829fa31498bda37968622d08201c6ad6e68721f38f94b610c8df00ba1bfb68c3`). A
+  changed file is a contract change: ask the app owner, never edit the copy.
 
 `TestImageStoreResolvesALocallyBuiltImageByDigest` records how each image store
 names a locally built image. It builds a throwaway `FROM scratch` image with one

@@ -1,5 +1,7 @@
 # Release 0.5.5: hosted preview stop and start
 
+> **Superseded by [release-0.5.6.md](release-0.5.6.md). Never tagged or released.** By master decision D-01a (9 December 2026) 0.5.5 was not tagged; its work ships in v0.5.6. This record is kept as the evidence of the 0.5.5 work. For compatibility, install order and known issues, read the 0.5.6 record.
+
 Patch release after v0.5.4. Ticket: RUNNER-15R. Contract and evidence: [runner-15r.md](runner-15r.md). App side: `docs/development/org-assistants-preview-leases.md` (15a and 15b) and the `redeploy_required` slice in the app repository.
 
 ## Compatibility

@@ -1,5 +1,7 @@
 # Release 0.5.4: preview blueprint drafts and the assistant browser
 
+> **Superseded by [release-0.5.6.md](release-0.5.6.md). Never tagged or released.** By master decision D-01a (9 December 2026) 0.5.4 was not tagged; its work ships in v0.5.6. This record is kept as the evidence of the 0.5.4 work. For compatibility, install order and known issues, read the 0.5.6 record.
+
 Minor release after v0.5.3. Ticket: RUNNER-16R. Contract and evidence: [runner-16r.md](runner-16r.md). App side: `docs/development/preview-blueprint-draft.md` and `docs/development/org-assistants-runner-browser.md` in the app repository.
 
 ## Compatibility

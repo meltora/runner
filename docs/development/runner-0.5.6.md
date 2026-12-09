@@ -6,19 +6,19 @@
 | --- | --- |
 | ID | RUNNER-0.5.6 `runner-0.5.6` (follow-up OQ-05 of RUNNER-15R) |
 | Kind | feature (runner slices S1, S3 and S2; S3 consumes a separate app slice that ships first) |
-| Status | S1 done (2026-12-09). A fresh re-review after repair attempt 1 verified all sixteen S1 IDs implemented and F-01 and N-01 resolved; see "S1 re-review". OQ-01 to OQ-06 were answered on 2026-12-09 (source: master, relaying owner). S3 review_ready (2026-12-09): REQ-19 was re-planned from the app contract (app commit `a63496f43`, app record `docs/development/preview-run-state-report.md`) into REQ-19 to REQ-24 and implemented; see "S3 implementation". S3 done (2026-12-09): a fresh review verified REQ-19 to REQ-24 implemented, with no blocking finding; see "S3 review". S2 runs last, after S3. Release 0.5.6 happens once, with S1, S3 and S2. |
+| Status | S1 done (2026-12-09). A fresh re-review after repair attempt 1 verified all sixteen S1 IDs implemented and F-01 and N-01 resolved; see "S1 re-review". OQ-01 to OQ-06 were answered on 2026-12-09 (source: master, relaying owner). S3 review_ready (2026-12-09): REQ-19 was re-planned from the app contract (app commit `a63496f43`, app record `docs/development/preview-run-state-report.md`) into REQ-19 to REQ-24 and implemented; see "S3 implementation". S3 done (2026-12-09): a fresh review verified REQ-19 to REQ-24 implemented, with no blocking finding; see "S3 review". S2 review_ready (2026-12-09): REQ-17 and REQ-18 implemented per D-01a; see "S2 implementation". S2 changes_requested (2026-12-09): a fresh review verified REQ-17 implemented and found REQ-18 partial (F-01 to F-05: a false upgrade note, incomplete rollback steps, stale v0.5.3 rollback wording, an incomplete vector pin table and off-by-one commit ranges); see "S2 review". S2 review_ready again (2026-12-09): directed repair 1 fixed F-01 to F-05 and N-S2-R2; REQ-18 is review_ready for a fresh re-review; see "S2 repair 1". S2 changes_requested again (2026-12-09): a fresh re-review verified F-01 to F-05 fixed and found REQ-18 still partial on one residual of the F-02 class (F-06: the rollback steps name only `runner.local.yaml`, but v0.5.2 also refuses the new keys in `/etc/meltora-runner/config.yaml`, which the packaged unit uses when no `runner.local.yaml` exists); see "S2 re-review 1". S2 planner_takeover then review_ready (2026-12-09): the planner fixed F-06 in all three rollback texts; see "S2 planner takeover". S2 done (2026-12-09): a fresh review of the takeover verified REQ-17 and REQ-18 implemented and F-06 fixed, with one non-blocking note N-S2-T1; see "S2 takeover review". All slices S1, S3 and S2 are done. Release 0.5.6 happens once, with S1, S3 and S2. |
 | Order | S1 (runner), then the app run-state report slice (app repository, own record), then S3 (runner), then S2 (runner docs and release) |
 | Risk | critical. The reconcile writes `run_state`, which the stop short cut trusts (D-07 of RUNNER-15R: a stop of a `stopped` row is answered without Docker). A wrong `stopped` while containers run would make a person's stop free nothing (the F-01 failure class). It runs concurrently with stop, start, destroy, expiry and emergency stop on untrusted customer containers, and it must never delay an emergency stop or start a container without a command. |
 | Complexity | standard. One read-only observation on the existing Docker controller (inspect only, reusing `restartTargets` naming and `ownedContainer` label checks), one reconcile pass in the existing expiry loop, an optimistic commit under `previewHostMu`, no protocol change, no journal schema change, real Docker tests through `heavy`. |
 | Parent scope | `docs/development/runner-15r.md` OQ-05 ("reconcile `run_state` in `Recover`; mark such hosts `stopped` so the app can start them"), D-07 as amended in repair 1, D-17 (OQ-05 approved as out of scope and the first 0.5.6 candidate), notes N-S2-04 and N-RR-01. `docs/development/release-0.5.5.md` "Known issues" first bullet. |
 | Product sources | App `PRODUCT.md` through app record `docs/development/org-assistants-preview-leases.md` (D-03 guarded run state, edge refusal while not running, assistant leases with `startIfStopped`); customer-owned execution, expiry always wins, runner-reported data is untrusted (DAT-02). App ADRs `0027-independent-preview-observation.md`, `0050-runner-hosted-preview-controller.md`. |
 | Planner | Opus 5.5 (`claude-opus-5-5`), `develop-planner` subagent, 9 December 2026 |
-| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, S1, 9 December 2026; S3 (re-plan of REQ-19 and implementation), 9 December 2026 |
-| Reviewer | Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent, S1 review 9 December 2026 (changes_requested, F-01); S1 re-review 9 December 2026 (done); S3 review 9 December 2026 (done) |
-| Repair attempt | 1 (F-01, N-01; 9 December 2026) |
+| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, S1, 9 December 2026; S3 (re-plan of REQ-19 and implementation), 9 December 2026; S2, 9 December 2026 |
+| Reviewer | Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent, S1 review 9 December 2026 (changes_requested, F-01); S1 re-review 9 December 2026 (done); S3 review 9 December 2026 (done); S2 review 9 December 2026 (changes_requested); S2 re-review 1 9 December 2026 (changes_requested, F-06) |
+| Repair attempt | S1: 1 (F-01, N-01; 9 December 2026). S2: 1 (F-01 to F-05, N-S2-R2; 9 December 2026) |
 | Updated | 9 December 2026 |
 | Baseline | Runner worktree `app-runner.worktrees/runner-056`, branch `feat/runner-0.5.6`, created on `d7fef46` (0.5.5 tip: "advertise hosted preview stop and start for 0.5.5"). A small 0.5.5 follow-up commit will land below this branch and it will be rebased; this record is the only file written so far. App repository read only: worktree `app/.worktrees/gitlab-integration` at `63e0d0baa`, app `origin/main` at `d7367940e` (no hosted preview change after `53c4e6a79`). |
-| Release | 0.5.6, its own patch release after 0.5.5 |
+| Release | 0.5.6, the first release since v0.5.2; 0.5.3, 0.5.4 and 0.5.5 are never tagged (D-01a). Release record `docs/development/release-0.5.6.md`. |
 
 ## Outcome and current gap
 
@@ -166,8 +166,8 @@ Re-planned on 9 December 2026 from the app contract (app commit `a63496f43`, app
 
 | ID | Requirement and observable scenario | Status |
 | --- | --- | --- |
-| REQ-17 | `docs/operations.md#hosted-preview-stop-and-start` replaces the reboot sentence in "Known limits" with the full behaviour: what the runner records, that it never starts or stops anything on its own, the startup and 5 minute cadence, that the app is told when a preview stopped and shows a notice, and that the person (or an assistant lease) starts it again with one Start. `docs/TESTING.md` lists the new real Docker test and its leftover checks. `docs/security.md` states the observation is inspect only, by derived name, label checked, and what the new report contains. `docs/configuration.md` states there is no new key. The protocol documentation names the new event as S3 defines it. | todo |
-| REQ-18 | Per D-01a the release covers every change since v0.5.2 (the 0.5.3, 0.5.4 and 0.5.5 work, none of it tagged), and the release record states the minimum app sha. `CHANGELOG.md` has `## v0.5.6` describing the full fix (run state after a Docker host reboot or daemon restart is recorded and reported to the app; nothing starts on its own; new runner-to-app event; no configuration change; journal migration only if S3 adds one). `packaging/release-version` and `internal/daemon.Version` are `0.5.6` (`TestSourceVersionIsTheDeclaredReleaseVersion` passes). `docs/development/release-0.5.6.md` lists compatibility (requires an app at or after the deployed app run-state report slice; install order app first), the checks run, the vector pins, and known issues (PREVIEW-UNCERTAIN-SILENT-TEARDOWN; N-RR-01 unchanged; RUNNER-15R OQ-02 and OQ-04 unchanged). | todo |
+| REQ-17 | `docs/operations.md#hosted-preview-stop-and-start` replaces the reboot sentence in "Known limits" with the full behaviour: what the runner records, that it never starts or stops anything on its own, the startup and 5 minute cadence, that the app is told when a preview stopped and shows a notice, and that the person (or an assistant lease) starts it again with one Start. `docs/TESTING.md` lists the new real Docker test and its leftover checks. `docs/security.md` states the observation is inspect only, by derived name, label checked, and what the new report contains. `docs/configuration.md` states there is no new key. The protocol documentation names the new event as S3 defines it. | done |
+| REQ-18 | Per D-01a the release covers every change since v0.5.2 (the 0.5.3, 0.5.4 and 0.5.5 work, none of it tagged), and the release record states the minimum app sha. `CHANGELOG.md` has `## v0.5.6` describing the full fix (run state after a Docker host reboot or daemon restart is recorded and reported to the app; nothing starts on its own; new runner-to-app event; no configuration change; journal migration only if S3 adds one). `packaging/release-version` and `internal/daemon.Version` are `0.5.6` (`TestSourceVersionIsTheDeclaredReleaseVersion` passes). `docs/development/release-0.5.6.md` lists compatibility (requires an app at or after the deployed app run-state report slice; install order app first), the checks run, the vector pins, and known issues (PREVIEW-UNCERTAIN-SILENT-TEARDOWN; N-RR-01 unchanged; RUNNER-15R OQ-02 and OQ-04 unchanged). | implemented (S2 takeover review: F-01 to F-06 fixed) |
 
 Accessibility: no runner UI. The app's notice for a reboot-stopped preview belongs to the app slice and its record. Not applicable here.
 
@@ -223,7 +223,7 @@ Release 0.5.6 happens once, after S2, with S1, S3 and S2 together. S1 is merged 
 - [x] S1 step 7: `go build ./...`, `go vet ./...`, `sh scripts/check.sh format names vet vuln sec`, `go test -count=1 ./...`, the race and real Docker commands below; record results in this file; hand to a fresh reviewer (handing over now).
 - [x] App slice (outside this repository): app record written and implemented; vector file and pin published (app `a63496f43`). Deployment is a release step confirmed by the master (D-01).
 - [x] S3: REQ-19 re-planned into REQ-19 to REQ-24 from the app contract; implemented test first; app vectors copied and pinned; S1 race and real Docker checks rerun; handed to a fresh reviewer.
-- [ ] S2 (last): docs, CHANGELOG, version, release record (REQ-17, REQ-18); rerun `TestSourceVersionIsTheDeclaredReleaseVersion` and the full checks; hand to a fresh reviewer.
+- [x] S2 (last): docs, CHANGELOG, version, release record (REQ-17, REQ-18); rerun `TestSourceVersionIsTheDeclaredReleaseVersion` and the full checks; hand to a fresh reviewer (handing over now).
 
 Release steps for 0.5.6 (after S2 is `done`; performed by the master, never by a worker): confirm the app slice is deployed; confirm the CHANGELOG, version files and `release-0.5.6.md` from S2 are on the branch; run the full verification plan once more on the rebased branch; build and install the runner; check the first reboot-simulation on the installed runner reaches the app as `stopped`.
 
@@ -449,6 +449,113 @@ Implementer: Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, 9 Dec
 
 - The client send branch (`d.client.SendEvent` with the stored envelope) has no daemon unit test because the daemon tests have no client fake; the stored bytes it sends are the ones `replayUnacked` resends, which the restart test covers.
 - App deployment of `a63496f43` was not verified by the implementer; D-01 keeps it as a master release step.
+
+### S2 implementation
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, 9 December 2026. Same worktree and branch, on top of `27e4084`, no commit, push or tag. REQ-17 and REQ-18 are `review_ready`; neither is `done`. Scope per master decision D-01a: v0.5.3, v0.5.4 and v0.5.5 are never tagged; the whole stack since v0.5.2 ships once as v0.5.6; minimum app `a63496f43` (live on prod as image `sha-a63496f430d7` with migration `20261231296200_hosted_preview_run_state_report`).
+
+#### Decisions
+
+- I-17: `CHANGELOG.md` keeps the 0.5.3, 0.5.4 and 0.5.5 entries, moved under `## v0.5.6` as `### Included from 0.5.x (never released; ships in v0.5.6)` with their inner headings demoted one level. Nothing was deleted, so the history of each origin stays readable; `## v0.5.2` and older are untouched.
+- I-18: user docs name 0.5.6 as the release that brings stop, start and the run state check ("prepared as the never released 0.5.5"), and "v0.5.2 or earlier" for previews without a restart plan, since no 0.5.3 to 0.5.5 binary ever reached an operator. The assistant browser note says it was prepared as 0.5.4 and first shipped in 0.5.6.
+- I-19: the repository has no protocol document that lists events, so the new `preview_hosted_run_state` event is named in `docs/operations.md` (what the app sees, logs, retries) and its exact fields are listed in `docs/security.md`. No new protocol file was created.
+- I-20: `release-0.5.4.md` and `release-0.5.5.md` get a "Superseded by release-0.5.6.md. Never tagged or released." note at the top and are otherwise kept as evidence. No `release-0.5.3.md` exists, so there is nothing to mark.
+- I-21: `preview_deploy_v1_vectors.json` is listed in the release record's pins with its SHA-256, but noted as checked by the conformance tests and not pinned by a hash test, because no test pins it.
+- I-22: GoReleaser `check` was not run: no local `goreleaser` binary or image exists and fetching one needs the network. The offline packaging tests and `prepare-release.sh` preflights below cover the version and tag checks.
+
+#### Changed files
+
+- `packaging/release-version`: `0.5.6`.
+- `internal/daemon/daemon.go`: `Version = "0.5.6"`.
+- `CHANGELOG.md`: new `## v0.5.6` (intro, Added, Changed, Upgrade notes, Known limits) with the 0.5.5, 0.5.4 and 0.5.3 entries included beneath it as never released.
+- `docs/operations.md`: new "After a reboot or a Docker restart" subsection; Known limits sentence replaced; 0.5.6 and "v0.5.2 or earlier" wording; assistant browser version note.
+- `docs/security.md`: new "Run state check after a reboot" subsection; stop and start heading names 0.5.6.
+- `docs/configuration.md`: no new key; fixed 5 minute interval; link to operations.
+- `docs/TESTING.md`: `TestRealDockerObserveRunStateAfterAnOutOfBandReboot`, the widened `-run` pattern, four leftover checks, and the non-Docker reconcile and report tests with the `829fa314…68c3` pin.
+- `docs/development/release-0.5.6.md` (new): compatibility, changes grouped by origin, vector pins, checks run, operator guidance, known issues, link to `live-sitting-0.5.6.md`.
+- `docs/development/release-0.5.4.md`, `docs/development/release-0.5.5.md`: superseded note.
+- `docs/development/runner-0.5.6.md` (this record): REQ-17 and REQ-18 `review_ready`, Control, plan and this section.
+
+#### Test evidence (9 December 2026)
+
+- `go build ./...`: pass. `go vet ./...`: pass.
+- `go test -count=1 -run TestSourceVersionIsTheDeclaredReleaseVersion ./internal/daemon/`: pass.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0; govulncheck reports 0 called vulnerabilities.
+- `go test -count=1 -json ./...` (report in the session scratchpad `s2-gotest.json`): exit 0, 9587 tests passed, 44 skipped, 0 failed, 64 packages ok.
+- `~/.local/bin/heavy go test -race -count=1 ./internal/daemon/ ./internal/previewhost/ ./internal/journal/`: `ok` daemon 328.0 s, previewhost 4.1 s, journal 5.3 s.
+- `RUN_PREVIEW_HOST_DOCKER=1 ~/.local/bin/heavy go test -count=1 -v -run 'TestRealDocker(ObserveRunState|StopStart|Recover|StopAndStart)' ./internal/previewhost/`: all six PASS, including `TestRealDockerObserveRunStateAfterAnOutOfBandReboot` (10.1 s); `ok` 106.6 s.
+- Leftovers after the real Docker run: 0 `our-preview-` containers, 0 networks, 0 volumes labelled `com.ourplatform.preview-host`, 0 images labelled `com.ourplatform.test-image`.
+- `sh packaging/tests/prepare_release_test.sh`: passed. `sh packaging/tests/published_tag_test.sh`: passed.
+- `prepare-release.sh` preflight (no `.release` directory written): `v0.5.6-develop.1` on develop passes; `v0.5.6` on production passes; `v0.5.5-develop.1` is refused as a version mismatch.
+- `sha256sum api/runner/v1/testdata/*.json`: run state `829fa31498bda37968622d08201c6ad6e68721f38f94b610c8df00ba1bfb68c3`, stop-start `ee8eebf8297b0419812f8fcf866be2c8fb4367a8e06c1c314747e35cf6a8dc08`, blueprint draft `9b3807e4d226b35ebbfcbf410c4171140007d8c9e190fbec01ecbe81f6e69fb3`, blueprint `5934ffc7661058d05532fb5195bdf43ef98c00857349964c0df548b65fb0316b`, deploy `b0cfb1fe82daf3e7b95ac37c13032ccb8a8aa2ecf07e105c25e2981048f4da50`.
+- App history: `a63496f43` contains `53c4e6a79` (redeploy_required) and `63e0d0baa` (blueprint draft).
+
+#### Candidate coverage by requirement
+
+- REQ-17: documentation only. `docs/operations.md#after-a-reboot-or-a-docker-restart` (records, never starts or stops, startup and 5 minute cadence, app notice, one Start by a person or a lease); `docs/TESTING.md` real Docker test and leftover checks; `docs/security.md#run-state-check-after-a-reboot`; `docs/configuration.md` no new key; event named per I-19. The behaviour the docs describe is covered by the S1 and S3 tests listed above.
+- REQ-18: `TestSourceVersionIsTheDeclaredReleaseVersion` (version equals `packaging/release-version`); `prepare_release_test.sh` and the preflights (tag core equals release-version); `CHANGELOG.md` `## v0.5.6`; `docs/development/release-0.5.6.md`. No test checks the CHANGELOG text; the reviewer reads it.
+
+#### Open items
+
+- GoReleaser `check` (I-22) and the live sitting (`live-sitting-0.5.6.md`) remain for the master.
+- Tagging and publishing v0.5.6 are master steps; nothing was committed, pushed or tagged.
+
+### S2 repair 1
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, 9 December 2026. One directed repair of F-01 to F-05 from "S2 review", plus the optional N-S2-R2. Docs only; no code, test or version change. Same worktree, on top of `27e4084`, uncommitted; nothing committed, pushed or tagged. REQ-18 is `review_ready`, not `done`.
+
+#### Evidence checked before editing
+
+- `git show v0.5.2:internal/remoteconfig/local.go`: `decoder.KnownFields(true)` at line 88; the v0.5.2 `Local` struct has no `supervisor`, job admission, `preview_blueprint_draft` or `assistant_browser` field. HEAD `Local` adds `PreviewBlueprintDraft`, `AssistantBrowser`, `Supervisor` and inline `config.JobAdmissionConfig` (`max_jobs`, `job_memory_reservation_mb`, `job_cpu_reservation`, `host_memory_reserve_mb`, `internal/config/job_admission.go:40-43`). `configure` only carries the job admission keys over (`cmd/meltora-runner/configure_command.go:471`), so they are set by hand.
+- Journal: `git log v0.5.2..HEAD -- internal/journal/` gives `a2b9c7f` (0.5.3, adds `active_leases.go`: copies `active_lease` into `active_leases` and drops the old table), `7272dca` (0.5.5, `ensurePreviewHostRunColumns`: `run_state` and `restart_plan`) and `27e4084` (0.5.6, `RecordPreviewHostRunStateReport`, no `CREATE` or `ALTER`). The `CREATE TABLE`/`ADD COLUMN` sets at `v0.5.2` and HEAD differ only by `active_lease` to `active_leases` plus the dynamic `run_state`/`restart_plan` additions. So 0.5.6 itself has no schema change.
+- Ranges: `git log --oneline be77dd7..bba1494` starts at `74e291d` and ends at `bba1494` (11 commits); `git log --oneline bba1494..11d2215` gives exactly `7272dca`, `1f59c40`, `d7fef46`, `11d2215`; `74e291d^` is `be77dd7`. `v0.5.2..be77dd7` (24 commits, first `c09e505`) already included its first commit.
+- Vectors: `git diff --name-status v0.5.2 HEAD -- api/runner/v1/testdata` adds `agent-capability-login-vectors.json` (`c09e505`), `heartbeat-job-capacity-vectors.json` (`a2b9c7f`), the stop-start and run-state vectors, `preview_blueprint_draft_v1_vectors.json`, the `preview_blueprint_draft_v1/` set (12 files, `74e291d`) and the `assistant_browser_v1/` set (`5eae1da`).
+- `sha256sum`: `heartbeat-job-capacity-vectors.json` `f3a70cb0a6db75391f3eef66c81198723d5224a00c2c23181c022f8dd2dfacd6`, `agent-capability-login-vectors.json` `26698e5315cf5b2478843e91669e52757a2b55f76a0dcea01744df74bfbf5e6f`; neither hash appears in any `*.go` file, and `job_capacity_vectors_test.go:24` and `agent_capability_login_vectors_test.go:12` read the files. The five existing table hashes still match.
+- `sha256sum -c` over every entry of `assistantBrowserPinnedFixtures`: 43 of 43 OK. Over every entry of `previewBlueprintDraftPinnedFiles`: 13 of 13 OK.
+- Correction to the review's count: the `assistant_browser_v1/` set has **43** files, not 46. `find testdata/assistant_browser_v1 -type f` and `git ls-files` both give 43 (21 `valid/`, 22 `invalid/`), the map has 43 entries, and the test itself fails unless the counts are 21 and 22.
+- N-S2-R2: `internal/journal/preview_host_run_state_report.go:22-56` writes the run state update and `INSERT OR IGNORE INTO records` in one `BEGIN IMMEDIATE` transaction; the daemon calls it only for a committed `running` to `stopped`.
+
+#### Changes by finding
+
+- **F-01** `CHANGELOG.md` `## v0.5.6` "Upgrade notes": the false bullet now says 0.5.6 itself adds no configuration key and no journal schema change (the report uses the existing outbox), then lists what an operator coming from v0.5.2 gets: the 0.5.3 `active_lease` to `active_leases` migration, the 0.5.5 run state and restart plan columns, the 0.5.3 keys `supervisor`, `max_jobs`, `job_memory_reservation_mb`, `job_cpu_reservation`, `host_memory_reserve_mb`, and the 0.5.4 `preview_blueprint_draft` and `assistant_browser` blocks. The dangling "0.5.3 and 0.5.4 upgrade notes below" pointer is gone; the rollback bullet points only at the 0.5.3 upgrade notes, which exist. `release-0.5.6.md` "State migration" now names the lease table move (`internal/journal/active_leases.go`) instead of "0.5.3 saves job leases in the journal" (v0.5.2 already saved one).
+- **F-02** All three rollback texts now say v0.5.2 refuses unknown keys and list every key to clear: `supervisor` (via `configure --supervisor auto` or removal), the four job admission keys, and the two 0.5.4 blocks: `CHANGELOG.md` v0.5.6 upgrade notes, `release-0.5.6.md` "Going back to v0.5.2 by hand" (also cites `KnownFields(true)` at v0.5.2), and `docs/operations.md` (now a three-item list).
+- **F-03** `docs/operations.md`: "Going back below `v0.5.3`" is now "Going back from `v0.5.6` to `v0.5.2`"; "Before upgrading to 0.5.3 or later" is now "Before upgrading from `v0.5.2` to `v0.5.6`"; "A runner older than `v0.5.3`" is now "`v0.5.2`". The automatic rollback sentence now says it comes before any configure or edit, so it does not meet "these keys". `grep -n 'v0\.5\.3'` over the user docs now finds nothing.
+- **F-04** `release-0.5.6.md` "Vector pins": new "Pinned by" column; rows added for `heartbeat-job-capacity-vectors.json` and `agent-capability-login-vectors.json` with their hashes, both "conformance tests only"; one row each for the `assistant_browser_v1/` set (43 files, `assistantBrowserPinnedFixtures`) and the `preview_blueprint_draft_v1/` set (12 files, `previewBlueprintDraftPinnedFiles`, also added since v0.5.2 and missing before). The intro sentence no longer says "all files except the hosting deploy vectors are pinned"; it names the three conformance-only files and the two per-file pinned sets. The "Checks run" vector row records the `sha256sum -c` results.
+- **F-05** `release-0.5.6.md` headings: 0.5.4 is `be77dd7..bba1494`, 0.5.5 is `bba1494..11d2215`. The 0.5.3 heading `v0.5.2..be77dd7` already includes its first commit, and the 0.5.6 heading lists commits, not a range. No other range appears in `release-0.5.6.md`, `CHANGELOG.md`, `operations.md` or `security.md`.
+- **N-S2-R2** `docs/security.md` "Run state check after a reboot": "It changes only the run state in the journal and, when it records `stopped`, writes one report record to the journal outbox in the same transaction."
+
+Not changed: the folded 0.5.3 CHANGELOG upgrade notes still say "below v0.5.3" and "older than v0.5.3" as preserved history (I-17, like N-S2-R3); the top-level v0.5.6 note carries the correct v0.5.2 steps. N-S2-R1 (job admission keys not in `configuration.md`) stays a follow-up.
+
+#### Commands run (9 December 2026)
+
+| Command | Result |
+| --- | --- |
+| `go build ./...` | pass |
+| `go vet ./...` | pass |
+| `sh scripts/check.sh format names vet` | exit 0 |
+| `go test -count=1 ./internal/daemon/ -run TestSourceVersion` | 1 passed |
+| `go test -count=1 ./api/runner/v1/ -run 'Pinned\|Vectors\|Capacity\|Login'` | 55 passed |
+| `sh packaging/tests/prepare_release_test.sh` | exit 0, "prepare release tests passed" |
+| `sh packaging/tests/published_tag_test.sh` | exit 0, "published tag tests passed" |
+| `sha256sum` and `sha256sum -c` as above | all hashes in the table match; 43/43 and 13/13 fixture hashes OK |
+
+#### Candidate coverage
+
+- REQ-18: unchanged from "S2 implementation" (version test, packaging tests, CHANGELOG and release record read by the reviewer). The pin table hashes are backed by the hash tests named in the table and by the `sha256sum` runs above.
+
+### S2 planner takeover
+
+Planner: Opus 5.5 (`claude-opus-5-5`), coordinating session, 9 December 2026. Repair 1 failed re-review on F-06, so the planner fixed it directly. Docs only; uncommitted on top of `27e4084`.
+
+Evidence: `v0.5.2:internal/config/config.go:236` and `v0.5.2:internal/remoteconfig/local.go:88` both call `decoder.KnownFields(true)`. At HEAD, `config.Config` and `remoteconfig.Local` both carry `preview_blueprint_draft`, `assistant_browser` and the inline `JobAdmissionConfig` keys, so each can be set in either file. `supervisor` was already a field of v0.5.2 `config.Config` (`v0.5.2:internal/config/config.go:37`), so it is unknown to v0.5.2 only in `runner.local.yaml`.
+
+Changes:
+
+- `CHANGELOG.md` v0.5.6 upgrade notes: the configuration bullet says `supervisor` is added to `runner.local.yaml` and no longer calls the other keys `runner.local.yaml` keys. The rollback bullet says v0.5.2 refuses unknown keys in `runner.local.yaml` or `/etc/meltora-runner/config.yaml`, removes `supervisor` from `runner.local.yaml` only, and removes the job admission keys and both blocks from whichever file holds them.
+- `docs/development/release-0.5.6.md` "Configuration": the keys can be in either file, and `supervisor` is new only in `runner.local.yaml`. "Going back to v0.5.2 by hand": cites both strict decoders and gives the same per-file steps.
+- `docs/operations.md` rollback list: both files must hold none of the new keys. `supervisor` applies to `runner.local.yaml` only, and the other keys come out of whichever file holds them.
+
+Checks (9 December 2026): `go build ./...`, `go vet ./...`, `sh scripts/check.sh format names vet`, `TestSourceVersionIsTheDeclaredReleaseVersion` (1 passed), `prepare_release_test.sh` and `published_tag_test.sh` all pass.
 
 ## Reviewer requirement review
 
@@ -797,7 +904,214 @@ No blocking finding. Notes for later work (none is required for S3):
 5. N-S3-05 (pre-existing, not S3). `transport.Client.connect` publishes `c.conn` before the hello exchange, so an event sent in that window, by S3's startup pass or by any other event path, can precede `hello`. The session then fails and the reconnect replays the record. This is not introduced by S3; it is noted for a transport follow-up.
 6. N-S3-06 (app behaviour, informational). The app acks a report that meets an open lifecycle operation as ignored (`lifecycle_in_progress`), so that report is final and is not resent. This is the app's D-06 design. The runner reports again only after a later `stopped` to `running` to `stopped` cycle.
 
+## S2 review
+
+Reviewer: Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent, 9 December 2026. This was a fresh review: the reviewer did not write S2. Scope:
+
+- the uncommitted S2 diff over `27e4084`: `CHANGELOG.md`, the four user docs, `packaging/release-version`, `internal/daemon/daemon.go`, the superseded notes, and the new `docs/development/release-0.5.6.md`;
+- checked against REQ-17, REQ-18, D-01, D-01a and I-17 to I-22;
+- the CHANGELOG checked against `git log v0.5.2..HEAD` (the 0.5.3 work in `v0.5.2..be77dd7`, then `be77dd7..HEAD`) and against the code;
+- the user docs checked against the reconcile, observation and report source;
+- the app schema read at `a63496f43` with `git show` only.
+
+The "S2 implementation" section was treated as a set of claims. No product doc or code was changed. The runner has no UI, so no prototype or browser check applies. The app dev database, dev Redis, `:3120`, `app.shortstack.dev` and prod were not touched. Race and real Docker runs were not repeated: the only code change is the `Version` constant (`git diff --stat` shows `internal/daemon/daemon.go` 1 line).
+
+Verdict: **changes_requested**. REQ-17 is `implemented`. REQ-18 is `partial`: findings F-01 to F-05.
+
+### Commands run (reviewer, 9 December 2026)
+
+| Command | Result |
+| --- | --- |
+| `go build ./...`, `go vet ./...` | pass |
+| `sh scripts/check.sh format names vet` | exit 0 |
+| `go test -count=1 -json ./...` (report in the session scratchpad `s2-review-gotest.json`) | exit 0. 9587 passed, 44 skipped, 0 failed. 64 packages ok, 5 without tests. `TestSourceVersionIsTheDeclaredReleaseVersion` passed. |
+| `sh packaging/tests/prepare_release_test.sh` | passed |
+| `sh packaging/tests/published_tag_test.sh` | passed |
+| `sha256sum api/runner/v1/testdata/*.json` | all five pins in `release-0.5.6.md` match: deploy `b0cfb1fe…4da50`, stop-start `ee8eebf8…dc08`, run state `829fa314…68c3`, blueprint draft `9b3807e4…9fb3`, blueprint `5934ffc7…316b` |
+| `git grep` for the pins in `*.go` | the blueprint, blueprint draft, stop-start and run-state hashes are pinned in tests. The deploy vectors have no hash pin, as I-21 says. |
+| `git log v0.5.2..HEAD -- …preview_deploy_v1_vectors.json …preview_blueprint_v1_vectors.json` | empty, so "unchanged since v0.5.2" holds |
+| `git grep -n -E '0\.5\.[3-6]'` outside `docs/development` and `CHANGELOG.md` | the version is only in `packaging/release-version` and `daemon.Version`, both `0.5.6`. No other version pin exists in the repo. |
+| App: `git merge-base --is-ancestor` for `53c4e6a79` and `63e0d0baa` against `a63496f43`; `git show a63496f43 --name-only` | both are ancestors. The commit carries migration `20261231296200_hosted_preview_run_state_report`. |
+| App: `git show a63496f43:src/server/runner-protocol/v1/preview-deploy/preview-hosted-run-state-event.schema.ts` | `z.strictObject` with `kind`, `schema_version` 1, `preview_id`, `organization_id`, `project_id`, `preview_key`, `idempotency_key`, `run_state` literal `stopped`, and canonical-millisecond `observed_at`. This matches `docs/security.md` exactly. |
+
+### Verified as accurate
+
+- **Cadence.** `previewHostRunStateInterval = 5 * time.Minute` and the 30 s observe timeout (`preview_host_run_state_reconcile.go:14-15`). The startup pass runs last in the startup reconcile. `configuration.md` correctly says the interval is fixed and there is no key.
+- **Inspect-only observation.** `docker_run_state_observe.go` calls only `engine.InspectContainer` on `restartContainerNames`, with `ownsContainer` checking the labels.
+- **Asymmetric rule.** In `run_state_observation.go`, `ProvesStopped` requires a valid plan and every container `stopped`. `ShowsOwnedRunning` requires a valid plan, an owned container running and no error. Every other case keeps the current state. `operations.md` "What it records" states this correctly.
+- **No auto start or stop.** The observation path has no start or stop call. The docs say so.
+- **"An emergency stop cancels a check in progress".** `preview_hosting_runtime.go:228-229` calls `previewHostRunStateAbort`.
+- **Pause.** A paused runner still reports, and a start is still refused.
+- **Rejected events in `meltora-runner status`.** The anchor `#status-and-rejected-events` exists (`operations.md:587`).
+- **"The runner validates it before storing it".** `validation.PreviewHostedRunStateEvent` runs in `preview_host_run_state_report.go:25`.
+- **`TESTING.md`.** Every named test file and `TestRealDockerObserveRunStateAfterAnOutOfBandReboot` exist. The step order matches I-09, and the four leftover checks match the verification plan.
+- **No protocol document.** No doc outside `docs/development` lists protocol events, so I-19 is acceptable.
+- **CHANGELOG coverage of `be77dd7..HEAD`.** Every user-visible commit is covered: blueprint draft, assistant browser, Chromium path rule, embedded-address refusal, stop and start, `policy_denied` with hosting off (already the documented behaviour), reconcile and report.
+- **CHANGELOG coverage of `v0.5.2..be77dd7`.** The 0.5.3 work is covered: setup token, parallel jobs, `host-memory`, herdr, `--no-doctor`, intake login, the job network default, exit 0 on SIGTERM, `install.sh`, API keys kept, `/proc/meminfo`, and the updater. 3a80cb0 (browser method allow list) and the gosec triage are internal and need no entry.
+- **Never-released status, minimum app sha and install order.** All three are stated in the CHANGELOG intro and upgrade notes, and in the release record.
+- **Superseded notes.** `release-0.5.4.md` and `release-0.5.5.md` only gain a two-line superseded note at the top (`git diff`: +2 each). No history was changed. No `release-0.5.3.md` exists.
+- **Live sitting link.** `live-sitting-0.5.6.md` exists and has v0.5.3, v0.5.4, v0.5.5 and v0.5.6 blocks.
+- **Other release-record links.** `runner-setup-token-parallel.md`, `release-0.5.4.md#known-issues` and the PREVIEW-UNCERTAIN-SILENT-TEARDOWN anchor all resolve.
+- **Known issues.** The list includes PREVIEW-UNCERTAIN-SILENT-TEARDOWN, N-RR-01, RUNNER-15R OQ-02 and OQ-04, and N-S3-01 to N-S3-06.
+
+### Per-requirement verdicts
+
+| ID | Verdict | Evidence |
+| --- | --- | --- |
+| REQ-17 | implemented | Every item REQ-17 names is present and accurate:<br>- `operations.md` has the new "After a reboot or a Docker restart" subsection, and the Known limits sentence was replaced. It covers what is recorded, never start or stop, startup plus 5 minutes, the app notice, and one Start by a person or a lease.<br>- `TESTING.md` lists the new real Docker test and its four leftover checks.<br>- `security.md` covers the inspect-only, derived-name, label-checked observation and gives the exact report fields, matching the app schema at `a63496f43`.<br>- `configuration.md` says there is no new key.<br>- The event is named per I-19.<br>All claims were checked against the source (see above). |
+| REQ-18 | partial | In place:<br>- the version is `0.5.6` in both places, and `TestSourceVersionIsTheDeclaredReleaseVersion` passes;<br>- `## v0.5.6` exists, with the never-released status, minimum app `a63496f43` and the app-first order;<br>- the release record has compatibility, changes by origin, checks run, pins and known issues;<br>- every listed pin hash is correct.<br>Not acceptable yet: F-01 to F-05 below. |
+
+### Findings (changes requested)
+
+1. **F-01 (CHANGELOG, false upgrade note).** `CHANGELOG.md` `## v0.5.6`, "Upgrade notes", second bullet, reads: "No new configuration key and no journal migration beyond the run state and restart plan columns listed under 0.5.5 below." For an operator on v0.5.2, the only kind of operator there is, both halves are false:
+   - Journal: 0.5.3 migrates the journal. `internal/journal/active_leases.go:40-71` copies `active_lease` into the new `active_leases` table and drops the old table. The release record itself says "0.5.3 saves job leases in the journal".
+   - Configuration: 0.5.3 adds `supervisor`, `max_jobs`, `job_memory_reservation_mb`, `job_cpu_reservation` and `host_memory_reserve_mb`. 0.5.4 adds the `preview_blueprint_draft` and `assistant_browser` blocks.
+
+   Fix: say "0.5.6 itself adds no configuration key and no journal schema change". Then list, or point to, the 0.5.3 lease-table migration and the 0.5.3 and 0.5.4 keys.
+
+   The same bullet list also says "needs the steps in the 0.5.3 and 0.5.4 upgrade notes below", but the folded 0.5.4 section has no "Upgrade notes" heading. Either give the step inline or point only at what exists.
+2. **F-02 (rollback guidance incomplete).** v0.5.2 refuses unknown keys in `runner.local.yaml`: `decoder.KnownFields(true)` at `v0.5.2:internal/remoteconfig/local.go:88`. The v0.5.2 `Local` struct has none of these keys: `supervisor`, `max_jobs`, `job_memory_reservation_mb`, `job_cpu_reservation`, `host_memory_reserve_mb`, `preview_blueprint_draft`, `assistant_browser`. The job-admission keys sit inline in `remoteconfig.Local` through `config.JobAdmissionConfig`.
+
+   Three places give the "going back to v0.5.2 by hand" steps:
+   - the `CHANGELOG.md` v0.5.6 upgrade notes;
+   - the `release-0.5.6.md` Compatibility section, "Going back to v0.5.2 by hand";
+   - `docs/operations.md:679-685`.
+
+   They name only `supervisor` and the two blocks. None names the four job-admission keys. An operator who set `max_jobs` and rolls back gets a runner that does not start.
+
+   Fix: add "remove `max_jobs`, `job_memory_reservation_mb`, `job_cpu_reservation` and `host_memory_reserve_mb`" to all three places. In `operations.md`, also add the two 0.5.4 blocks.
+3. **F-03 (stale wording that now misleads, `docs/operations.md:671-685`).** The rollback paragraphs still say:
+   - "Going back below `v0.5.3`…";
+   - "Before upgrading to 0.5.3 or later…";
+   - "A runner older than `v0.5.3` also refuses…".
+
+   v0.5.3 was never tagged, so an operator cannot upgrade to it or find it in the release list. Fix: name v0.5.6 as the release that moves the leases and v0.5.2 as the release that drops them. The tag `MELTORA_RUNNER_VERSION=<older tag>` above is v0.5.2. Merge this with F-02.
+4. **F-04 (`release-0.5.6.md` vector pin table incomplete for the since-v0.5.2 scope).** Under D-01a the record covers every change since v0.5.2, but the "Vector pins" table omits three shared contract files added in that range:
+   - From 0.5.3 (`git diff --stat v0.5.2 be77dd7 -- api/runner/v1/testdata`), with conformance tests only and no hash pin:
+     - `heartbeat-job-capacity-vectors.json`, `f3a70cb0a6db75391f3eef66c81198723d5224a00c2c23181c022f8dd2dfacd6`, read by `job_capacity_vectors_test.go`;
+     - `agent-capability-login-vectors.json`, `26698e5315cf5b2478843e91669e52757a2b55f76a0dcea01744df74bfbf5e6f`, read by `agent_capability_login_vectors_test.go`.
+   - From 0.5.4: the `assistant_browser_v1/` fixture set, 46 files under `valid/` and `invalid/`. Each file is pinned by SHA-256 in `api/runner/v1/assistant_browser_fixtures_test.go` (`assistantBrowserPinnedFixtures`).
+
+   Fix: add the two 0.5.3 files with their hashes, marked "conformance test, no hash pin", like the deploy vectors. Add one row for the assistant browser fixture set that points to `assistantBrowserPinnedFixtures`. Then reword "All files except the hosting deploy vectors are also pinned" to match.
+5. **F-05 (commit ranges off by one, `release-0.5.6.md` "Changes").** Two headings use git range notation that leaves out their own first commit:
+   - "0.5.4 (`74e291d..bba1494`)" leaves out `74e291d`, the blueprint draft commit;
+   - "0.5.5 (`7272dca..11d2215`)" leaves out `7272dca`, the stop and start wire commit.
+
+   The 0.5.3 heading `v0.5.2..be77dd7` uses the notation correctly. Fix: write `be77dd7..bba1494` and `bba1494..11d2215`. `git log --oneline bba1494..11d2215` gives exactly `7272dca`, `1f59c40`, `d7fef46` and `11d2215`.
+
+### Non-blocking notes
+
+- N-S2-R1: `docs/configuration.md` and `README.md` do not document the 0.5.3 job-admission keys (`max_jobs`, `job_memory_reservation_mb`, `job_cpu_reservation`, `host_memory_reserve_mb`). The CHANGELOG names them, but an operator cannot look up their ranges. This gap dates from 0.5.3 and is outside REQ-17's list. Worth a short follow-up, or include it in the F-02 repair if cheap.
+- N-S2-R2: `docs/security.md`, "Run state check after a reboot", says "It changes only the run state in the journal". In fact it also inserts the report record in the journal outbox, in the same transaction. The next bullet describes the report, so the risk of misreading is low. Consider "the run state and, for `stopped`, one outbox record".
+- N-S2-R3: the folded 0.5.5 CHANGELOG text still says "deployed by 0.5.4 or earlier" and "A redeploy on 0.5.5 stores the plan". That is acceptable as preserved history (I-17), because the top-level v0.5.6 upgrade note gives the correct "v0.5.2" wording.
+- N-S2-R4: this review did not verify, by design, that `a63496f43` is live on prod, or that the owner's `0.5.3-rc.4` was never tagged. That would need prod or remote access. Both stay master release steps under D-01. GoReleaser `check` (I-22) also stays with the master.
+
+## S2 re-review 1
+
+Reviewer: Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent, 9 December 2026. Fresh re-review after S2 repair 1; this reviewer wrote neither S2 nor its repair and did not do the first S2 review. Scope: the uncommitted S2 diff over `27e4084`, judged against REQ-17, REQ-18, D-01a, F-01 to F-05 and git history (`git show v0.5.2:<path>`, `git log v0.5.2..HEAD`). The repair section was treated as claims. No product doc or code was changed; only this record was edited. Nothing was committed, pushed or tagged. The app dev database, dev Redis, `:3120`, `app.shortstack.dev` and prod were not touched; the app repository was read with `git` only. The runner has no UI, so no prototype or browser check applies.
+
+Verdict: **changes_requested**. REQ-17 `implemented`. REQ-18 `partial`: F-01 to F-05 are fixed, and one new finding (F-06) is in the same class as F-02.
+
+### Findings F-01 to F-05
+
+| Finding | Status | Evidence |
+| --- | --- | --- |
+| F-01 upgrade note | fixed | `git log v0.5.2..HEAD -- internal/journal/` gives `a2b9c7f`, `7272dca` and `27e4084`. `git diff v0.5.2 HEAD -- internal/journal` adds `CREATE TABLE IF NOT EXISTS active_leases`, `DROP TABLE active_lease` (`active_leases.go:40-71`) and `ALTER TABLE preview_hosts ADD COLUMN`, and nothing else. `27e4084` has no DDL. `ensureActiveLeaseAuthorityColumns` already existed at v0.5.2. The CHANGELOG v0.5.6 upgrade notes and the release record "State migration" now say exactly this, and they name every key added to `remoteconfig.Local` (see F-02). The dangling "0.5.4 upgrade notes" pointer is gone. |
+| F-02 rollback keys | fixed for `runner.local.yaml` (see F-06) | `git show v0.5.2:internal/remoteconfig/local.go`: `Local` has `control_plane_url`, `state_dir`, `provider_environment`, `provider_api_keys`, `provider_binaries`, `acknowledge_direct`, `checks` and `preview_hosting`, with `KnownFields(true)` at line 88. HEAD adds `preview_blueprint_draft`, `assistant_browser`, `supervisor` and inline `config.JobAdmissionConfig` (`max_jobs`, `job_memory_reservation_mb`, `job_cpu_reservation`, `host_memory_reserve_mb`; `internal/config/job_admission.go:40-43`). The nested types (`CheckConfig`, `PreviewHostingConfig`, `apikey.Source`) gained no yaml field since v0.5.2. `updaterconfig` and `agentpack`, the other strict decoders, are unchanged. All eight added keys are listed, with the same set, in all three places: CHANGELOG v0.5.6 upgrade notes, `release-0.5.6.md` "Going back to v0.5.2 by hand", and `operations.md:679-688`. |
+| F-03 stale v0.5.3 wording | fixed | `grep -rn -E '0\.5\.[345]'` over every `*.md` outside `docs/development` and `CHANGELOG.md` finds only `operations.md:363` and `:477` and `security.md:443`, all of which say "prepared as the never released 0.5.x". The rollback paragraphs now say v0.5.6 and v0.5.2. The folded 0.5.3 CHANGELOG notes keep "below v0.5.3" as preserved history (I-17), which is acceptable. |
+| F-04 pin table | fixed | `git diff --name-status v0.5.2 HEAD -- api/runner/v1/testdata` gives only additions: 2 files from 0.5.3, `preview_blueprint_draft_v1_vectors.json`, 12 files under `preview_blueprint_draft_v1/`, 43 under `assistant_browser_v1/`, plus the stop-start and run-state vectors. Every one has a table row. The `sha256sum` of each listed single file equals the table. `deploy`, `heartbeat-job-capacity` and `agent-capability-login` have no hash in any `*.go` file, which matches "conformance tests only". The other four single-file hashes are in their named tests. The `assistant_browser_v1/` set has 43 files (21 `valid/` and 22 `invalid/`; `find` and `git ls-files` both give 43), so the repairer's correction of the review's "46" is right. `assistant_browser_fixtures_test.go` fails on an unpinned file and on counts other than 21/22. `sha256sum -c` over the 43 map entries: 43 OK. `preview_blueprint_draft_v1/` has 12 files (3 valid, 9 invalid), and `previewBlueprintDraftPinnedFiles` has 13 entries (12 files plus the vectors file): 13 OK. All the named test files exist. |
+| F-05 commit ranges | fixed | `git log be77dd7..bba1494` gives 11 commits, the first `74e291d`. `bba1494..11d2215` gives 4 commits, the first `7272dca`. `v0.5.2..be77dd7` gives 24, the first `c09e505`. `11d2215..HEAD` is `0d61ee0`, `f17aa7f` and `27e4084`, matching the 0.5.6 heading. |
+
+### New finding
+
+1. **F-06 (rollback steps miss `config.yaml`; same failure class as F-02).** v0.5.2 decodes the hand-written configuration strictly too: `decoder.KnownFields(true)` at `v0.5.2:internal/config/config.go:236`. Since v0.5.2, `config.Config` has gained `preview_blueprint_draft`, `assistant_browser` and the inline job admission keys (`max_jobs`, `job_memory_reservation_mb`, `job_cpu_reservation`, `host_memory_reserve_mb`); see `git diff v0.5.2 HEAD -- internal/config/config.go`.
+
+   The packaged unit starts with `--config /etc/meltora-runner/config.yaml` whenever no `runner.local.yaml` exists (`packaging/tests/systemd_test.sh:40`). `docs/configuration.md:891` and `:916` tell such operators to add the two blocks "to `config.yaml` for a runner configured without the dashboard".
+
+   All three rollback texts say only `runner.local.yaml`:
+   - `CHANGELOG.md` v0.5.6 "Going back to v0.5.2 by hand";
+   - `release-0.5.6.md` "Going back to v0.5.2 by hand", plus its "Configuration" bullet;
+   - `docs/operations.md:679-688`.
+
+   The CHANGELOG "Configuration" sub-bullet also calls them "`runner.local.yaml` keys". An operator on the file configuration who turned on a blueprint draft or the browser, or set `max_jobs`, follows the steps and still gets a v0.5.2 runner that does not start.
+
+   Fix, docs only, in all three places: say that v0.5.2 refuses unknown keys in both `runner.local.yaml` and `/etc/meltora-runner/config.yaml`. Say that the job admission keys and the two blocks must be removed from whichever file holds them. Note that `supervisor` exists only in `runner.local.yaml` (`config.Config` has no such field). Optionally cite `config.go:236` next to `local.go:88` in the release record.
+
+### REQ-17 and REQ-18 re-check (regressions)
+
+| ID | Verdict | Evidence |
+| --- | --- | --- |
+| REQ-17 | implemented | `operations.md` "After a reboot or a Docker restart" (anchor at line 413) covers what is checked, what is recorded (asymmetric), nothing started or stopped, start plus 5 minutes, the app notice, one Start by a person or a lease, logs and safety. Every log string it quotes exists in `internal/daemon` (`preview_host_run_state_reconcile.go`, `daemon.go`). The `#status-and-rejected-events` anchor resolves (line 587). `security.md` "Run state check after a reboot" is inspect only, by derived name, label checked; it lists the exact report fields; N-S2-R2 wording is now correct. `configuration.md` says there is no new key and the interval is fixed. `TESTING.md` was unchanged by the repair. No regression. |
+| REQ-18 | partial | In place: `packaging/release-version` `0.5.6`; `internal/daemon/daemon.go:46` `Version = "0.5.6"`; `TestSourceVersionIsTheDeclaredReleaseVersion` passes in the full run. `## v0.5.6` covers everything since v0.5.2, with the run state fix, nothing auto-starting, the new event, and no 0.5.6 configuration or schema change. Minimum app `a63496f43`, with app-first install order, is stated in the CHANGELOG intro, its upgrade notes and the release record Compatibility. `a63496f43` exists in the app repository, contains `53c4e6a79` and `63e0d0baa`, and carries migration `20261231296200_hosted_preview_run_state_report`. The release record has compatibility, changes by origin, checks run, a complete pin table, and known issues (PREVIEW-UNCERTAIN-SILENT-TEARDOWN, N-RR-01, RUNNER-15R OQ-02 and OQ-04). `live-sitting-0.5.6.md` and every other linked record and anchor resolve. Superseded notes are +2 lines each. Open: F-06. |
+
+Operator read-through: the CHANGELOG v0.5.6 intro and "Added" read plainly and say what happens after a reboot and what the person does. The upgrade notes are clear on order (app first) and on redeploying v0.5.2 previews. The rollback bullet is accurate only for dashboard-configured runners (F-06). The release record reads well for a release manager; its dense S1 and S3 summaries are for engineers, which is acceptable for a development record.
+
+### Commands run (re-reviewer, 9 December 2026)
+
+| Command | Result |
+| --- | --- |
+| `go build ./...` | pass |
+| `go vet ./...` | pass |
+| `sh scripts/check.sh format names vet` | exit 0 |
+| `~/.local/bin/heavy go test -count=1 -json ./...` (report in the session scratchpad `s2-rr-gotest.json`) | exit 0. 9587 tests passed, 44 skipped, 0 failed. 64 packages ok, 5 without tests. `TestSourceVersionIsTheDeclaredReleaseVersion` passed. |
+| `sh packaging/tests/prepare_release_test.sh` | "prepare release tests passed", exit 0 |
+| `sh packaging/tests/published_tag_test.sh` | "published tag tests passed", exit 0 |
+| `sha256sum api/runner/v1/testdata/*.json`, `git grep` of each pin in `*.go` | all seven single-file hashes equal the table. Hash pins exist only where the table says "hash test". |
+| `sha256sum -c` over `assistantBrowserPinnedFixtures` and over `previewBlueprintDraftPinnedFiles` | 43/43 OK; 13/13 OK |
+| `git show v0.5.2:internal/remoteconfig/local.go`, `git diff v0.5.2 HEAD -- internal/config internal/remoteconfig internal/updaterconfig internal/agentpack internal/apikey` | yaml keys added since v0.5.2 are as listed under F-02 and F-06 |
+| `git log` of the four ranges; app `git merge-base --is-ancestor` | as in the table above |
+
+Race and real Docker runs were not repeated. The repair changed docs only, and `git diff --stat` shows `internal/daemon/daemon.go` with one line (the version).
+
 ## Completion
 
-- Decision: S1 `done` (re-review, 9 December 2026). S3 `done` (S3 review, 9 December 2026; notes N-S3-01 to N-S3-06 are non-blocking). S2 is next.
+- Decision: S1 `done` (re-review, 9 December 2026). S3 `done` (S3 review, 9 December 2026; notes N-S3-01 to N-S3-06 are non-blocking). S2 `changes_requested` (S2 review, 9 December 2026). REQ-17 is `done`. REQ-18 needs one directed repair of F-01 to F-05, all of them docs only, then a fresh re-review. S2 repair 1 (9 December 2026) fixed F-01 to F-05 and N-S2-R2; REQ-18 is `review_ready` and waits for a fresh re-review. S2 re-review 1 (9 December 2026): F-01 to F-05 are fixed, but REQ-18 stays `partial` on F-06 (rollback steps miss `config.yaml`). S2 is `changes_requested`; under the develop workflow a failed repair hands REQ-18 to the planner. The overall record is not `done`.
 - Remaining parent work: RUNNER-15R OQ-02 (capacity of stopped previews) and OQ-04 (`/tmp`) stay as recorded there; N-RR-01 stays a note; PREVIEW-UNCERTAIN-SILENT-TEARDOWN is its own ticket.
+
+## S2 takeover review
+
+Reviewer: Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent (fresh; did not write the docs), 9 December 2026. Reviewed the uncommitted working tree on `feat/runner-0.5.6` over `27e4084` against REQ-17, REQ-18, D-01a, F-06 and the "S2 planner takeover" section, which was read as claims and checked against `git show v0.5.2:…` and HEAD. No product code or other file was changed.
+
+Verdict: **done**. REQ-17 `implemented`. REQ-18 `implemented`. F-06 is fixed. No blocking finding.
+
+### F-06 verification
+
+Keys added since `v0.5.2` (from `git diff v0.5.2 HEAD -- internal/config internal/remoteconfig`, including the inline `JobAdmissionConfig` in `internal/config/job_admission.go` and the new `AssistantBrowserConfig` and `PreviewBlueprintDraftConfig` types):
+
+| File | Strict decoder at `v0.5.2` | Keys unknown to `v0.5.2` |
+| --- | --- | --- |
+| `/etc/meltora-runner/config.yaml` (`config.Config`) | `KnownFields(true)`, `v0.5.2:internal/config/config.go:236` | `preview_blueprint_draft`, `assistant_browser`, `max_jobs`, `job_memory_reservation_mb`, `job_cpu_reservation`, `host_memory_reserve_mb` |
+| `runner.local.yaml` (`remoteconfig.Local`) | `KnownFields(true)`, `v0.5.2:internal/remoteconfig/local.go` | the same six plus `supervisor` |
+
+`supervisor` was already a field of `v0.5.2` `config.Config` (`v0.5.2:internal/config/config.go:37`, `yaml:"supervisor,omitempty"`) with the same accepted values (`""`, `auto`, `direct`, `herdr`, `tmux`; line 283), so it is new only in `runner.local.yaml`. No yaml field was added to an existing nested type, no accepted value set of an existing key was widened (the non-yaml diff of `config.go`, `local.go` and `merge.go` changes only defaults and adds validation for the new keys), and the other strict decoders (`updaterconfig`, `agentpack`) and `apikey.Source` gained no yaml field. Packaging since `v0.5.2` writes none of these keys into either file.
+
+The three rollback texts now agree and are complete for both files:
+
+- `CHANGELOG.md` v0.5.6 upgrade notes: the Configuration bullet scopes `supervisor` to `runner.local.yaml`; the "Going back to v0.5.2 by hand" bullet names both files, drains leases first, clears `supervisor` from `runner.local.yaml` only, and removes the four job admission keys and both blocks "from whichever of the two files holds them".
+- `docs/development/release-0.5.6.md` "Configuration" and "Going back to v0.5.2 by hand": the same key set, both decoders cited, the same per-file steps.
+- `docs/operations.md:675-692`: both files must hold none of the keys added after `v0.5.2`, in the same three groups.
+
+`configure --supervisor auto` sets `local.Supervisor = ""` (`cmd/meltora-runner/configure_command.go:282-283`) and the field is `omitempty`, so the key leaves `runner.local.yaml` as the texts claim. An operator who follows any of the three texts ends with files that `v0.5.2` decodes and validates.
+
+### REQ-17 and REQ-18
+
+| ID | Verdict | Evidence |
+| --- | --- | --- |
+| REQ-17 | implemented | Unchanged by the takeover: `docs/operations.md` "Hosted preview stop and start" (line 359) carries the reboot section; `preview_hosted_run_state` is documented in `docs/operations.md`, `docs/security.md` and `docs/TESTING.md`; `docs/configuration.md:880` states 0.5.6 adds no key. |
+| REQ-18 | implemented | `packaging/release-version` is `0.5.6`; `internal/daemon/daemon.go:46` `Version = "0.5.6"` (the only Go change in the working tree); minimum app `a63496f43` is stated in `CHANGELOG.md` (2 places) and `docs/development/release-0.5.6.md` (5 places); F-01 to F-05 stay fixed (S2 re-review 1) and F-06 is fixed (above). |
+
+### Commands run (reviewer, 9 December 2026)
+
+| Command | Result |
+| --- | --- |
+| `git diff v0.5.2 HEAD -- internal/config internal/remoteconfig internal/apikey internal/updaterconfig internal/agentpack packaging`, `git show v0.5.2:internal/config/config.go` | key sets as in the table above |
+| `git diff --stat`, `git diff -- internal/daemon/daemon.go packaging/release-version` | docs plus the two version lines only |
+| `go build ./...` | pass |
+| `go test -count=1 ./internal/daemon/ -run TestSourceVersion -v` | `TestSourceVersionIsTheDeclaredReleaseVersion` PASS |
+| `sh packaging/tests/prepare_release_test.sh` | exit 0, "prepare release tests passed" |
+
+### Notes (non-blocking)
+
+- N-S2-T1: the older 0.5.3 upgrade note in `CHANGELOG.md` (around line 224, "A runner older than v0.5.3 does not start when `runner.local.yaml` holds a `supervisor:` key") does not mention the job admission keys 0.5.3 also added or `config.yaml`. It belongs to an untagged release and the v0.5.6 notes supersede it, so it does not affect REQ-18.
+
+Decision: S2 `done`. With S1 and S3 already `done`, every in-scope ID (REQ-01 to REQ-24) is implemented; the record may be set to `done`.

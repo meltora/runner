@@ -440,8 +440,8 @@ and returns a suggested preview blueprint. Nothing from the repository runs:
 
 ## Hosted preview stop and start
 
-Stop and start (0.5.5) add no privilege, mount, port, network, environment
-variable, image or credential:
+Stop and start (0.5.6, prepared as the never released 0.5.5) add no privilege,
+mount, port, network, environment variable, image or credential:
 
 - They run only `docker stop` and `docker start`. Each container name is
   derived from the runner ID, the preview ID and the restart plan's service
@@ -460,6 +460,38 @@ variable, image or credential:
   env values.
 - The runner refuses a stop or start its signed capability does not advertise
   with `policy_denied` before it reads the preview's state.
+
+### Run state check after a reboot
+
+The run state check of 0.5.6 (see
+[operations.md](operations.md#after-a-reboot-or-a-docker-restart)) adds no
+privilege, mount, port, network, environment variable, image, credential,
+capability action or configuration key:
+
+- It is inspect only. It runs `docker inspect` on the gateway, the services and
+  the app of a deployed hosted preview and nothing else: no `start`, `stop`,
+  `run`, `rm`, `exec`, `port`, network or volume call.
+- It inspects only names derived from the runner ID, the preview ID and the
+  restart plan's validated service names. It never lists containers by a name
+  pattern. A container is counted as the preview's only when its runner and
+  preview labels match. A container with a matching name and foreign labels is
+  inspected once and never stopped, started or removed, and it can never make
+  the runner record the preview as stopped.
+- It changes only the run state in the journal and, when it records
+  `stopped`, writes one report record to the journal outbox in the same
+  transaction. It never marks a preview
+  uncertain, destroys it, or changes its expiry, restart plan or result.
+- The `preview_hosted_run_state` event it sends to the app carries exactly the
+  app's contract fields: `kind`, `schema_version` (1), `preview_id`,
+  `organization_id`, `project_id`, `preview_key`, `idempotency_key`,
+  `run_state` (always `stopped`) and `observed_at`. It carries no container ID,
+  label, env value, plan content or Docker error text, and travels in the
+  existing mTLS envelope. The runner validates it before storing it, and the
+  app's frozen vectors pin its shape.
+- Its log lines carry only the preview ID, the container roles, the old and new
+  run state, a count of previews, an event ID and an answer code. They never
+  carry the preview key, the idempotency key, the organization or project ID,
+  plan text, a container ID, a label value or Docker error text.
 
 ## Assistant browser
 
