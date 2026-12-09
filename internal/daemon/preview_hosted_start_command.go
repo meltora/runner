@@ -54,6 +54,7 @@ func (d *Daemon) startHostedPreview(
 }
 
 func (d *Daemon) markPreviewHostRunningLocked(ctx context.Context, host journal.PreviewHost) error {
+	d.bumpPreviewHostLifecycleGenerationLocked(host.IdempotencyKey)
 	if host.RunState == journal.PreviewHostRunning {
 		return nil
 	}

@@ -17,10 +17,21 @@ func (engine *fakeEngine) InspectContainer(ctx context.Context, name string) (Co
 		return ContainerState{}, err
 	}
 	engine.mu.Lock()
-	defer engine.mu.Unlock()
 	engine.record("inspect " + name)
+	hook := engine.inspectFn
+	engine.mu.Unlock()
+	if hook != nil {
+		if err := hook(ctx, name); err != nil {
+			return ContainerState{}, err
+		}
+	}
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
 	if engine.inspectErr != nil {
 		return ContainerState{}, engine.inspectErr
+	}
+	if err := engine.inspectErrs[name]; err != nil {
+		return ContainerState{}, err
 	}
 	spec, exists := engine.containers[name]
 	if !exists {

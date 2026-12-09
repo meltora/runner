@@ -38,10 +38,24 @@ func (d *Docker) ownedContainer(ctx context.Context, previewID, name string) (ow
 	if err != nil {
 		return ownedContainer{}, engineFailure(ctx)
 	}
-	if state.Labels[LabelPreviewHost] != d.cfg.RunnerID || state.Labels[LabelPreviewID] != previewID {
+	if !d.ownsContainer(state, previewID) {
 		return ownedContainer{}, lifecycleOutcome(v1.PreviewLifecyclePermanent, v1.PreviewLifecycleResourceNotFound)
 	}
 	return ownedContainer{name: name, id: state.ID, running: state.Running}, nil
+}
+
+func (d *Docker) ownsContainer(state ContainerState, previewID string) bool {
+	return state.Labels[LabelPreviewHost] == d.cfg.RunnerID && state.Labels[LabelPreviewID] == previewID
+}
+
+func (d *Docker) restartContainerNames(previewID string, plan RestartPlan) []string {
+	prefix := ResourcePrefix(d.cfg.RunnerID, previewID)
+	names := make([]string, 0, len(plan.Services)+2)
+	names = append(names, gatewayName(prefix))
+	for _, service := range plan.Services {
+		names = append(names, prefix+"-svc-"+service.Name)
+	}
+	return append(names, d.appName(previewID))
 }
 
 func (d *Docker) restartTargets(ctx context.Context, host journal.PreviewHost) (RestartPlan, []ownedContainer, *v1.PreviewLifecycleResultOutcome) {
@@ -49,13 +63,7 @@ func (d *Docker) restartTargets(ctx context.Context, host journal.PreviewHost) (
 	if err != nil {
 		return RestartPlan{}, nil, lifecycleOutcome(v1.PreviewLifecyclePermanent, v1.PreviewLifecycleRedeployRequired)
 	}
-	prefix := ResourcePrefix(d.cfg.RunnerID, host.PreviewID)
-	names := make([]string, 0, len(plan.Services)+2)
-	names = append(names, gatewayName(prefix))
-	for _, service := range plan.Services {
-		names = append(names, prefix+"-svc-"+service.Name)
-	}
-	names = append(names, d.appName(host.PreviewID))
+	names := d.restartContainerNames(host.PreviewID, plan)
 	containers := make([]ownedContainer, 0, len(names))
 	for _, name := range names {
 		container, failure := d.ownedContainer(ctx, host.PreviewID, name)

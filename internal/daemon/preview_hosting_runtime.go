@@ -225,6 +225,9 @@ func (d *Daemon) emergencyStopPreviewHosts(ctx context.Context) error {
 	for _, cancel := range d.previewHostDeployCancels {
 		cancel()
 	}
+	if d.previewHostRunStateAbort != nil {
+		d.previewHostRunStateAbort()
+	}
 	err := d.markPreviewHostsDestroyingLocked(ctx, v1.PreviewHostedDestroyEmergencyStop,
 		func(journal.PreviewHost) bool { return true })
 	d.previewHostMu.Unlock()
@@ -247,6 +250,7 @@ func (d *Daemon) markPreviewHostsDestroyingLocked(
 		if !selected(host) {
 			continue
 		}
+		d.bumpPreviewHostLifecycleGenerationLocked(host.IdempotencyKey)
 		d.cancelPreviewHostStartLocked(host.IdempotencyKey)
 		if d.previewHostInFlightLocked(host.IdempotencyKey) {
 			continue
@@ -472,13 +476,14 @@ func (d *Daemon) claimOrphanPreviewSweep(ctx context.Context, previewID string) 
 	return true, nil
 }
 
-func (d *Daemon) previewHostExpiryLoop(ctx context.Context) {
+func (d *Daemon) previewHostExpiryLoop(ctx context.Context, startupDone chan<- struct{}) {
 	if d.previewHostController == nil {
 		return
 	}
 	if err := d.reconcilePreviewHostsAtStartup(ctx); err != nil && ctx.Err() == nil {
 		d.logger.Warn("reconcile hosted previews", "err", err)
 	}
+	close(startupDone)
 	ticker := time.NewTicker(previewHostExpiryInterval)
 	defer ticker.Stop()
 	for {

@@ -18,38 +18,40 @@ import (
 )
 
 type fakeEngine struct {
-	mu         sync.Mutex
-	events     []string
-	present    map[string]bool
-	pullErr    map[string]error
-	networks   map[string]NetworkSpec
-	containers map[string]ContainerSpec
-	created    []ContainerSpec
-	createdNet []NetworkSpec
-	runOnce    func(ctx context.Context, spec ContainerSpec) (string, error)
-	exec       func(ctx context.Context, container string, command []string) (string, error)
-	detached   func(spec ContainerSpec) error
-	removeErr  error
-	removeHook func()
-	leftovers  []string
-	sticky     bool
-	hostPort   int
-	stopped    map[string]bool
-	inspectErr error
-	runStateFn func(ctx context.Context, event string) error
-	listErr    error
-	version    string
-	versionErr error
-	versions   int
-	imports    []fakeImport
-	connects   []fakeConnect
-	connectErr error
-	hostPorts  []string
-	subnets    map[string][]netip.Prefix
-	subnetErr  error
-	endpoints  map[string][]string
-	orphans    map[string][]string
-	listNetErr error
+	mu          sync.Mutex
+	events      []string
+	present     map[string]bool
+	pullErr     map[string]error
+	networks    map[string]NetworkSpec
+	containers  map[string]ContainerSpec
+	created     []ContainerSpec
+	createdNet  []NetworkSpec
+	runOnce     func(ctx context.Context, spec ContainerSpec) (string, error)
+	exec        func(ctx context.Context, container string, command []string) (string, error)
+	detached    func(spec ContainerSpec) error
+	removeErr   error
+	removeHook  func()
+	leftovers   []string
+	sticky      bool
+	hostPort    int
+	stopped     map[string]bool
+	inspectErr  error
+	inspectErrs map[string]error
+	inspectFn   func(ctx context.Context, name string) error
+	runStateFn  func(ctx context.Context, event string) error
+	listErr     error
+	version     string
+	versionErr  error
+	versions    int
+	imports     []fakeImport
+	connects    []fakeConnect
+	connectErr  error
+	hostPorts   []string
+	subnets     map[string][]netip.Prefix
+	subnetErr   error
+	endpoints   map[string][]string
+	orphans     map[string][]string
+	listNetErr  error
 }
 
 var fakeDefaultSubnet = netip.MustParsePrefix("10.89.0.0/24")

@@ -142,6 +142,13 @@ type Daemon struct {
 	previewHostSweeping                                   map[string]struct{}
 	previewHostRecovering                                 map[string]uint64
 	previewHostWake                                       chan struct{}
+	previewHostLifecycleSeq                               uint64
+	previewHostLifecycleGenerations                       map[string]uint64
+	previewHostRunStateMu                                 sync.Mutex
+	previewHostRunStateWarned                             map[string]struct{}
+	previewHostRunStateTick                               <-chan time.Time
+	previewHostRunStateAbort                              context.CancelFunc
+	previewHostLoops                                      sync.WaitGroup
 	hostMemory                                            func() uint64
 	previewHostGOOS                                       func() string
 	previewTunnel                                         previewTunnel
@@ -545,6 +552,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.client = d.newControlClient(tlsCfg)
 	d.previewTunnel = d.newPreviewTunnel(tlsCfg)
 	defer d.stopPreviewTunnel()
+	defer d.previewHostLoops.Wait()
 
 	spoolCtx, stopSpool := context.WithCancel(ctx)
 	defer stopSpool()
@@ -556,7 +564,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	go d.rotationLoop(spoolCtx)
 	go d.updateLoop(spoolCtx)
 	go d.capabilityRefreshLoop(spoolCtx, capabilityRefreshInterval)
-	go d.previewHostExpiryLoop(spoolCtx)
+	d.startPreviewHostLoops(spoolCtx)
 	go d.claudeLogins.loop(spoolCtx)
 	if d.configurationReloader != nil {
 		go d.configurationReloadLoop(spoolCtx)

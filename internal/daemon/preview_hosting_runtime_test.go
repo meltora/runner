@@ -1070,7 +1070,7 @@ func TestPreviewHostExpiryLoopReconcilesAndWakesOnEmergencyStopWhilePaused(t *te
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() {
-		d.previewHostExpiryLoop(ctx)
+		d.previewHostExpiryLoop(ctx, make(chan struct{}))
 		close(stopped)
 	}()
 	defer func() {

@@ -98,6 +98,9 @@ func (d *Daemon) admitHostedPreviewLifecycleLocked(
 	if err != nil {
 		return journal.PreviewHost{}, v1.PreviewLifecycleResultOutcome{}, false, rejectCommand(v1.CommandAckReasonInternalRejection, err)
 	}
+	if found {
+		d.bumpPreviewHostLifecycleGenerationLocked(host.IdempotencyKey)
+	}
 	outcome, apply := hostedPreviewLifecyclePrecheck(operation, host, found, d.previewHostNow())
 	if apply && operation.Action == v1.PreviewLifecycleDestroy {
 		if start := d.cancelPreviewHostStartLocked(host.IdempotencyKey); start != nil {
