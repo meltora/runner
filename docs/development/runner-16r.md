@@ -6,7 +6,7 @@
 | --- | --- |
 | ID | RUNNER-16R `runner-16r` |
 | Kind | feature (runner half of app features; six slices S1 to S6) |
-| Status | in progress. S1 `done` (reviewed 8 December 2026; see "S1 review"); S2 `done` (re-reviewed 8 December 2026 after repair 1; F1 fixed, see "S2 re-review"); S3 per its own sections; S4 `done` (re-reviewed 8 December 2026 after repair 1; S4-R1-01 fixed, see "S4 re-review"; S5 must mask before truncating); S5 `done` (re-reviewed 8 December 2026 after repair 1 and the OQ-S5-1 planner correction; S5-F1 and S5-F2 fixed, see "S5 re-review"); S6 `done` (reviewed 8 December 2026, `changes_requested` with S6-F1; repaired 8 December 2026, see "S6 repair 1"; re-reviewed 8 December 2026: S6-F1 fixed, new blocking S6R-F1 on the exported `Config.ExtraArgs`, see "S6 re-review"; planner takeover 8 December 2026 corrected S6R-F1 and S6R-N1, see "S6 planner takeover"; takeover reviewed 8 December 2026 by a fresh reviewer, `done`, no blocking findings, see "S6 takeover review"); follow-ups FU-1 to FU-3 `done` (reviewed 8 December 2026 by a fresh reviewer, no blocking findings, see "Follow-ups review") |
+| Status | in progress. S1 `done` (reviewed 8 December 2026; see "S1 review"); S2 `done` (re-reviewed 8 December 2026 after repair 1; F1 fixed, see "S2 re-review"); S3 per its own sections; S4 `done` (re-reviewed 8 December 2026 after repair 1; S4-R1-01 fixed, see "S4 re-review"; S5 must mask before truncating); S5 `done` (re-reviewed 8 December 2026 after repair 1 and the OQ-S5-1 planner correction; S5-F1 and S5-F2 fixed, see "S5 re-review"); S6 `done` (reviewed 8 December 2026, `changes_requested` with S6-F1; repaired 8 December 2026, see "S6 repair 1"; re-reviewed 8 December 2026: S6-F1 fixed, new blocking S6R-F1 on the exported `Config.ExtraArgs`, see "S6 re-review"; planner takeover 8 December 2026 corrected S6R-F1 and S6R-N1, see "S6 planner takeover"; takeover reviewed 8 December 2026 by a fresh reviewer, `done`, no blocking findings, see "S6 takeover review"); follow-ups FU-1 to FU-3 `done` (reviewed 8 December 2026 by a fresh reviewer, no blocking findings, see "Follow-ups review"); FU-4 `done` (re-reviewed 9 December 2026 after repair 1, no blocking findings, see "FU-4 re-review") |
 | Risk | critical. S1 checks out untrusted customer repositories with a repository credential and must never run anything from them or copy a secret out of them. S2 to S6 run a real browser against untrusted preview pages, carry a short-lived preview access token and fake sign-in credentials, must keep both out of every log, journal row and report, and must enforce a network policy. |
 | Complexity | complex. One new command with a deterministic detector and an exact Go port of a JavaScript credential detector (S1); a new browser engine integration with no existing code in the runner (S4, S5); an exact Go port of the app's linear-time redaction (S3). |
 | Parent scope | App `docs/development/org-assistants-runner-browser.md` ("Runner protocol v1 additions", "16-R handoff", D-14, D-21, D-25, D-29 to D-31; 16a and 16b app sides `done`). App `docs/development/preview-blueprint-draft.md` ("Runner repo requirements (16-R)", items 1 to 12; PBD-01 to PBD-05, PBD-18; S5 live check waits for this release). App `docs/development/org-assistants-subscriptions.md` (14-R) and `org-assistants-preview-leases.md` (15-R): measured here and deferred (see "14-R and 15-R"). |
@@ -1842,6 +1842,247 @@ Checks (8 December 2026):
 - There is no tag, `feat/runner-16r` is not on the remote, and the follow-ups are uncommitted.
 
 Verdict: `done`.
+
+### FU-4 preview address policy
+
+9 December 2026, `develop-implementer`, Opus 5.5, on `d3e5887` (uncommitted). The owner chose option A from the FU-2 netclass questions.
+
+Contract:
+
+- `previewgateway` (default `AllowAddress`) and `previewhost` (`checkRegistryHost`) use `netclass.PublicUnwrappingIPv4` instead of `netclass.Public`.
+- Through both callers, tested at the caller level, these forms are refused:
+  1. IPv4-compatible (`::127.0.0.1`, `::10.0.0.1`);
+  2. IPv4-translated (`::ffff:0:127.0.0.1`);
+  3. site-local `fec0::/10` (`fec0::1`);
+  4. zoned IPv4-mapped literals (`::ffff:93.184.216.34%eth0`, `::ffff:10.0.0.1%eth0`).
+- A public IPv4 address (`93.184.216.34`) and a public IPv6 address (`2606:4700::1111`) still work through both callers. The tests use the existing fakes and redirecting dialers and never reach a real network.
+- Existing `previewgateway`, `previewhost` and `previewobserver` tests stay green. `previewobserver` uses only `InDeniedSpecialRange` and is unchanged.
+- `netclass.Public` is removed only if nothing uses it and dead-code reasoning applies.
+
+Decision, amended in repair 1 (coordinator): preview egress must be at least as strict as both policies. Both preview callers use `netclass.PublicForPreview`, which is `Public(address) && PublicUnwrappingIPv4(address)`. They now also refuse IPv4-compatible and IPv4-translated addresses that embed a non-public IPv4 address, site-local `fec0::/10` addresses and zoned IPv4-mapped addresses. NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`) addresses stay refused. IPv4-compatible and IPv4-translated addresses that embed a public IPv4 address (`::8.8.8.8`, `::ffff:0:8.8.8.8`) are still accepted, because both policies accept them. See "FU-4 repair 1".
+
+Decision: the caller switch alone did not close form 4.
+
+- Both policies call `Unmap` before the zone check (`policy.go:32-33`), and `Unmap` drops the zone of an IPv4-mapped address. FU-2 pinned `::ffff:93.184.216.34%eth0` as accepted by `PublicUnwrappingIPv4`. The FU-2 note that the switch "would close all four" was therefore wrong for form 4.
+- The gateway also called `address.Unmap()` before `allowAddress`, so the policy never saw the zone.
+- Two changes were needed:
+  - `PublicUnwrappingIPv4` refuses any zoned address before it unwraps (`internal/netclass/policy.go:28`). `netclass.Public` and the shared `policy.public` are unchanged, so `TestPublicKeepsItsBehaviour...` still pins today's `Public` results.
+  - The gateway checks the policy on the resolved address as returned and unmaps only addresses it keeps (`internal/previewgateway/gateway.go:400-406`). The dial address is unchanged.
+- Side effect: the assistant browser proxy (`proxy_address.go:10`, the only other `PublicUnwrappingIPv4` caller) now also refuses a zoned IPv4-mapped literal. FU-2 already made it refuse zoned IPv6 literals. This is stricter, has no meaning for a public DNS answer, and no existing proxy test changes.
+- Superseded by repair 1: `netclass.Public` now has a production caller through `PublicForPreview`. Original note: `netclass.Public` is kept. After the switch it has no non-test caller, but `internal/netclass` tests use it as the reference policy (`TestPublicRefusesEveryDeniedClass`, `TestEveryDeniedSpecialRangeIsRefused`, `TestPublicKeepsItsBehaviour...` and the parity test). `scripts/check.sh` has no dead-code step. Removing it would mean deleting those FU-2 tests, so that is left to the owner.
+
+Changes (first pass; repair 1 replaced `PublicUnwrappingIPv4` with `PublicForPreview` in both callers and renamed `TestCheckRegistryHostAppliesTheUnwrappingPolicy` to `TestCheckRegistryHostAppliesThePreviewPolicy`):
+
+- `internal/previewgateway/gateway.go:196`: default `allowAddress = netclass.PublicUnwrappingIPv4`.
+- `internal/previewgateway/gateway.go:400-406`: policy check before `Unmap`.
+- `internal/previewhost/registry.go:44`: `netclass.PublicUnwrappingIPv4(address)`.
+- `internal/netclass/policy.go:28`: `address.Zone() == "" && unwrappingPolicy.public(address)`.
+- `internal/netclass/policy_test.go:63,79`: `::ffff:93.184.216.34%eth0` moves from the accept list to the refuse list. `::ffff:10.0.0.1%eth0`, `::ffff:0:8.8.8.8%eth0` and `::8.8.8.8%eth0` are added to the refuse list.
+
+Tests:
+
+- `internal/previewgateway/address_policy_test.go`:
+  - `TestConnectRefusesEmbeddedSiteLocalAndZonedFormsUnderTheDefaultPolicy` (`:11`): an allowlisted host resolving to each form gets 403, nothing is dialled, and the log says "no public address".
+  - `TestConnectTunnelsToPublicIPv4AndIPv6UnderTheDefaultPolicy` (`:35`): `93.184.216.34`, `::ffff:93.184.216.34` and `2606:4700::1111` tunnel and echo, and exactly `93.184.216.34:443` or `[2606:4700::1111]:443` is dialled.
+- `internal/previewhost/registry_address_policy_test.go`:
+  - `TestDeployRefusesARegistryThatResolvesToAnEmbeddedSiteLocalOrZonedForm` (`:30`): `Docker.Deploy` fails in the pull phase, tears down and pulls nothing.
+  - `TestDeployPullsFromARegistryWithAPublicIPv4OrIPv6Address` (`:45`): deploy succeeds and images are pulled.
+  - `TestCheckRegistryHostAppliesTheUnwrappingPolicy` (`:62`): the same forms directly on `checkRegistryHost`. Public IPv4, IPv6 and mapped IPv4 are accepted.
+
+Red, then green:
+
+- Against `d3e5887`: all four forms (five literals, `::127.0.0.1`, `::10.0.0.1`, `::ffff:0:127.0.0.1`, `fec0::1` and `::ffff:93.184.216.34%eth0`) failed in both callers. The gateway returned `status = 200`, `Deploy` returned `Kind:deployed`, and `checkRegistryHost` accepted them. `::ffff:10.0.0.1%eth0` was already refused, and the public cases passed.
+- After the caller switch only: forms 1 to 3 passed. `::ffff:93.184.216.34%eth0` still failed in both callers.
+- After the netclass zone check, `previewhost` and `netclass` passed. The gateway still returned 200 for the zoned mapped literal until the policy check moved before `Unmap`. This intermediate state doubles as a mutation proof for each of the two fixes.
+- The netclass test change failed first (`PublicUnwrappingIPv4(::ffff:93.184.216.34%eth0) accepted`) and passed after the `policy.go:28` change.
+- Green: `go test -count=1 ./internal/netclass/... ./internal/previewgateway/... ./internal/previewhost/... ./internal/previewobserver/...` passed (237). `-run 'TestPublicAddress|TestProxy|TestThePage|TestAnAllowedPage' ./internal/assistantbrowser/` passed (27).
+
+Other `netclass.Public` callers (before repair 1): none. The only non-test references were `previewgateway/gateway.go:196` and `previewhost/registry.go:44`. `assistantbrowser/proxy_address.go:10` already used `PublicUnwrappingIPv4`.
+
+Checks:
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0. govulncheck: 0 reachable vulnerabilities. gosec: clean.
+- Race through `heavy` (`go test -count=1 -race` on netclass, previewgateway, previewhost, previewobserver, assistantbrowser and daemon): all ok, no data race. Times: netclass 1.0 s, previewgateway 2.5 s, previewhost 3.0 s, previewobserver 1.7 s, assistantbrowser 75.4 s, daemon 285.8 s. The lock first waited behind another session's `pnpm test` and was not bypassed. `MELTORA_RUNNER_REAL_CHROMIUM` was not set, so the real-Chromium tests skipped. FU-4 does not touch the browser.
+
+CHANGELOG: one `### Changed` entry under v0.5.4, mirrored as "Preview address policy" in `release-0.5.4.md`.
+
+Changed paths:
+
+- `CHANGELOG.md`
+- `docs/development/release-0.5.4.md`
+- `docs/development/runner-16r.md`
+- `internal/netclass/policy.go`
+- `internal/netclass/policy_test.go`
+- `internal/previewgateway/gateway.go`
+- `internal/previewgateway/address_policy_test.go` (new)
+- `internal/previewhost/registry.go`
+- `internal/previewhost/registry_address_policy_test.go` (new)
+
+FU-4 status: `done` (reviewed 9 December 2026 as `changes_requested`; repaired the same day; re-reviewed the same day as `done`; see "FU-4 review", "FU-4 repair 1" and "FU-4 re-review")
+
+### FU-4 review
+
+9 December 2026, fresh `develop-reviewer`, Opus 5.5. Scope: FU-4 on the uncommitted tree on `d3e5887` (`git diff d3e5887` plus the two untracked test files), plus regressions in the assistant browser proxy and S1 to S6. The verdict is based on the owner's option A, the source and my own probes, not on the implementation summary. Probes lived only in the session scratchpad and ran with `go test -overlay`. No source file was changed.
+
+| Requirement | Status | Source | Evidence |
+| --- | --- | --- | --- |
+| Gateway default policy is `PublicUnwrappingIPv4` | implemented | `internal/previewgateway/gateway.go:194-197` | Mutant M1 (default back to `netclass.Public`) fails `TestConnectRefusesEmbeddedSiteLocalAndZonedFormsUnderTheDefaultPolicy` with `status = 200` on 5 of 6 forms. |
+| Registry check uses `PublicUnwrappingIPv4` | implemented | `internal/previewhost/registry.go:43-46` | Mutant M2 (back to `netclass.Public`) fails `TestDeployRefuses...` on all five forms that `Public` accepted, and `TestCheckRegistryHostAppliesTheUnwrappingPolicy`. |
+| Four forms refused through both callers | implemented | gateway `address_policy_test.go:11-33`; previewhost `registry_address_policy_test.go:12-19,30-43,62-70` | IPv4-compatible (`::127.0.0.1`, `::10.0.0.1`), translated (`::ffff:0:127.0.0.1`), site-local (`fec0::1`), zoned mapped (`::ffff:93.184.216.34%eth0`, `::ffff:10.0.0.1%eth0`). The gateway asserts 403, no dial and the log reason; the host asserts a pull-phase failure, teardown and no pull. |
+| Public IPv4 and IPv6 still work through both callers | implemented | gateway `address_policy_test.go:35-53`; previewhost `registry_address_policy_test.go:45-60,71-78` | The gateway tunnels and echoes for `93.184.216.34`, `::ffff:93.184.216.34` and `2606:4700::1111` and dials exactly the unmapped form. Deploy succeeds and pulls for `93.184.216.34` and `2606:4700::1111`. |
+| One accurate CHANGELOG 0.5.4 line | partial | `CHANGELOG.md:29-33`; `release-0.5.4.md:28-30` | Present, but incomplete and partly imprecise. See FU4-F1. |
+| `netclass.Public` unchanged | implemented | `netclass.go` has no diff; `policy.go` changes only the `PublicUnwrappingIPv4` wrapper (`:28`) | Overlay probe: `Public` compared with a verbatim d3e5887 reconstruction on 45,130 addresses (13 inner IPv4 addresses in every embedded form, with and without zones, plus 3,000 random addresses in each of eight prefixes, zoned and not): 0 differences. `TestPublicKeepsItsBehaviour...` still passes. |
+| `previewobserver` unchanged | implemented | `git diff d3e5887 -- internal/previewobserver` is empty; it still uses only `InDeniedSpecialRange` (`target.go:113`) | |
+| No real network access in tests | implemented | `gateway_test.go:52-65` (`redirectDialer` records the address and dials the loopback echo server); `docker_test.go:111-165` (fake engine, fake lookup, `httptest` health server) | The new tests use only fake resolvers and lookups. |
+
+Decision 1, the zone refusal in `PublicUnwrappingIPv4` (`policy.go:28`): correct, and it breaks nothing legitimate.
+
+- It is needed. `Unmap` drops the zone of an IPv4-mapped address, so `policy.public` (`:32-33`) never saw it. Mutant M3, without the zone check, fails `TestPublicUnwrappingIPv4RefusesTheBrowserProxyClasses`, the gateway zoned-mapped case, both previewhost zoned-mapped cases and `TestCheckRegistryHost...`.
+- My probe shows the only change to `PublicUnwrappingIPv4` against d3e5887 is the zoned IPv4-mapped class (for example `::ffff:93.184.216.34%eth0`). Every other zoned address was already refused after `Unmap`.
+- A resolver does not return a zone for a public DNS answer. Go's resolver sets a zone only from an IPv6 scope ID, which glibc fills in for scoped (link-local) results, or from a literal zone in `/etc/hosts`. A zoned IPv4-mapped entry would be an odd local hosts entry, and refusing it is a safe failure.
+- Browser proxy: it already stripped zones before dialling (`proxy_target.go:47`, `addr.WithZone("").Unmap()`), so a zone never chose an interface there. After FU-4 that `WithZone("")` cannot see a zone, but it is harmless defence in depth. `TestPublicAddress*` and `TestProxy*` (27) pass, and M3 passes the assistantbrowser tests. The proxy therefore has no own test for zoned mapped literals; the netclass table covers it (FU4-N2).
+
+Decision 2, check before unmap in the gateway (`gateway.go:399-407`): correct.
+
+- Every address that the gateway stores in `kept` has passed `g.allowAddress` in the form the resolver returned it. `Unmap` only turns a checked, zone-free mapped address into its IPv4 form, which the policy has already classified because it unmaps internally.
+- `checkedAddresses` is the only producer of addresses for `dialFirst`, which the CONNECT path (`:308-312`) and the plain-HTTP forward path (`:358-363`) both use. The only other dial is the configured `IngressTarget` (`:273`), which is not resolved. No path dials or stores an unchecked address.
+- Mutant M4 (unmap before the check, as before) fails the gateway zoned-mapped case with `status = 200`. Mutant M5 (no unmap of kept addresses) fails `TestConnectTunnelsToPublicIPv4AndIPv6...` with `dialed = [[::ffff:93.184.216.34]:443]`, so the mapped public IPv4 case is pinned to the unmapped dial.
+- The custom `AllowAddress` test seams (`gateway_test.go:224,550,615,822`, `egress_only_test.go:20`, `egress_listen_test.go:135`) compare with plain addresses that the fake resolvers return unmapped, so the order change does not affect them. All 237 tests in the four preview and netclass packages pass.
+
+Findings:
+
+- **FU4-F1 (blocking, documentation).**
+  - Evidence: the preview callers' accept set also grew, and nothing says so. My probe compared `Public` (the old preview policy) with `PublicUnwrappingIPv4` and found these differences:
+    - now refused: zoned mapped, IPv4-compatible and translated forms with a non-public inner address, and site-local;
+    - now accepted: NAT64 `64:ff9b::/96` and 6to4 `2002::/16` addresses whose embedded IPv4 address is public, for example `64:ff9b::5db8:d822` and `2002:808:808::1`. `Public` refused both prefixes as a whole through `DeniedSpecialRanges`.
+
+    So the gateway now dials `[64:ff9b::808:808]:443`, and a registry that resolves to one of these addresses now passes. The risk is low, because the inner IPv4 address is classified by the same rules, so `64:ff9b::a9fe:a9fe` and `2002:a00:1::1` are still refused. It is still a loosening of an egress policy. The CHANGELOG line (`CHANGELOG.md:31-33`), the release note (`release-0.5.4.md:30`) and the FU-4 decision do not mention it. The CHANGELOG also says that "IPv4-compatible, IPv4-translated" addresses are refused, but `::8.8.8.8` and `::ffff:0:8.8.8.8` are still accepted. Only those forms with a non-public inner address are refused.
+  - Correction: reword the CHANGELOG line and the release note, for example: "The preview gateway and the preview image registry check now classify addresses like the assistant browser proxy. They refuse site-local and zoned addresses and IPv4-compatible or IPv4-translated addresses whose embedded IPv4 address is not public. They now accept NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`) addresses whose embedded IPv4 address is public; before, they refused them." Record the loosening in the FU-4 decision. Add caller-level cases for it in the gateway test: `64:ff9b::808:808` tunnels and dials `[64:ff9b::808:808]:443`, and `64:ff9b::a00:1` and `2002:a9fe:a9fe::1` are refused. If the owner does not want the loosening for the preview callers, the alternative is a preview wrapper that also refuses `64:ff9b::/96` and `2002::/16`. That is a decision for the owner; option A as written implies the loosening.
+  - Verification: the CHANGELOG and release note name both the refused and the newly accepted classes. The new gateway cases fail under mutant M1 (`netclass.Public` refuses `64:ff9b::808:808`, so the status is not 200) and pass on the fixed tree.
+- **FU4-N1 (non-blocking).** `netclass.Public` has no non-test caller after FU-4. Recommendation: remove it after 0.5.4 rather than keep it. A second, weaker exported policy invites a future caller to choose the wrong one. Keep `DeniedSpecialRanges` and `InDeniedSpecialRange`, which `previewobserver` uses. Move the reference behaviour that the FU-2 tests need into an unexported test helper, or retire those characterization tests. Keeping it for 0.5.4 is acceptable.
+- **FU4-N2 (non-blocking).** No assistant browser test covers the new refusal of zoned mapped literals; M3 passes `./internal/assistantbrowser/`. The netclass table covers it, so a proxy-level case (for example `verifiedTargets` with `::ffff:93.184.216.34%eth0` returns `errNonPublicAddress`) would be optional.
+- **FU4-N3 (context, non-blocking).** `previewobserver` still refuses `64:ff9b::/96` and `2002::/16` as a whole through `InDeniedSpecialRange`, while the gateway now accepts them with a public inner address. The two serve different targets, so this is not a defect. Settle it together with FU4-F1.
+
+Mutants (overlay, one production change each, all killed):
+
+- M1: gateway default `netclass.Public`. Fails the gateway refusal test with `status = 200` on 5 of 6 forms.
+- M2: registry `netclass.Public`. Fails `TestDeployRefuses...` on 5 forms and `TestCheckRegistryHost...`.
+- M3: no zone check in `PublicUnwrappingIPv4`. Fails netclass, gateway and previewhost tests on the zoned mapped literal.
+- M4: gateway unmaps before the check. Fails the gateway zoned-mapped case with `status = 200`.
+- M5: gateway keeps the mapped form. Fails the public tunnel test with `dialed = [[::ffff:93.184.216.34]:443]`.
+
+Checks (9 December 2026):
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `sh scripts/check.sh format names vet vuln sec`: exit 0. govulncheck: 0 reachable vulnerabilities.
+- `go test -count=1 ./internal/netclass/... ./internal/previewgateway/... ./internal/previewhost/... ./internal/previewobserver/...`: 237 passed. `-run 'TestPublicAddress|TestProxy|TestThePage|TestAnAllowedPage' ./internal/assistantbrowser/`: 27 passed.
+- Race run through `heavy` with `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome` on netclass, previewgateway, previewhost, previewobserver, assistantbrowser and daemon: all ok, with no data race. The real-Chromium tests ran. Times: netclass 1.0 s, previewgateway 2.5 s, previewhost 3.1 s, previewobserver 2.0 s, assistantbrowser 92.4 s, daemon 284.3 s. The run first waited for another session's `pnpm test` to release the lock, and the lock was never bypassed.
+- No regressions in the assistant browser proxy or S1 to S6 in this run. There is no tag and no commit; FU-4 is uncommitted.
+
+Verdict: `changes_requested`. Only FU4-F1 blocks, and it needs a documentation fix and tests. The code changes for option A are correct.
+
+### FU-4 repair 1
+
+9 December 2026, `develop-implementer`, Opus 5.5, one directed repair pass for FU4-F1 on the uncommitted tree on `d3e5887`.
+
+Decision (coordinator): the loosening for NAT64 and 6to4 is not wanted. Preview egress must be at least as strict as both `Public` and `PublicUnwrappingIPv4`. The reviewer's alternative (a preview wrapper) was chosen, written as the conjunction of the two policies.
+
+Changes:
+
+- `internal/netclass/preview_policy.go:5-7` (new): `PublicForPreview(address) = Public(address) && PublicUnwrappingIPv4(address)`. `Public` and `PublicUnwrappingIPv4` are unchanged.
+- `internal/previewgateway/gateway.go:196`: default `allowAddress = netclass.PublicForPreview`. The FU-4 rule stays: the policy sees the address exactly as resolved, before `Unmap` (`:400-406`).
+- `internal/previewhost/registry.go:44`: `netclass.PublicForPreview(address)`.
+- The assistant browser proxy still uses `PublicUnwrappingIPv4` (`internal/assistantbrowser/proxy_address.go:10`).
+- `CHANGELOG.md:31-36` and `docs/development/release-0.5.4.md:30-31` now state exactly what is refused and that NAT64 and 6to4 stay refused. They say that IPv4-compatible and IPv4-translated forms with a public inner address (`::8.8.8.8`) are still accepted. `Public` accepts `::8.8.8.8` and `::ffff:0:8.8.8.8` (pinned in `TestPublicKeepsItsBehaviour...`), and `PublicUnwrappingIPv4` accepts them too, so the conjunction accepts them. The FU-4 decision above has an amended paragraph.
+
+Tests:
+
+- `internal/netclass/preview_policy_test.go` (new):
+  - `TestPublicForPreviewRefusesNAT64And6to4AndTheUnwrappedForms`: `64:ff9b::808:808`, `2002:808:808::1`, `64:ff9b::a00:1`, `2002:a9fe:a9fe::1`, `::127.0.0.1`, `::10.0.0.1`, `::ffff:0:127.0.0.1`, `fec0::1`, `::ffff:93.184.216.34%eth0`, `::ffff:10.0.0.1%eth0` and the invalid address are refused.
+  - `TestPublicForPreviewAcceptsPublicAddresses`: `93.184.216.34`, `::ffff:93.184.216.34`, `2606:4700::1111`.
+  - `TestPublicForPreviewAcceptsOnlyWhatBothPoliciesAccept`: property check over the seeded `parityAddresses` sample (PCG seed 16, 5), each address bare and with zone `eth0`: `PublicForPreview == Public && PublicUnwrappingIPv4`.
+- `internal/previewgateway/address_policy_test.go:19-20`: `64:ff9b::808:808` and `2002:808:808::1` added to `TestConnectRefusesEmbeddedSiteLocalAndZonedFormsUnderTheDefaultPolicy` (403, no dial, "no public address" logged). The public IPv4, mapped and IPv6 tunnel cases are unchanged.
+- `internal/previewhost/registry_address_policy_test.go:19-20`: the same two addresses added to the shared list, so `TestDeployRefuses...` (pull-phase failure, teardown, no pull) and `TestCheckRegistryHostAppliesThePreviewPolicy` (renamed from `...TheUnwrappingPolicy`) cover them.
+
+Red, then green:
+
+- Against the FU-4 tree: netclass did not compile (`undefined: PublicForPreview`). The gateway returned `status = 200` for `64:ff9b::808:808` and `2002:808:808::1`. `TestDeployRefuses...` failed for both, and `checkRegistryHost` accepted both.
+- Mutant `PublicForPreview = PublicUnwrappingIPv4`: the refusal table failed on `64:ff9b::808:808` and `2002:808:808::1`, and the property check failed.
+- Mutant `PublicForPreview = Public`: the refusal table failed on `::127.0.0.1`, `::10.0.0.1`, `::ffff:0:127.0.0.1`, `fec0::1` and `::ffff:93.184.216.34%eth0`, and the property check failed.
+- Green with the conjunction: `go test -count=1 ./internal/netclass/... ./internal/previewgateway/... ./internal/previewhost/... ./internal/previewobserver/...` passed (244). `-run 'TestPublicAddress|TestProxy|TestThePage|TestAnAllowedPage' ./internal/assistantbrowser/` passed (27).
+
+Checks:
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `sh scripts/check.sh format names vet vuln sec` (with `pipefail`): exit 0. govulncheck: 0 reachable vulnerabilities. gosec: clean.
+- Race run through `heavy` (`go test -count=1 -race` on netclass, previewgateway, previewhost, previewobserver and assistantbrowser): exit 0, all ok, no data race. Times: netclass 1.0 s, previewgateway 2.5 s, previewhost 3.0 s, previewobserver 1.5 s, assistantbrowser 74.5 s. The run waited about 1 h 10 min behind two other sessions' `pnpm test` runs and was never bypassed. `MELTORA_RUNNER_REAL_CHROMIUM` was not set, so the real-Chromium tests skipped. The repair does not touch the browser.
+
+Notes:
+
+- FU4-N1: `netclass.Public` is kept. It now has a production caller through `PublicForPreview`, so the reviewer's removal recommendation no longer applies.
+- FU4-N2: the optional assistant browser proxy test for a zoned IPv4-mapped literal was not added. The netclass table still covers it.
+- FU4-N3: `previewobserver` refuses `64:ff9b::/96` and `2002::/16` as a whole through `InDeniedSpecialRange`. The preview gateway and registry check now refuse them too, so the preview components agree.
+
+Changed paths in this repair:
+
+- `CHANGELOG.md`
+- `docs/development/release-0.5.4.md`
+- `docs/development/runner-16r.md`
+- `internal/netclass/preview_policy.go` (new)
+- `internal/netclass/preview_policy_test.go` (new)
+- `internal/previewgateway/gateway.go`
+- `internal/previewgateway/address_policy_test.go` (new in FU-4)
+- `internal/previewhost/registry.go`
+- `internal/previewhost/registry_address_policy_test.go` (new in FU-4)
+
+FU-4 status: `review_ready (repair 1)`
+
+### FU-4 re-review
+
+9 December 2026, fresh `develop-reviewer`, Opus 5.5. Scope: the full FU-4 contract (option A as amended by the coordinator in repair 1) on the uncommitted tree on `d3e5887` (`git diff d3e5887` plus the four untracked files), and regressions in the assistant browser proxy and S1 to S6. Judged from the source, the tests and my own probes, not from the repair summary. Probes and mutants lived only in the session scratchpad and ran through `go test -overlay`. No source file was changed.
+
+| Requirement | Status | Source | Evidence |
+| --- | --- | --- | --- |
+| `PublicForPreview` is at least as strict as both d3e5887 policies | implemented | `internal/netclass/preview_policy.go:5-7` | Overlay probe: d3e5887 `netclass.go` and `policy.go` copied verbatim (checked with `diff`) into a separate package, compared on 2,034,342 addresses (20,000 random in each of 33 prefixes covering every denied, private, embedded and global range; 6 embedded forms including `64:ff9b:1::/48` with 3,019 inner IPv4 addresses each; every IPv6 address also with zones `eth0` and `1`; every IPv4 address also as mapped and zoned mapped). `PublicForPreview` accepted 193,617, and 0 of them were refused by the old `Public` or the old `PublicUnwrappingIPv4`. |
+| The four forms are refused | implemented | same | Addresses the old `Public` accepted and `PublicForPreview` now refuses fall into exactly four classes: IPv4-compatible with a non-public inner address (3,240), IPv4-translated with a non-public inner address (3,253), site-local `fec0::/10` (20,029), zoned IPv4-mapped (56,864). Nothing else became stricter. |
+| Gateway uses `PublicForPreview`, checks before `Unmap`, dials only checked addresses | implemented | `internal/previewgateway/gateway.go:194-197,398-407`; dials at `:312`, `:363` via `dialFirst` (`:424-428`) only from `checkedAddresses`; the only other dial is the configured `IngressTarget` (`:273`), which is never resolved | Mutants M-C and M-E below. |
+| Registry check uses `PublicForPreview` | implemented | `internal/previewhost/registry.go:44`, called from `docker.go:280` | Mutants M-F and M-G below. |
+| Each refusal tested through both callers | implemented | gateway `address_policy_test.go:11-33` (403, no dial, "no public address"); previewhost `registry_address_policy_test.go:12-21,30-43` (pull-phase failure, teardown, no pull) and `:62-70` (`checkRegistryHost`) | Cases: `::127.0.0.1`, `::10.0.0.1`, `::ffff:0:127.0.0.1`, `fec0::1`, `::ffff:93.184.216.34%eth0`, `::ffff:10.0.0.1%eth0`, plus NAT64 `64:ff9b::808:808` and 6to4 `2002:808:808::1`. |
+| Public IPv4 and IPv6 still work | implemented | gateway `address_policy_test.go:35-53`; previewhost `registry_address_policy_test.go:45-60,71-78` | `93.184.216.34` dials `93.184.216.34:443`, `::ffff:93.184.216.34` dials the unmapped `93.184.216.34:443`, `2606:4700::1111` dials `[2606:4700::1111]:443`, all tunnel and echo. Deploy pulls for public IPv4 and IPv6; `checkRegistryHost` also accepts the mapped form. |
+| `Public` and `PublicUnwrappingIPv4` unchanged except the zone refusal | implemented | `netclass.go` has no diff; `policy.go:28` is the only change | Same probe: `Public` differs from d3e5887 on 0 addresses. `PublicUnwrappingIPv4` differs on 56,864 addresses, all zoned, all now refused, all IPv4-mapped (every other zoned address was already refused after `Unmap`). |
+| CHANGELOG 0.5.4 and release note accurate | implemented | `CHANGELOG.md:29-36`; `release-0.5.4.md:28-31` | Each claim matches the probe: the four new refusals, NAT64 and 6to4 still refused, `::8.8.8.8` and `::ffff:0:8.8.8.8` still accepted (probe spot checks). The proxy's own zone refusal needs no line, because the assistant browser is new in 0.5.4. |
+| No real network access in tests | implemented | new tests use the existing fake resolvers, the recording `redirectDialer` and the fake engine and lookup | |
+| previewobserver unchanged | implemented | `git diff d3e5887 -- internal/previewobserver internal/assistantbrowser` is empty | |
+| Assistant browser proxy keeps `PublicUnwrappingIPv4` | implemented | `internal/assistantbrowser/proxy_address.go:10` | The only non-test callers of the three policies are this line, `gateway.go:196` and `registry.go:44`. |
+
+Mutants (overlay, one production change each, all killed):
+
+- M-A `PublicForPreview = Public`: fails `TestPublicForPreviewRefuses...`, the parity property test, the gateway refusal test, `TestDeployRefuses...` and `TestCheckRegistryHost...`.
+- M-B `PublicForPreview = PublicUnwrappingIPv4`: fails the same five tests (on NAT64 and 6to4).
+- M-C gateway unmaps before the check: fails `TestConnectRefusesEmbeddedSiteLocalAndZonedFormsUnderTheDefaultPolicy` (zoned mapped case).
+- M-D zone check removed from `PublicUnwrappingIPv4`: fails `TestPublicUnwrappingIPv4RefusesTheBrowserProxyClasses`, `TestPublicForPreviewRefuses...`, the gateway refusal test, `TestDeployRefuses...` and `TestCheckRegistryHost...`.
+- M-E gateway default `netclass.Public`: fails the gateway refusal test.
+- M-F registry `netclass.PublicUnwrappingIPv4`: fails `TestDeployRefuses...` and `TestCheckRegistryHost...`.
+- M-G registry `netclass.Public`: fails the same two.
+
+Checks (9 December 2026):
+
+- `gofmt -l .`: empty. `go vet ./...`: clean.
+- `go test -count=1` on netclass, previewgateway, previewhost and previewobserver: ok. `-run 'TestPublicAddress|TestProxy|TestThePage|TestAnAllowedPage' ./internal/assistantbrowser/`: ok.
+- `sh scripts/check.sh format names vet vuln sec` with `pipefail`: exit 0; govulncheck reports 0 reachable vulnerabilities.
+- Through `heavy`, `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome go test -count=1 -race` on netclass, previewgateway, previewhost, previewobserver, assistantbrowser and daemon: exit 0, all ok, no data race. Times: 1.0 s, 2.5 s, 3.1 s, 1.8 s, 85.5 s, 299.2 s. The run waited behind another session's `pnpm test` and the lock was not bypassed. The run was not verbose, so I did not count the real-Chromium tests individually. The assistantbrowser time (85.5 s, compared with 74.5 s in repair 1 without Chromium) suggests they ran.
+
+Findings:
+
+- **FU4R-N1 (non-blocking, record hygiene).** The original "FU-4 preview address policy" contract and "Changes" list still name `netclass.PublicUnwrappingIPv4` for both callers and `TestCheckRegistryHostAppliesTheUnwrappingPolicy`. The note "`netclass.Public` is kept ... no non-test caller" is also stale. The amended decision paragraph and "FU-4 repair 1" supersede these lines. Correction: when committing, mark those lines as superseded or update them to `PublicForPreview`. Verification: a reader of that section alone finds the current policy name.
+- **FU4R-N2 (non-blocking, carried over from FU4-N2).** No assistant browser test covers the zoned IPv4-mapped refusal; mutant M-D passes `./internal/assistantbrowser/`. The netclass table covers it.
+
+No blocking findings. FU4-F1 is resolved: the NAT64 and 6to4 loosening is gone, and the documentation now matches the behaviour.
+
+Verdict: `done`.
+
+FU-4 status: `done` (re-reviewed 9 December 2026 after repair 1; see "FU-4 re-review")
 
 ## Review findings and repair
 

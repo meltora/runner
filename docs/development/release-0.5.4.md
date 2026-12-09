@@ -25,6 +25,11 @@ Minor release after v0.5.3. Ticket: RUNNER-16R. Contract and evidence: [runner-1
 - `sign_in` fills only a checked password input (and an optional username input) on the preview origin. The access token and the credential are masked in every text the runner reports, and the credential is never logged or stored.
 - The runner offers the browser only after a sandboxed probe launch succeeds at start and after each configuration reload. `doctor` runs the same probe as the `assistant-browser` check.
 
+### Preview address policy
+
+- The preview gateway and the preview image registry check now also refuse IPv4-compatible and IPv4-translated addresses that embed a non-public IPv4 address, site-local `fec0::/10` addresses and zoned IPv4-mapped addresses. NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`) addresses stay refused. IPv4-compatible and IPv4-translated addresses that embed a public IPv4 address, such as `::8.8.8.8`, are still accepted.
+- An address is allowed only if both the previous preview policy and the assistant browser proxy policy accept it (`netclass.PublicForPreview`). The assistant browser proxy keeps its own policy.
+
 ### Tests
 
 - A real-Chromium suite (`MELTORA_RUNNER_REAL_CHROMIUM=<binary>`) runs against local `httptest` TLS servers only: isolation and network policy, every action kind, and a sign-in on a local login page that reflects the credential into the title, URL path and query, console output, a failing fetch and an input value. No event or debug log line carries the credential in any encoding. Run on Google Chrome 153.0.8010.36.

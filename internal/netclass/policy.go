@@ -25,7 +25,7 @@ var unwrappingPolicy = policy{
 }
 
 func PublicUnwrappingIPv4(address netip.Addr) bool {
-	return unwrappingPolicy.public(address)
+	return address.Zone() == "" && unwrappingPolicy.public(address)
 }
 
 func (p policy) public(address netip.Addr) bool {

@@ -60,7 +60,7 @@ func TestPublicUnwrappingIPv4RefusesTheBrowserProxyClasses(t *testing.T) {
 		"::ffff:0:127.0.0.1", "::ffff:0:10.0.0.1", "::ffff:0:192.0.2.1",
 		"64:ff9b::a9fe:a9fe", "64:ff9b::7f00:1", "64:ff9b::c000:201",
 		"2002:a9fe:a9fe::1", "2002:7f00:1::1", "2002:c612:1::1",
-		"2606:4700::1111%eth0",
+		"2606:4700::1111%eth0", "::ffff:93.184.216.34%eth0", "::ffff:10.0.0.1%eth0", "::ffff:0:8.8.8.8%eth0", "::8.8.8.8%eth0",
 	} {
 		if PublicUnwrappingIPv4(netip.MustParseAddr(address)) {
 			t.Errorf("PublicUnwrappingIPv4(%s) accepted", address)
@@ -76,7 +76,7 @@ func TestPublicUnwrappingIPv4AcceptsPublicAddressesAndTheirEmbeddedForms(t *test
 		"93.184.216.34", "8.8.8.8", "1.1.1.1", "100.63.255.255", "100.128.0.1", "172.15.255.255", "172.32.0.1",
 		"192.0.1.255", "192.0.3.0", "198.17.255.255", "198.20.0.0",
 		"2001:4860:4860::8888", "2606:4700::1111", "2001:200::1", "2001:db9::1", "100:0:0:1::1",
-		"::ffff:8.8.8.8", "::ffff:93.184.216.34%eth0", "::8.8.8.8", "::ffff:0:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1",
+		"::ffff:8.8.8.8", "::8.8.8.8", "::ffff:0:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1",
 	} {
 		if !PublicUnwrappingIPv4(netip.MustParseAddr(address)) {
 			t.Errorf("PublicUnwrappingIPv4(%s) refused", address)

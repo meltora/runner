@@ -193,7 +193,7 @@ func newGateway(cfg Config, resolver Resolver, dialer Dialer, logger *slog.Logge
 	}
 	allowAddress := cfg.AllowAddress
 	if allowAddress == nil {
-		allowAddress = netclass.Public
+		allowAddress = netclass.PublicForPreview
 	}
 	return &gateway{
 		cfg: cfg, resolver: resolver, dialer: dialer, logger: logger, allow: allow,
@@ -397,8 +397,11 @@ func (g *gateway) checkedAddresses(writer http.ResponseWriter, request *http.Req
 	}
 	var kept []netip.Addr
 	for _, address := range resolved {
+		if !g.allowAddress(address) {
+			continue
+		}
 		address = address.Unmap()
-		if g.allowAddress(address) && !containsAddress(kept, address) {
+		if !containsAddress(kept, address) {
 			kept = append(kept, address)
 		}
 	}

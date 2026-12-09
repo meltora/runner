@@ -26,6 +26,15 @@
   `assistant-browser` check that runs the same probe and names the failing
   step.
 
+### Changed
+
+- The preview gateway and the preview image registry check now also refuse
+  IPv4-compatible and IPv4-translated addresses that embed a non-public IPv4
+  address, site-local `fec0::/10` addresses and zoned IPv4-mapped addresses.
+  NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`) addresses stay refused.
+  IPv4-compatible and IPv4-translated addresses that embed a public IPv4
+  address, such as `::8.8.8.8`, are still accepted.
+
 ## Unreleased / v0.5.3
 
 ### Added

@@ -41,7 +41,7 @@ func checkRegistryHost(ctx context.Context, lookup func(context.Context, string)
 		return errors.New("image registry host did not resolve")
 	}
 	for _, address := range addresses {
-		if !netclass.Public(address) {
+		if !netclass.PublicForPreview(address) {
 			return errors.New("image registry host resolves to a refused address class")
 		}
 	}
