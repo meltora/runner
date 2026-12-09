@@ -6,14 +6,14 @@
 | --- | --- |
 | ID | RUNNER-15R `runner-15r` |
 | Kind | feature (runner half of app feature 15; three slices S1 to S3) |
-| Status | S1 done (REQ-01 to REQ-06 verified by fresh review, 9 December 2026); S2 done (REQ-07 to REQ-16 verified by a fresh re-review after repair 1, 9 December 2026; see "S2 re-review"); S3 not started. |
+| Status | S1 done (REQ-01 to REQ-06 verified by fresh review, 9 December 2026); S2 done (REQ-07 to REQ-16 verified by a fresh re-review after repair 1, 9 December 2026; see "S2 re-review"); S3 done (REQ-17 to REQ-19 plus the N-S2-03 and N-RR-02 scope additions verified by fresh review, 9 December 2026; see "S3 review"). RUNNER-15R is ready for release 0.5.5 (9 December 2026). |
 | Risk | critical. Stop and start change the run state of untrusted customer containers on the customer's host, start reports readiness the app turns into a user-visible "running" state, and a start that holds the preview host lock could delay an emergency stop. |
 | Complexity | standard. One new pair of lifecycle actions on an existing, verified lifecycle path (`preview_hosted_lifecycle_command.go`, 235 lines; `previewhost/docker.go`, 622 lines), two new engine calls, one new journal column pair, and real Docker tests. |
 | Parent scope | App `docs/development/org-assistants-preview-leases.md` (REQ-12 protocol, D-02 to D-05, D-11, master decisions of 2 December 2026, the 15-R scope line and the V-LIVE row). 15a and 15b app sides `done` (verified 2 December 2026). Runner `docs/development/runner-16r.md` section "14-R and 15-R" (measured estimate: 1 to 2 slices, standard, critical). |
 | Product sources | App `PRODUCT.md` through the app record above: customer-owned execution, previews private by default, isolation baseline (no new privileges, forced cleanup), expiry always wins, DAT-02 (runner-reported data is untrusted and bound by digests). App ADRs `docs/adr/0027-independent-preview-observation.md` and `docs/adr/0050-runner-hosted-preview-controller.md`. |
 | Planner | Opus 5.5 (`claude-opus-5-5`), `develop-planner` subagent, 9 December 2026 |
-| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, S1 and S2 on 9 December 2026 (see "S1 implementation" and "S2 implementation") |
-| Reviewer | Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent, S1 verdict `done`, S2 verdict `changes_requested`, and S2 re-review verdict `done` after repair 1, all on 9 December 2026 (see "S1 review", "S2 review" and "S2 re-review") |
+| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, S1, S2 and S3 on 9 December 2026 (see "S1 implementation", "S2 implementation" and "S3 implementation") |
+| Reviewer | Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent, S1 verdict `done`, S2 verdict `changes_requested`, S2 re-review verdict `done` after repair 1, and S3 verdict `done`, all on 9 December 2026 (see "S1 review", "S2 review", "S2 re-review" and "S3 review") |
 | Repair attempt | 1 (S2, F-01) |
 | Updated | 9 December 2026 |
 | Baseline | Runner worktree `app-runner.worktrees/runner-15r`, branch `feat/runner-15r`, created from `feat/runner-16r` at `b93426d` (0.5.4 code; `packaging/release-version` and `internal/daemon.Version` are `0.5.4`, not tagged yet). App repository read only at `63e0d0baa` (`app/.worktrees/gitlab-integration`). |
@@ -113,9 +113,9 @@ IDs are stable. Status values: `todo`, `review_ready`, `done` (set only by a ver
 
 | ID | Requirement and observable scenario | Status |
 | --- | --- | --- |
-| REQ-17 | `Docker.Capability()` advertises `deploy, extend, destroy, observe, stop, start` (unique) in the signed manifest; a test decodes the manifest and finds both. A runner configured without preview hosting advertises none of them. | todo |
-| REQ-18 | Without the advertisement (a controller stub that omits them) a received `stop` or `start` is refused with permanent `policy_denied` and no Docker call (D-14). | todo |
-| REQ-19 | `docs/` (preview hosting operator docs and the runner protocol notes) describe stop, start, run state, refusals and the restart-plan limitation for previews deployed by older runners; CHANGELOG has `## v0.5.5`; `packaging/release-version` and `internal/daemon.Version` are `0.5.5`; a release record `docs/development/release-0.5.5.md` lists the checks run. | todo |
+| REQ-17 | `Docker.Capability()` advertises `deploy, extend, destroy, observe, stop, start` (unique) in the signed manifest; a test decodes the manifest and finds both. A runner configured without preview hosting advertises none of them. | done |
+| REQ-18 | Without the advertisement (a controller stub that omits them) a received `stop` or `start` is refused with permanent `policy_denied` and no Docker call (D-14). | done |
+| REQ-19 | `docs/` (preview hosting operator docs and the runner protocol notes) describe stop, start, run state, refusals and the restart-plan limitation for previews deployed by older runners; CHANGELOG has `## v0.5.5`; `packaging/release-version` and `internal/daemon.Version` are `0.5.5`; a release record `docs/development/release-0.5.5.md` lists the checks run. | done |
 
 Accessibility: no runner UI is added; the app's UI for stop and start is covered by the app record. Not applicable here.
 
@@ -608,6 +608,120 @@ Verdict: **done**. All ten S2 IDs are `implemented`. F-01 is resolved. No blocki
 | `~/.local/bin/heavy go test -race -count=1 ./internal/daemon/ ./internal/previewhost/` | waited for another worktree's heavy run, then daemon `ok` 303.917s, previewhost `ok` 4.011s, no data race |
 | `RUN_PREVIEW_HOST_DOCKER=1 ~/.local/bin/heavy go test -count=1 -v -run 'TestRealDocker(StopStart\|Recover\|StopAndStart)' ./internal/previewhost/` | all 3 PASS (30.01s, 12.69s, 1.15s), `ok` 43.857s; gateway host port 32804 before stop, 32805 after start |
 | `docker ps -a --filter name=our-preview-`, `docker images --filter label=com.ourplatform.test-image=runner-15r` | 0 containers, 0 images left |
+
+## S3 implementation
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, 9 December 2026. Baseline HEAD `1f59c40` (S2) on `7272dca` (S1), on the 16-R tip `bba1494` (not rebased, by coordinator instruction). Changes are uncommitted.
+
+### Execution notes
+
+- REQ-17: `Docker.Capability()` now lists `deploy, extend, destroy, observe, stop, start`. The S2 test that pinned "not yet advertised" is replaced by one that pins each action exactly once.
+- REQ-18: `admitHostedPreviewLifecycleLocked` refuses a `stop` or `start` the validated capability does not advertise with permanent `policy_denied`, right after the pause and lease checks and before the journal host lookup and `hostedPreviewLifecyclePrecheck`. This settles N-03 and N-S2-01: an unadvertised action never yields `redeploy_required`, a run-state refusal or a controller call.
+- REQ-19: operator docs, security notes, configuration note, testing notes, CHANGELOG `## v0.5.5`, version bump to `0.5.5`, and `docs/development/release-0.5.5.md`.
+- Coordinator scope additions (recorded as part of S3):
+  - N-S2-03: two real Docker tests, a start whose checks partly fail (one check 404, one service whose health never passes) and a start whose app exits at once. Both expect `succeeded`, `RunState running`, the failed checks reported and nothing torn down.
+  - N-RR-02: a unit test for the start admission journal error.
+- N-RR-01 stays a recorded note (release doc "Known issues"). OQ-05 stays a 0.5.6 follow-up.
+
+### Implementation decisions
+
+- **Only stop and start are gated.** Extend and destroy are never refused by the advertisement gate: destroy and expiry must always win. Deploy and observe keep their existing paths.
+- **The gate reads `previewHostingCapability()`**, the validated capability that the signed manifest publishes, not the raw controller list, so the runner refuses exactly what it does not advertise. Without preview hosting the capability is nil and both actions are refused.
+- **Placed after pause and lease.** A paused runner still answers with its own rule (`runner_paused` for start, stop allowed), and a lease mismatch keeps its own refusal. The refusal is a permanent result, journalled like every other permanent lifecycle result, so a replay returns the same outcome.
+- **Fake controller default.** `fakePreviewHostController.Capability()` now advertises stop and start, mirroring the real Docker controller, so S2 daemon tests keep reaching the controller. The unadvertised case uses an explicit stub capability without them.
+- **N-RR-02 test passed on first run.** It pins existing behaviour (S2 already releases the lock and registers nothing on that branch); a failure is injected with a SQLite trigger on `preview_hosts.run_state`, then dropped, and the same command then succeeds.
+- **Real Docker failure tests** reuse the pinned busybox image, the `com.ourplatform.test-image=runner-15r` label for the built service image and `teardownDetached` cleanup. The exiting app is produced by a marker file written into the preview workspace after the stop, so the container keeps its original command and flags.
+
+### Changed files
+
+- `internal/previewhost/docker.go`: advertise stop and start.
+- `internal/previewhost/docker_test.go`: `TestCapability` expects six actions; `TestCapabilityAdvertisesStopAndStartOnce` replaces the "not yet" test.
+- `internal/previewhost/docker_real_start_failure_test.go` (new): `TestRealDockerStopStartReportsFailedChecksWithoutTearingDown`, `TestRealDockerStopStartWithAnAppThatExitsReportsEveryCheckFailed`.
+- `internal/daemon/preview_hosted_lifecycle_command.go`: advertisement gate and `hostedPreviewLifecycleActionAdvertised`.
+- `internal/daemon/preview_deploy_command_test.go`: fake controller default capability.
+- `internal/daemon/preview_hosted_stop_start_capability_test.go` (new): signed manifest tests and the unadvertised refusal matrix.
+- `internal/daemon/preview_hosted_start_admission_error_test.go` (new): N-RR-02.
+- `internal/daemon/daemon.go`, `packaging/release-version`: `0.5.5`.
+- `CHANGELOG.md`: `## v0.5.5`.
+- `docs/operations.md`, `docs/security.md`, `docs/configuration.md`, `docs/TESTING.md`: stop and start sections.
+- `docs/development/release-0.5.5.md` (new), `docs/development/runner-15r.md` (this record).
+
+### Test evidence
+
+Red before the change:
+
+- previewhost: `TestCapability` and `TestCapabilityAdvertisesStopAndStartOnce` failed (stop advertised 0 times).
+- daemon: `TestSignedManifestAdvertisesStopAndStartFromTheDockerController` failed (4 actions); `TestUnadvertisedStopAndStartArePolicyDeniedBeforeThePrecheck` failed with `resource_not_found`, `succeeded`, `resource_binding_mismatch`, `transient_resource_conflict` and `redeploy_required` instead of `policy_denied`.
+- `TestSourceVersionIsTheDeclaredReleaseVersion` failed after `packaging/release-version` became `0.5.5` and before `daemon.Version` followed.
+
+Green after the change:
+
+| Command | Outcome |
+| --- | --- |
+| `go build ./...`, `go vet ./...` | pass |
+| `go test -count=1 ./...` | one failure outside this slice: `internal/browsermask` `TestValueRedactorIsLinearBeyondTheTextBound` (timing, "doubling the text took 52ms after 16ms") while another worktree's heavy integration run loaded the machine; the package is untouched by S3 and passed 3 of 3 reruns alone (`ok` about 0.61s each). Every other package `ok`. |
+| `sh scripts/check.sh format names vet vuln sec` | exit 0; no vulnerabilities called; gofmt clean |
+| `~/.local/bin/heavy go test -race -count=1 ./api/... ./internal/validation/ ./internal/previewhost/ ./internal/daemon/` | `api/runner/v1` ok 7.0s, `validation` ok 2.1s, `previewhost` ok 4.0s, `daemon` ok 322.8s; no data race |
+| `RUN_PREVIEW_HOST_DOCKER=1 ~/.local/bin/heavy go test -count=1 -v -run 'TestRealDocker(StopStart\|Recover\|StopAndStart)' ./internal/previewhost/` | all 5 PASS: failed checks 33.86s, exiting app 21.69s, keeps every object 27.53s (gateway port 32811 then 32812), recover 14.76s, foreign container 1.19s; `ok` 99.0s |
+| `docker ps -a --filter name=our-preview-`, `docker images --filter label=com.ourplatform.test-image=runner-15r` | 0 containers, 0 images left |
+
+`sh scripts/check.sh test` (full-tree `-race`) was not run; the race scope above is the one the brief names.
+
+### Candidate coverage
+
+| ID | Evidence |
+| --- | --- |
+| REQ-17 | `TestCapability`, `TestCapabilityAdvertisesStopAndStartOnce` (previewhost); `TestSignedManifestAdvertisesStopAndStartFromTheDockerController` decodes the signed, verified manifest and finds `deploy,extend,destroy,observe,stop,start`; `TestSignedManifestWithoutPreviewHostingAdvertisesNoLifecycleAction`. |
+| REQ-18 | `TestUnadvertisedStopAndStartArePolicyDeniedBeforeThePrecheck`: both actions against running, stopped, absent, destroyed, failed, uncertain, destroying, deploying, expired, binding-mismatch and no-restart-plan hosts, each sent twice; always permanent `policy_denied`, zero controller calls, host and run state unchanged, no tunnel reset, result journalled. `TestAdvertisedStopAndStartStillReachTheController`; `TestUnadvertisedStopDoesNotBlockExtendOrDestroy`. |
+| REQ-19 | `docs/operations.md#hosted-preview-stop-and-start`, `docs/security.md`, `docs/configuration.md`, `docs/TESTING.md`; `CHANGELOG.md` `## v0.5.5`; `packaging/release-version` and `daemon.Version` `0.5.5` (`TestSourceVersionIsTheDeclaredReleaseVersion`); `docs/development/release-0.5.5.md` with compatibility (app `53c4e6a79` first), checks and known issues. |
+| N-S2-03 | `TestRealDockerStopStartReportsFailedChecksWithoutTearingDown`, `TestRealDockerStopStartWithAnAppThatExitsReportsEveryCheckFailed` (real Docker, through heavy). |
+| N-RR-02 | `TestStartAdmissionJournalErrorRejectsWithoutRegisteringOrCallingTheController`. |
+
+Open after S3: N-RR-01 (note), N-S2-04 (note), OQ-05 (0.5.6), V-LIVE (master, after install).
+
+## S3 review
+
+Reviewer: Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent (fresh; did not write the code or any earlier review), 9 December 2026. Reviewed the uncommitted diff and the untracked files on `feat/runner-15r` over `1f59c40` against REQ-17 to REQ-19, D-01 to D-18, N-03, N-S2-01, N-S2-03, N-RR-01, N-RR-02 and N-S2-04. The "S3 implementation" section was read as a set of claims and checked against the code, the tests and fresh runs. No product code was changed. No UI is in scope (runner only), so no prototype or browser check applies.
+
+Verdict: **done** for S3. Every in-scope ID is `implemented` and no blocking finding remains. RUNNER-15R is ready for release 0.5.5.
+
+### Per-ID status
+
+| ID | Verdict | Evidence |
+| --- | --- | --- |
+| REQ-17 | implemented | `docker.go:116-119`: `Capability()` lists `deploy, extend, destroy, observe, stop, start`. The daemon allow list (`preview_hosting_capability.go:10-17`) accepts them and refuses duplicates (`validPreviewHostingActions`). Tests: `TestCapability` (exact list) and `TestCapabilityAdvertisesStopAndStartOnce` (each action once, all unique). `TestSignedManifestAdvertisesStopAndStartFromTheDockerController` builds the real Docker controller through `newPreviewHostController`, publishes the manifest, verifies the ECDSA signature against the runner identity (`publishPreviewHostingManifestWith`), decodes the JSON and finds exactly `deploy,extend,destroy,observe,stop,start`. `TestSignedManifestWithoutPreviewHostingAdvertisesNoLifecycleAction` covers a runner without a controller (hosting off), whose manifest has no `preview_hosting` at all. |
+| REQ-18 | implemented | `preview_hosted_lifecycle_command.go:64-70,88-92`: `hostedPreviewLifecycleActionAdvertised` reads the validated `previewHostingCapability()`, the same source as the signed manifest (`daemon.go:778`). Only stop and start are gated, so extend, destroy, deploy and observe always pass. The gate runs after the pause rule and the lease check, and before `PreviewHostByPreviewID` and `hostedPreviewLifecyclePrecheck`. It returns permanent `policy_denied` with `apply=false`, so `finishHostedPreviewLifecycleLocked` journals the result with no host update and no tunnel reset. Start reaches the gate through the same `admitHostedPreviewLifecycleLocked` (`preview_hosted_start_command.go:17`), before `markPreviewHostRunningLocked` and before any start is registered. Ordering is sensible: a paused runner still answers start with `runner_paused` and admits stop, and a lease mismatch keeps its ack rejection. `TestUnadvertisedStopAndStartArePolicyDeniedBeforeThePrecheck` runs 22 subtests (both actions × running, stopped, absent, destroyed, failed, uncertain, destroying, deploying, expired, binding mismatch, no restart plan), each sent twice (the second is a journal replay). Each gives permanent `policy_denied`, never `redeploy_required`, with zero controller calls, host state and run state unchanged, no tunnel reset, and the result journalled. Fake controller default: the default `fakePreviewHostController.Capability()` now advertises stop and start (`preview_deploy_command_test.go:44-51`), but the REQ-18 tests set an explicit capability without them (`capabilityWithoutStopAndStart`) through the `capability` field that `Capability()` returns first. Removing the gate would make the "running" and "stopped" subtests reach the controller and fail, so the default change hides no gap. `TestAdvertisedStopAndStartStillReachTheController` is the positive control. See N-S3-01 on extend. N-03 and N-S2-01 are resolved. |
+| REQ-19 | implemented | Version: `packaging/release-version` and `daemon.Version` are `0.5.5` (`TestSourceVersionIsTheDeclaredReleaseVersion` passes). Every remaining `0.5.4` is intended: the history in `CHANGELOG.md` and `release-0.5.4.md`, and the "deployed by 0.5.4 or earlier" texts. No live version string still says 0.5.4. `CHANGELOG.md` `## v0.5.5` covers stop and start, run state, the restart plan, extend on a stopped preview, and cancellation by expiry, emergency stop and destroy. Its upgrade notes give `redeploy_required` and the app prerequisite: commit `53c4e6a79` (verified: on app `origin/main`). `docs/operations.md#hosted-preview-stop-and-start` was checked against the code: stop and start order, tunnel 503, paused rules, expiry `policy_denied` for start, run state at admission, restart plan, refusals (foreign or missing container → `resource_not_found` and `uncertain`, per `hostedPreviewLifecycleHostUpdate:104-106`), and the unadvertised `policy_denied`. Known limits are OQ-02, OQ-04 and OQ-05. `docs/security.md` matches D-15, D-16 and REQ-16. `docs/configuration.md` says there is no new key. `docs/TESTING.md` lists the five real Docker tests and the leftover checks. `release-0.5.5.md` is complete: app-first ordering; vector pin `ee8eebf8…dc08`; the journal migration only adds the `run_state` and `restart_plan` columns (no journal version gate exists, and 0.5.4's SQL names its columns explicitly, so the downgrade note holds); no new configuration key; the checks run; and known issues OQ-05 (0.5.6), N-RR-01, N-S2-04, OQ-02 and OQ-04. See N-S3-02 and N-S3-03. |
+| N-S2-03 | implemented | `docker_real_start_failure_test.go`. `TestRealDockerStopStartReportsFailedChecksWithoutTearingDown` uses a restart plan with checks `root` (200) and `missing` (404) and a service health command that never passes. The result is `succeeded` / `started` / `RunState running`, with `missing` `failed` and `root` `passed`, sorted, and inside the time window. Every container is `running`, and containers, networks, volumes and the workspace are the same as before the stop. `TestRealDockerStopStartWithAnAppThatExitsReportsEveryCheckFailed`: the app exits with code 3 on start (marker file in the workspace, so the original command and flags are kept). The result is `succeeded` with every check `failed` and `RunState running`; the app container stays `exited`, the gateway and the service are `running`, and nothing is removed. Objects are listed by `PreviewLabels`. Cleanup uses `teardownDetached` and the labelled test image. The reviewer's run passed both; afterwards there were 0 `our-preview-` containers, networks and volumes and 0 runner-15r images. |
+| N-RR-02 | implemented | `TestStartAdmissionJournalErrorRejectsWithoutRegisteringOrCallingTheController` injects a SQLite trigger failure on the `run_state` update at start admission (`markPreviewHostRunningLocked`). It checks: ack `internal_rejection`, 0 controller calls, no event, `previewHostMu` free (`TryLock`), no start registered, host still `deployed`/`stopped`, nothing journalled. With the trigger dropped, the same command then succeeds. Code: `preview_hosted_start_command.go:27-30` unlocks before returning. |
+| S1/S2 regression | no regression | The full `go test -count=1 ./...` passes, including every S1 and S2 daemon, validation, journal, v1 vector and previewhost test. Race tests for daemon and previewhost pass. All S2 real Docker tests pass again: keeps every object, gateway port 32819 then 32820; recover of a stopped preview; foreign container. The vector pin is unchanged at `ee8eebf8…dc08`. |
+
+### Findings
+
+No blocking finding.
+
+Non-blocking notes:
+
+- **N-S3-01 (test name over-claims).** `TestUnadvertisedStopDoesNotBlockExtendOrDestroy` sends only a destroy. Code alone shows that extend is never gated (`hostedPreviewLifecycleActionAdvertised` returns true for every action other than stop and start), but no test sends an extend with a capability that lacks stop and start. When convenient, add an extend case or rename the test.
+- **N-S3-02 (unverifiable claim).** `release-0.5.5.md` says app commit `53c4e6a79` "is already live in production". The reviewer verified only that the commit is on app `origin/main`. Production state cannot be verified from the runner. The master should confirm it before installing 0.5.5, or the sentence should be softened.
+- **N-S3-03 (doc precision).** `docs/security.md` and `docs/operations.md` say an unadvertised stop or start is refused with `policy_denied`. That is true for a runner with preview hosting on. With hosting off there is no controller, and every hosted lifecycle command is acked `unsupported_command` (`preview_hosted_lifecycle_command.go:20-21`, existing behaviour). This is harmless, because such a runner advertises no `preview_hosting` at all.
+- **N-S3-04 (test plan shape).** The failed-check real Docker test gives start a restart plan that differs from the deployed blueprint (an extra `missing` check and a service health command that never passes). This is valid because start reads only the persisted plan, but it is a synthetic plan rather than one produced by deploy.
+
+### Pins and inputs
+
+- `sha256sum api/runner/v1/testdata/hosted_preview_stop_start_v1_vectors.json` = `ee8eebf8297b0419812f8fcf866be2c8fb4367a8e06c1c314747e35cf6a8dc08`. App `53c4e6a79` ("feat(previews): tell people to redeploy when a preview cannot stop or start") is contained in app `origin/main`.
+
+### Commands run by the reviewer
+
+| Command | Outcome |
+| --- | --- |
+| `go build ./...`, `go vet ./...` | pass |
+| `sh scripts/check.sh format names vet` | format, names and vet pass, exit 0 |
+| `go test -count=1 ./...` | exit 0, no FAIL line; the browsermask timing test also passed this time |
+| `go test -count=1 -v -run 'TestUnadvertised\|TestAdvertised\|TestSignedManifest\|TestStartAdmissionJournalError\|TestSourceVersion' ./...` and `-run TestCapability ./internal/previewhost/` | all PASS; 22 REQ-18 subtests |
+| `~/.local/bin/heavy go test -race -count=1 ./internal/daemon/ ./internal/previewhost/` | waited for another worktree's heavy run; daemon `ok` 319.5s, previewhost `ok` 4.0s, no data race |
+| `RUN_PREVIEW_HOST_DOCKER=1 ~/.local/bin/heavy go test -count=1 -v -run 'TestRealDocker' ./internal/previewhost/` | 7 PASS, 1 SKIP (`ClaudeSandboxReachesPreviewIngress` needs `JOB_IMAGE`): failed checks 29.92s, exiting app 22.01s, keeps every object 24.99s, recover 12.84s, foreign 1.17s, job network 8.45s, deploy and destroy 30.40s; `ok` 129.8s |
+| `docker ps -a --filter name=our-preview-`, `docker network ls --filter name=our-preview-`, `docker images --filter label=com.ourplatform.test-image=runner-15r` | 0, 0, 0 left |
 
 ## S1 review
 

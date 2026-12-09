@@ -44,8 +44,10 @@ func (controller *fakePreviewHostController) Capability() v1.PreviewHostingCapab
 	return v1.PreviewHostingCapability{
 		ProtocolVersion: v1.PreviewHostingProtocolVersion,
 		MaxConcurrent:   3,
-		Actions:         []v1.PreviewLifecycleAction{"deploy", v1.PreviewLifecycleExtend, v1.PreviewLifecycleDestroy, "observe"},
-		MaxExtensionMS:  &maxExtension,
+		Actions: []v1.PreviewLifecycleAction{
+			"deploy", v1.PreviewLifecycleExtend, v1.PreviewLifecycleDestroy, "observe", v1.PreviewLifecycleStop, v1.PreviewLifecycleStart,
+		},
+		MaxExtensionMS: &maxExtension,
 	}
 }
 

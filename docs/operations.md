@@ -356,6 +356,59 @@ schema version 2 (offered only to runners that advertise the
 rules digest and approved hosts in the `egress_rules` field of the
 `run_network_policy` event.
 
+## Hosted preview stop and start
+
+From 0.5.5 a runner with preview hosting on advertises `stop` and `start` in
+`preview_hosting.actions` next to `deploy`, `extend`, `destroy` and `observe`.
+The app shows the two actions only for runners that advertise them. There is no
+new configuration key.
+
+- **Stop** runs `docker stop` on the app container, then the service
+  containers in reverse order, then the gateway. Containers, both preview
+  networks, named volumes, the workspace directory and the journal row stay, so
+  the database, files and address survive. The preview's route stays
+  registered, but the edge answers it as unavailable (the app shows 503) and
+  open streams are closed. Stopping a stopped preview succeeds and touches
+  nothing. A paused runner still accepts a stop, because it only reduces
+  activity.
+- **Start** runs `docker start` on the gateway, then on each service followed
+  by its health command, then on the app container, and then probes every app
+  health check through the gateway. Each check is reported as `passed` or
+  `failed`; a check that cannot be reached within the health phase is `failed`,
+  never left out. The app shows "running" only when every check passed and
+  "unhealthy" otherwise. Start never pulls, installs, builds, migrates, seeds
+  or creates a container, network or volume. Starting a running preview
+  re-probes the checks. A paused runner refuses a start with `runner_paused`.
+- **Expiry wins.** Stop and start never move the expiry. An expired preview is
+  destroyed whether it is running or stopped, and a start of an expired preview
+  is refused with `policy_denied`. Emergency stop, expiry and a destroy cancel a
+  start that is still waiting for its checks and then remove the preview.
+- **Run state.** The journal records `run_state` (`running` or `stopped`) next
+  to the host state. A start marks the preview `running` before it touches any
+  container, so the journal never says `stopped` while a container may be
+  running.
+- **Restart plan.** At deploy the runner stores a restart plan with the service
+  names, their health commands and the app health checks; it holds no env value
+  or secret. Previews deployed by 0.5.4 or earlier have no plan, and stop or
+  start of such a preview is refused with `redeploy_required` before any
+  container is touched. The app then asks for a redeploy, after which stop and
+  start work.
+- **Refusals.** A preview that is absent, destroyed, failed or uncertain gives
+  `resource_not_found`; one that is deploying or being destroyed gives a
+  retryable `transient_resource_conflict`; a mismatched binding gives
+  `resource_binding_mismatch`. A container that is missing or carries another
+  runner's or preview's labels is never touched; the preview is marked
+  uncertain so the app's destroy or expiry cleans it up. A runner whose
+  capability does not list `stop` or `start` refuses them with `policy_denied`
+  before any of these checks.
+- **Known limits.** A stopped preview still counts toward `max_concurrent`,
+  because its volumes still use disk and a start must never fail for lack of
+  capacity. The app container's `/tmp` is a tmpfs and is empty after a start;
+  persistent data belongs in a service volume. After a Docker host reboot every
+  preview container is stopped while the journal still says `running`; stop
+  then succeeds and start brings the preview back, but the app is not told
+  about the reboot.
+
 ## Assistant browser
 
 The assistant browser is off by default and runs on Linux only. To offer it to

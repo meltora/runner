@@ -209,6 +209,40 @@ JOB_IMAGE=local/meltora-runner-job:<tag> \
 go test ./internal/previewhost/ -run TestRealDockerClaudeSandboxReachesPreviewIngress -v -count=1
 ```
 
+The hosted preview stop and start tests run under the same
+`RUN_PREVIEW_HOST_DOCKER=1` gate on any Docker daemon. They use only the pinned
+busybox image the other preview tests use and a small service image built
+`FROM` it, labelled `com.ourplatform.test-image=runner-15r` and removed in
+cleanup; nothing else is pulled.
+
+- `TestRealDockerStopStartKeepsEveryObjectAndState` deploys a preview with a
+  service, stops it (every container `exited`; containers, networks, volumes
+  and the workspace kept), extends it while stopped, starts it again (same
+  container ids, same security settings and environment digest, the service's
+  file still there, both checks `passed`, the gateway answers 200 on a possibly
+  new host port), then stops and destroys it and checks that nothing is left.
+- `TestRealDockerStopStartReportsFailedChecksWithoutTearingDown` starts a
+  stopped preview whose restart plan has one check that answers 404 and a
+  service health command that never passes: the start still succeeds with that
+  check `failed`, the other `passed`, and every container running and kept.
+- `TestRealDockerStopStartWithAnAppThatExitsReportsEveryCheckFailed` makes the
+  app container exit as soon as it is started again: every check is `failed`,
+  the app container stays (exited), and nothing is removed.
+- `TestRealDockerRecoverRemovesAStoppedPreview` removes a stopped preview the
+  way expiry and the reaper do.
+- `TestRealDockerStopAndStartNeverTouchAForeignContainer` checks that a
+  container with the preview's name but foreign labels is never stopped or
+  started.
+
+```sh
+RUN_PREVIEW_HOST_DOCKER=1 \
+go test ./internal/previewhost/ -run 'TestRealDocker(StopStart|Recover|StopAndStart)' -v -count=1
+docker ps -a --filter name=our-preview-
+docker images --filter label=com.ourplatform.test-image=runner-15r
+```
+
+The last two commands must list nothing after the run.
+
 `TestImageStoreResolvesALocallyBuiltImageByDigest` records how each image store
 names a locally built image. It builds a throwaway `FROM scratch` image with one
 small file and no network, tagged `meltora-runner-classic-probe:<random>` with a

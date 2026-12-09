@@ -873,7 +873,9 @@ preview hosting together with direct isolation make `configure` save nothing
 and make `start` and `doctor` refuse the configuration. `configure` prints
 `Preview hosting: on` or `off`, `meltora-runner status` shows the setting and why it
 is off, and `doctor` reports it as the `preview-hosting` check. Changing it needs
-a restart.
+a restart. With preview hosting on, the runner also lets the app stop and start
+a hosted preview; there is no separate key for it (see
+[operations.md](operations.md#hosted-preview-stop-and-start)).
 
 Preview blueprint drafts are also a host decision. Add
 

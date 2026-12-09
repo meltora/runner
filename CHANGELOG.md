@@ -1,5 +1,40 @@
 # Changelog
 
+## v0.5.5
+
+### Added
+
+- Hosted preview stop and start. A runner with preview hosting on advertises
+  `stop` and `start` in `preview_hosting.actions`, so the app can stop a
+  hosted preview to free CPU and memory and start it again later. Stop runs
+  `docker stop` on the app, the services and the gateway and keeps every
+  container, network, volume, the workspace and the address; the edge answers
+  a stopped preview as unavailable. Start runs `docker start` in deploy order,
+  waits for each service's health command and reports every app health check
+  as `passed` or `failed`, so the app shows "running" only when all of them
+  passed. Neither action pulls, builds, creates containers or moves the
+  expiry. Stop also runs while the runner is paused; start does not.
+- The journal records each hosted preview's run state (`running` or
+  `stopped`) and, at deploy, a restart plan with the service names, their
+  health commands and the app health checks. The plan holds no env value or
+  secret. The columns are added in place on an existing journal.
+
+### Changed
+
+- `extend` now also works on a stopped preview; it checks that the preview's
+  containers exist instead of that the app container is running.
+- Expiry, emergency stop and destroy cancel a start that is still waiting for
+  its checks and then remove the preview, stopped or not.
+
+### Upgrade notes
+
+- Previews deployed by 0.5.4 or earlier have no restart plan. Stop or start of
+  such a preview is refused with `redeploy_required` before any container is
+  touched, and the app asks for a redeploy. A redeploy on 0.5.5 stores the
+  plan.
+- The app must already understand `redeploy_required` (app release with
+  commit 53c4e6a79 or later) before this runner is installed.
+
 ## v0.5.4
 
 ### Added

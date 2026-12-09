@@ -438,6 +438,29 @@ and returns a suggested preview blueprint. Nothing from the repository runs:
   dropped or turned into `needs_human`, never sent.
 - Results carry a closed failure code and no Git output, URL or credential.
 
+## Hosted preview stop and start
+
+Stop and start (0.5.5) add no privilege, mount, port, network, environment
+variable, image or credential:
+
+- They run only `docker stop` and `docker start`. Each container name is
+  derived from the runner ID, the preview ID and the restart plan's service
+  names, then inspected. The call addresses the inspected container ID, and
+  only after the container's runner and preview labels match. A container with
+  a matching name and foreign labels is never touched.
+- Containers keep the flags they were created with (`--cap-drop ALL`,
+  `no-new-privileges`, the pids limit, the read-only app root and its tmpfs,
+  mounts and networks); start never creates or recreates anything.
+- The restart plan stored at deploy holds service names, health commands and
+  app health checks only, never an env value, generated secret or secret
+  reference.
+- Results travel in the existing mTLS envelope and repeat the command's
+  authority, operation and binding digests. A start reports only check ids,
+  `passed` or `failed`, and times. No log line, journal row or result carries
+  env values.
+- The runner refuses a stop or start its signed capability does not advertise
+  with `policy_denied` before it reads the preview's state.
+
 ## Assistant browser
 
 The assistant browser (`assistant_browser.enabled`, Linux only) runs Chromium

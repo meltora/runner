@@ -759,16 +759,31 @@ func TestCapability(t *testing.T) {
 		*capability.MaxExtensionMS != uint64((48*time.Hour).Milliseconds()) {
 		t.Fatalf("capability = %+v", capability)
 	}
-	want := []v1.PreviewLifecycleAction{"deploy", v1.PreviewLifecycleExtend, v1.PreviewLifecycleDestroy, "observe"}
+	want := []v1.PreviewLifecycleAction{
+		"deploy", v1.PreviewLifecycleExtend, v1.PreviewLifecycleDestroy, "observe", v1.PreviewLifecycleStop, v1.PreviewLifecycleStart,
+	}
 	if !slices.Equal(capability.Actions, want) {
 		t.Fatalf("actions = %v", capability.Actions)
 	}
 }
 
-func TestCapabilityDoesNotAdvertiseStopOrStartYet(t *testing.T) {
+func TestCapabilityAdvertisesStopAndStartOnce(t *testing.T) {
 	capability := newHarness(t).build().Capability()
-	if slices.Contains(capability.Actions, v1.PreviewLifecycleStop) || slices.Contains(capability.Actions, v1.PreviewLifecycleStart) {
-		t.Fatalf("actions = %v", capability.Actions)
+	for _, action := range []v1.PreviewLifecycleAction{v1.PreviewLifecycleStop, v1.PreviewLifecycleStart} {
+		count := 0
+		for _, advertised := range capability.Actions {
+			if advertised == action {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Fatalf("%s advertised %d times in %v", action, count, capability.Actions)
+		}
+	}
+	unique := slices.Clone(capability.Actions)
+	slices.Sort(unique)
+	if len(slices.Compact(unique)) != len(capability.Actions) {
+		t.Fatalf("actions are not unique: %v", capability.Actions)
 	}
 }
 

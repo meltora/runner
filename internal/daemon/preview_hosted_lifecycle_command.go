@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	v1 "github.com/example/app-runner/api/runner/v1"
@@ -60,6 +61,14 @@ func (d *Daemon) executeHostedPreviewLifecycle(
 	return d.finishHostedPreviewLifecycleLocked(ctx, commandMessageID, operation, host, apply, result)
 }
 
+func (d *Daemon) hostedPreviewLifecycleActionAdvertised(action v1.PreviewLifecycleAction) bool {
+	if action != v1.PreviewLifecycleStop && action != v1.PreviewLifecycleStart {
+		return true
+	}
+	capability := d.previewHostingCapability()
+	return capability != nil && slices.Contains(capability.Actions, action)
+}
+
 func hostedPreviewLifecycleRunsWhilePaused(action v1.PreviewLifecycleAction) bool {
 	return action == v1.PreviewLifecycleDestroy || action == v1.PreviewLifecycleStop
 }
@@ -75,6 +84,11 @@ func (d *Daemon) admitHostedPreviewLifecycleLocked(
 	if !operation.LeaseExpiresAt.After(now) ||
 		(operation.Action == v1.PreviewLifecycleExtend && !operation.CurrentEffectiveExpiresAt.After(now)) {
 		return journal.PreviewHost{}, v1.PreviewLifecycleResultOutcome{}, false, rejectCommand(v1.CommandAckReasonLeaseRejected, nil)
+	}
+	if !d.hostedPreviewLifecycleActionAdvertised(operation.Action) {
+		return journal.PreviewHost{}, v1.PreviewLifecycleResultOutcome{
+			Kind: v1.PreviewLifecyclePermanent, Code: v1.PreviewLifecyclePolicyDenied,
+		}, false, nil
 	}
 	host, found, err := d.journal.PreviewHostByPreviewID(ctx, operation.PreviewID)
 	if err != nil {

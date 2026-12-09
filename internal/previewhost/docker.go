@@ -115,6 +115,7 @@ func (d *Docker) Capability() v1.PreviewHostingCapability {
 		MaxConcurrent:   d.cfg.MaxConcurrent,
 		Actions: []v1.PreviewLifecycleAction{
 			"deploy", v1.PreviewLifecycleExtend, v1.PreviewLifecycleDestroy, "observe",
+			v1.PreviewLifecycleStop, v1.PreviewLifecycleStart,
 		},
 		MaxExtensionMS: &maxExtension,
 	}
