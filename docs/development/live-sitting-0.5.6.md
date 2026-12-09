@@ -41,7 +41,20 @@ Results go into this file under "Results", one subsection per version.
 
 1. [OWNER] Check that the runner page shows no running job.
 2. [OWNER] `sudo install -o root -g root -m 0755 /home/omar/.local/bin/herdr /usr/local/bin/herdr`
-3. [OWNER] From a runner checkout: `sudo sh packaging/install.sh --no-auto-update --version 0.5.6 <runner> <updater>`. The worker gives the exact paths.
+3. [OWNER] Install the 0.5.6 build. The worker built it from `dcdc6e7` with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath`, the production channel and the `https://app.meltora.dev` control plane. `meltora-runner version` prints platform trust roots `844b93fc45ba87e3c714cb7bd8498661acd61b08e760aecc0d255f3d2b5bce74`.
+
+   ```sh
+   cd ~/.cache/meltora-runner-builds/0.5.6
+   sha256sum meltora-runner meltora-runner-updater
+   # ec1c38fa4ed19e451cb14ccb2f825f69bd9cbb994d38429cf7bfea366cdf688c  meltora-runner
+   # 88318ba89ba1a28767c5b27c73bad5b671b0125cf905868a0764fc290e1e3c22  meltora-runner-updater
+   cd "/home/omar/Code/Automated Development/app-runner.worktrees/runner-056"
+   sudo sh packaging/install.sh --no-auto-update --version 0.5.6 \
+     /home/omar/.cache/meltora-runner-builds/0.5.6/meltora-runner \
+     /home/omar/.cache/meltora-runner-builds/0.5.6/meltora-runner-updater
+   ```
+
+   Stop if either sum differs. The installer writes `/opt/meltora-runner/versions/0.5.6/`.
 4. [OWNER] Run `sudoedit /var/lib/meltora-runner/state/runner.local.yaml` and add:
 
    ```yaml
@@ -63,6 +76,7 @@ Results go into this file under "Results", one subsection per version.
    - `/run/meltora-runner-herdr` is a 0770 folder holding two sockets at 0660, owned `meltora-runner:meltora-runner-viewers`;
    - the journal shows `supervisor: herdr` (H2);
    - the runner page shows the runner online, the job network verified and job slots of 3 or more.
+9. [OWNER] Open the test project bound to this runner, then Settings > Preview blueprint. Check that a version shows as Approved and that the project configuration includes it. If no version is approved, approve the proposed one there, or note that the sitting starts with a blueprint draft. Prod has the preview edge settings (`PREVIEW_PUBLIC_BASE_DOMAIN`, edge port, token and cookie keys), so hosted previews get a public edge host. The worker could not read the project's blueprint state, because it does not sign in to prod.
 
 ## v0.5.3: setup-token jobs, parallel slots, herdr
 
