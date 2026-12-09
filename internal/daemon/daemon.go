@@ -138,6 +138,7 @@ type Daemon struct {
 	previewHostReapMu                                     sync.Mutex
 	previewHostEmergencyGeneration                        uint64
 	previewHostDeployCancels                              map[string]context.CancelFunc
+	previewHostStarts                                     map[string]*previewHostStart
 	previewHostSweeping                                   map[string]struct{}
 	previewHostRecovering                                 map[string]uint64
 	previewHostWake                                       chan struct{}
@@ -1493,7 +1494,7 @@ func (d *Daemon) executeCommand(ctx context.Context, env v1.Envelope, cmd v1.Com
 		}
 		return d.executePreviewObservation(ctx, env.ID, *cmd.PreviewObservation)
 	case v1.CmdPreviewLifecycle:
-		if d.Paused() && (!cmd.PreviewLifecycle.Hosted() || cmd.PreviewLifecycle.Action != v1.PreviewLifecycleDestroy) {
+		if d.Paused() && (!cmd.PreviewLifecycle.Hosted() || !hostedPreviewLifecycleRunsWhilePaused(cmd.PreviewLifecycle.Action)) {
 			return rejectCommand(v1.CommandAckReasonRunnerPaused, nil)
 		}
 		return d.executePreviewLifecycle(ctx, env.ID, *cmd.PreviewLifecycle)

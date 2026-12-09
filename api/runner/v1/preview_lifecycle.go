@@ -219,6 +219,7 @@ const (
 	PreviewLifecyclePolicyDenied              PreviewLifecycleErrorCode = "policy_denied"
 	PreviewLifecycleControllerTimeout         PreviewLifecycleErrorCode = "controller_timeout"
 	PreviewLifecycleReceiptUnavailable        PreviewLifecycleErrorCode = "receipt_unavailable"
+	PreviewLifecycleRedeployRequired          PreviewLifecycleErrorCode = "redeploy_required"
 )
 
 type PreviewLifecycleResourceKind string

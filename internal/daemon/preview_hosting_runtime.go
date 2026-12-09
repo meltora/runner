@@ -97,6 +97,9 @@ func (d *Daemon) previewHostInFlightLocked(idempotencyKey string) bool {
 	if _, deploying := d.previewHostDeployCancels[idempotencyKey]; deploying {
 		return true
 	}
+	if d.previewHostStartingLocked(idempotencyKey) {
+		return true
+	}
 	_, recovering := d.previewHostRecovering[idempotencyKey]
 	return recovering
 }
@@ -241,7 +244,11 @@ func (d *Daemon) markPreviewHostsDestroyingLocked(
 	}
 	var errs []error
 	for _, host := range hosts {
-		if d.previewHostInFlightLocked(host.IdempotencyKey) || !selected(host) {
+		if !selected(host) {
+			continue
+		}
+		d.cancelPreviewHostStartLocked(host.IdempotencyKey)
+		if d.previewHostInFlightLocked(host.IdempotencyKey) {
 			continue
 		}
 		update := journal.PreviewHostUpdate{
@@ -373,6 +380,9 @@ func (d *Daemon) finishPreviewHostDestroy(ctx context.Context, host journal.Prev
 		return d.journal.UpdatePreviewHost(ctx, journal.PreviewHostUpdate{
 			IdempotencyKey: host.IdempotencyKey, State: journal.PreviewHostDestroyed,
 		})
+	}
+	if err := d.awaitPreviewHostStart(ctx, host.IdempotencyKey); err != nil {
+		return err
 	}
 	recoverErr := d.previewHostController.Recover(ctx, host)
 	if recoverErr != nil && ctx.Err() != nil {

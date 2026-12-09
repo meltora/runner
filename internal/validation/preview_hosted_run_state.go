@@ -17,6 +17,17 @@ func previewLifecycleActionAllowed(action v1.PreviewLifecycleAction, hosted bool
 	return false
 }
 
+func previewHostedRedeployRequired(action v1.PreviewLifecycleAction, outcome v1.PreviewLifecycleResultOutcome) error {
+	if action != v1.PreviewLifecycleStop && action != v1.PreviewLifecycleStart {
+		return fmt.Errorf("redeploy_required is only valid for stop and start results")
+	}
+	if outcome.Kind != v1.PreviewLifecyclePermanent || outcome.RetryAfterMS != nil ||
+		outcome.ControllerReceiptDigest != "" || outcome.ResourceBindingDigest != "" || outcome.ResourceState != nil {
+		return fmt.Errorf("redeploy_required preview lifecycle outcome is invalid")
+	}
+	return nil
+}
+
 func previewHostedRunResourceState(
 	action v1.PreviewLifecycleAction,
 	state v1.PreviewLifecycleResourceState,

@@ -35,7 +35,7 @@ func (r previewTunnelResolver) Resolve(ctx context.Context, request previewtunne
 	if subtle.ConstantTimeCompare([]byte(host.PreviewKey), []byte(request.PreviewKey)) != 1 {
 		return "", false
 	}
-	if host.State != journal.PreviewHostDeployed || !host.ExpiresAt.After(r.now()) {
+	if host.State != journal.PreviewHostDeployed || host.RunState == journal.PreviewHostStopped || !host.ExpiresAt.After(r.now()) {
 		return "", false
 	}
 	address, err := r.ingress.IngressAddress(ctx, request.PreviewID)

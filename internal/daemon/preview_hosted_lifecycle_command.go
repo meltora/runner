@@ -33,43 +33,81 @@ func (d *Daemon) executeHostedPreviewLifecycle(
 	if found {
 		return d.replayHostedPreviewLifecycle(ctx, operation, stored)
 	}
+	if operation.Action == v1.PreviewLifecycleStart {
+		return d.startHostedPreview(ctx, commandMessageID, operation)
+	}
 	d.previewHostMu.Lock()
 	defer d.previewHostMu.Unlock()
-	if d.Paused() && operation.Action != v1.PreviewLifecycleDestroy {
-		return rejectCommand(v1.CommandAckReasonRunnerPaused, nil)
-	}
-	now := time.Now()
-	if !operation.LeaseExpiresAt.After(now) ||
-		(operation.Action == v1.PreviewLifecycleExtend && !operation.CurrentEffectiveExpiresAt.After(now)) {
-		return rejectCommand(v1.CommandAckReasonLeaseRejected, nil)
-	}
-	host, found, err := d.journal.PreviewHostByPreviewID(ctx, operation.PreviewID)
-	if err != nil {
-		return rejectCommand(v1.CommandAckReasonInternalRejection, err)
-	}
-	outcome, apply, err := hostedPreviewLifecyclePrecheck(operation, host, found)
+	host, outcome, apply, err := d.admitHostedPreviewLifecycleLocked(ctx, operation)
 	if err != nil {
 		return err
 	}
-	if apply && d.previewHostInFlightLocked(host.IdempotencyKey) {
-		outcome, apply = v1.PreviewLifecycleResultOutcome{
-			Kind: v1.PreviewLifecycleRetryable, Code: v1.PreviewLifecycleTransientResourceConflict,
-		}, false
-	}
+	result := previewhost.LifecycleResult{Outcome: outcome}
 	if apply {
 		destroying := operation.Action == v1.PreviewLifecycleDestroy
 		if destroying {
 			d.resetPreviewTunnel(operation.PreviewID)
 		}
 		lifecycleCtx, cancel := context.WithDeadline(ctx, d.previewHostDeadline(operation.LeaseExpiresAt))
-		outcome = d.previewHostController.ApplyLifecycle(lifecycleCtx, previewhost.LifecycleRequest{
+		result = d.previewHostController.ApplyLifecycle(lifecycleCtx, previewhost.LifecycleRequest{
 			Operation: operation, Host: host,
-		}).Outcome
+		})
 		cancel()
 		if destroying {
 			d.resetPreviewTunnel(operation.PreviewID)
 		}
 	}
+	return d.finishHostedPreviewLifecycleLocked(ctx, commandMessageID, operation, host, apply, result)
+}
+
+func hostedPreviewLifecycleRunsWhilePaused(action v1.PreviewLifecycleAction) bool {
+	return action == v1.PreviewLifecycleDestroy || action == v1.PreviewLifecycleStop
+}
+
+func (d *Daemon) admitHostedPreviewLifecycleLocked(
+	ctx context.Context,
+	operation v1.PreviewLifecycleOperation,
+) (journal.PreviewHost, v1.PreviewLifecycleResultOutcome, bool, error) {
+	if d.Paused() && !hostedPreviewLifecycleRunsWhilePaused(operation.Action) {
+		return journal.PreviewHost{}, v1.PreviewLifecycleResultOutcome{}, false, rejectCommand(v1.CommandAckReasonRunnerPaused, nil)
+	}
+	now := time.Now()
+	if !operation.LeaseExpiresAt.After(now) ||
+		(operation.Action == v1.PreviewLifecycleExtend && !operation.CurrentEffectiveExpiresAt.After(now)) {
+		return journal.PreviewHost{}, v1.PreviewLifecycleResultOutcome{}, false, rejectCommand(v1.CommandAckReasonLeaseRejected, nil)
+	}
+	host, found, err := d.journal.PreviewHostByPreviewID(ctx, operation.PreviewID)
+	if err != nil {
+		return journal.PreviewHost{}, v1.PreviewLifecycleResultOutcome{}, false, rejectCommand(v1.CommandAckReasonInternalRejection, err)
+	}
+	outcome, apply := hostedPreviewLifecyclePrecheck(operation, host, found, d.previewHostNow())
+	if apply && operation.Action == v1.PreviewLifecycleDestroy {
+		if start := d.cancelPreviewHostStartLocked(host.IdempotencyKey); start != nil {
+			select {
+			case <-start.settled:
+			case <-ctx.Done():
+				return host, v1.PreviewLifecycleResultOutcome{}, false, rejectCommand(v1.CommandAckReasonInternalRejection, ctx.Err())
+			}
+		}
+	}
+	starting := found && operation.Action != v1.PreviewLifecycleDestroy && d.previewHostStartingLocked(host.IdempotencyKey)
+	if starting || (apply && d.previewHostInFlightLocked(host.IdempotencyKey)) {
+		return host, v1.PreviewLifecycleResultOutcome{
+			Kind: v1.PreviewLifecycleRetryable, Code: v1.PreviewLifecycleTransientResourceConflict,
+		}, false, nil
+	}
+	return host, outcome, apply, nil
+}
+
+func (d *Daemon) finishHostedPreviewLifecycleLocked(
+	ctx context.Context,
+	commandMessageID string,
+	operation v1.PreviewLifecycleOperation,
+	host journal.PreviewHost,
+	apply bool,
+	result previewhost.LifecycleResult,
+) error {
+	outcome := result.Outcome
 	observedAt := time.Now().UTC().Truncate(time.Millisecond)
 	if observedAt.After(operation.LeaseExpiresAt) {
 		observedAt = operation.LeaseExpiresAt
@@ -111,7 +149,7 @@ func (d *Daemon) executeHostedPreviewLifecycle(
 		}
 		var update *journal.PreviewHostUpdate
 		if apply {
-			update = hostedPreviewLifecycleHostUpdate(operation, host, event.Outcome)
+			update = hostedPreviewLifecycleHostUpdate(operation, host, event.Outcome, result.RunState)
 		}
 		record := journal.PreviewHostedLifecycleResult{
 			IdempotencyKey: operation.IdempotencyKey, OperationDigest: operation.OperationDigest,
@@ -120,8 +158,11 @@ func (d *Daemon) executeHostedPreviewLifecycle(
 		if _, _, err := d.journal.RecordPreviewHostedLifecycleResult(ctx, record, update); err != nil {
 			return rejectCommand(v1.CommandAckReasonInternalRejection, err)
 		}
+		if update != nil && update.RunState == journal.PreviewHostStopped {
+			d.resetPreviewTunnel(operation.PreviewID)
+		}
 	}
-	_, err = d.sendEventWithStableID(ctx, eventID, event)
+	_, err := d.sendEventWithStableID(ctx, eventID, event)
 	return err
 }
 
@@ -142,77 +183,6 @@ func (d *Daemon) replayHostedPreviewLifecycle(
 	}
 	_, err := d.sendEventWithStableID(ctx, stored.EventID, event)
 	return err
-}
-
-func hostedPreviewLifecyclePrecheck(
-	operation v1.PreviewLifecycleOperation,
-	host journal.PreviewHost,
-	found bool,
-) (v1.PreviewLifecycleResultOutcome, bool, error) {
-	absent := !found || host.State == journal.PreviewHostDestroyed || host.State == journal.PreviewHostFailed
-	if absent {
-		if operation.Action == v1.PreviewLifecycleDestroy {
-			return v1.PreviewLifecycleResultOutcome{
-				Kind: v1.PreviewLifecycleSucceeded,
-				ResourceState: &v1.PreviewLifecycleResourceState{
-					Kind: v1.PreviewLifecycleResourceDestroyed, Disposition: v1.PreviewLifecycleAlreadyAbsent,
-				},
-			}, false, nil
-		}
-		return v1.PreviewLifecycleResultOutcome{Kind: v1.PreviewLifecyclePermanent, Code: v1.PreviewLifecycleResourceNotFound}, false, nil
-	}
-	if !hostedPreviewHostBindingMatches(operation, host) {
-		return v1.PreviewLifecycleResultOutcome{
-			Kind: v1.PreviewLifecyclePermanent, Code: v1.PreviewLifecycleResourceBindingMismatch,
-		}, false, nil
-	}
-	switch host.State {
-	case journal.PreviewHostDeployed:
-		if operation.Action == v1.PreviewLifecycleExtend && !operation.CurrentEffectiveExpiresAt.Equal(host.ExpiresAt) {
-			return v1.PreviewLifecycleResultOutcome{
-				Kind: v1.PreviewLifecyclePermanent, Code: v1.PreviewLifecycleResourceBindingMismatch,
-			}, false, nil
-		}
-		return v1.PreviewLifecycleResultOutcome{}, true, nil
-	case journal.PreviewHostUncertain:
-		if operation.Action == v1.PreviewLifecycleDestroy {
-			return v1.PreviewLifecycleResultOutcome{}, true, nil
-		}
-		return v1.PreviewLifecycleResultOutcome{Kind: v1.PreviewLifecyclePermanent, Code: v1.PreviewLifecycleResourceNotFound}, false, nil
-	}
-	return v1.PreviewLifecycleResultOutcome{
-		Kind: v1.PreviewLifecycleRetryable, Code: v1.PreviewLifecycleTransientResourceConflict,
-	}, false, nil
-}
-
-func hostedPreviewHostBindingMatches(operation v1.PreviewLifecycleOperation, host journal.PreviewHost) bool {
-	return host.PreviewKey == operation.PreviewKey && host.OrganizationID == operation.OrganizationID &&
-		host.ProjectID == operation.ProjectID && host.BlueprintID == operation.Blueprint.BlueprintID &&
-		host.BlueprintVersion == operation.Blueprint.Version && host.BlueprintDigest == operation.Blueprint.Digest &&
-		host.ExecutionManifestID == operation.ExecutionManifestID &&
-		host.ExecutionManifestDigest == operation.ExecutionManifestDigest &&
-		host.CommitSetDigest == operation.CommitSetDigest &&
-		host.OriginalExpiresAt.Equal(operation.OriginalExpiresAt)
-}
-
-func hostedPreviewLifecycleHostUpdate(
-	operation v1.PreviewLifecycleOperation,
-	host journal.PreviewHost,
-	outcome v1.PreviewLifecycleResultOutcome,
-) *journal.PreviewHostUpdate {
-	update := journal.PreviewHostUpdate{IdempotencyKey: host.IdempotencyKey}
-	switch {
-	case outcome.Kind == v1.PreviewLifecycleSucceeded && operation.Action == v1.PreviewLifecycleDestroy:
-		update.State = journal.PreviewHostDestroyed
-	case outcome.Kind == v1.PreviewLifecycleSucceeded && operation.Action == v1.PreviewLifecycleExtend:
-		update.State = host.State
-		update.ExpiresAt = outcome.ResourceState.ExpiresAt
-	case outcome.Kind == v1.PreviewLifecycleUncertain && operation.Action == v1.PreviewLifecycleDestroy:
-		update.State = journal.PreviewHostUncertain
-	default:
-		return nil
-	}
-	return &update
 }
 
 func (d *Daemon) previewLifecycleKeyStart(idempotencyKey string) bool {

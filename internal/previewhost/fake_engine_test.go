@@ -35,6 +35,8 @@ type fakeEngine struct {
 	sticky     bool
 	hostPort   int
 	stopped    map[string]bool
+	inspectErr error
+	runStateFn func(ctx context.Context, event string) error
 	listErr    error
 	version    string
 	versionErr error

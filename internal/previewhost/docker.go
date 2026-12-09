@@ -440,37 +440,44 @@ func allPassed(results []v1.PreviewObservationCheck) bool {
 func (d *Docker) probe(ctx context.Context, port int, checks []v1.PreviewBlueprintHealthCheckV1) ([]v1.PreviewObservationCheck, bool) {
 	results := make([]v1.PreviewObservationCheck, 0, len(checks))
 	for _, check := range checks {
-		if !strings.HasPrefix(check.Path, "/") || strings.HasPrefix(check.Path, "//") {
+		result, complete := d.probeCheck(ctx, port, check)
+		if !complete {
 			return nil, false
 		}
-		target := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), Path: check.Path}
-		requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		started := time.Now()
-		request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, target.String(), nil)
-		if err != nil || request.URL.Hostname() != "127.0.0.1" {
-			cancel()
-			return nil, false
-		}
-		response, err := d.client.Do(request)
-		elapsed := time.Since(started).Milliseconds()
-		cancel()
-		if err != nil {
-			return nil, false
-		}
-		_ = response.Body.Close()
-		if response.StatusCode < 100 || response.StatusCode > 599 {
-			return nil, false
-		}
-		status := v1.PreviewObservationCheckFailed
-		if response.StatusCode == check.ExpectedStatus {
-			status = v1.PreviewObservationCheckPassed
-		}
-		results = append(results, v1.PreviewObservationCheck{
-			CheckID: check.ID, Status: status, HTTPStatus: response.StatusCode,
-			DurationMS: uint64(min(max(elapsed, 0), maxCheckDuration)),
-		})
+		results = append(results, result)
 	}
 	return results, true
+}
+
+func (d *Docker) probeCheck(ctx context.Context, port int, check v1.PreviewBlueprintHealthCheckV1) (v1.PreviewObservationCheck, bool) {
+	if !strings.HasPrefix(check.Path, "/") || strings.HasPrefix(check.Path, "//") {
+		return v1.PreviewObservationCheck{}, false
+	}
+	target := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), Path: check.Path}
+	requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	started := time.Now()
+	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, target.String(), nil)
+	if err != nil || request.URL.Hostname() != "127.0.0.1" {
+		return v1.PreviewObservationCheck{}, false
+	}
+	response, err := d.client.Do(request)
+	elapsed := time.Since(started).Milliseconds()
+	if err != nil {
+		return v1.PreviewObservationCheck{}, false
+	}
+	_ = response.Body.Close()
+	if response.StatusCode < 100 || response.StatusCode > 599 {
+		return v1.PreviewObservationCheck{}, false
+	}
+	status := v1.PreviewObservationCheckFailed
+	if response.StatusCode == check.ExpectedStatus {
+		status = v1.PreviewObservationCheckPassed
+	}
+	return v1.PreviewObservationCheck{
+		CheckID: check.ID, Status: status, HTTPStatus: response.StatusCode,
+		DurationMS: uint64(min(max(elapsed, 0), maxCheckDuration)),
+	}, true
 }
 
 func (d *Docker) ApplyLifecycle(ctx context.Context, request LifecycleRequest) LifecycleResult {
@@ -480,6 +487,10 @@ func (d *Docker) ApplyLifecycle(ctx context.Context, request LifecycleRequest) L
 		return LifecycleResult{Outcome: d.extend(ctx, operation)}
 	case v1.PreviewLifecycleDestroy:
 		return LifecycleResult{Outcome: d.destroy(ctx, operation.PreviewID)}
+	case v1.PreviewLifecycleStop:
+		return d.stopPreview(ctx, request.Host)
+	case v1.PreviewLifecycleStart:
+		return d.startPreview(ctx, request.Host)
 	}
 	return LifecycleResult{Outcome: v1.PreviewLifecycleResultOutcome{Kind: v1.PreviewLifecyclePermanent, Code: v1.PreviewLifecyclePolicyDenied}}
 }
@@ -499,12 +510,8 @@ func (d *Docker) extend(ctx context.Context, operation v1.PreviewLifecycleOperat
 	if objects.Empty() {
 		return v1.PreviewLifecycleResultOutcome{Kind: v1.PreviewLifecyclePermanent, Code: v1.PreviewLifecycleResourceNotFound}
 	}
-	running, err := d.engine.Running(ctx, d.appName(operation.PreviewID))
-	if err != nil {
-		return v1.PreviewLifecycleResultOutcome{Kind: v1.PreviewLifecycleRetryable, Code: v1.PreviewLifecycleControllerUnavailable}
-	}
-	if !running {
-		return v1.PreviewLifecycleResultOutcome{Kind: v1.PreviewLifecyclePermanent, Code: v1.PreviewLifecycleResourceNotFound}
+	if _, failure := d.ownedContainer(ctx, operation.PreviewID, d.appName(operation.PreviewID)); failure != nil {
+		return *failure
 	}
 	blueprint := operation.Blueprint
 	expiresAt := *operation.DesiredExpiresAt

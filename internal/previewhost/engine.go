@@ -88,6 +88,9 @@ type Engine interface {
 	RunOnce(ctx context.Context, spec ContainerSpec) (string, error)
 	Exec(ctx context.Context, container string, command []string) (string, error)
 	Running(ctx context.Context, container string) (bool, error)
+	InspectContainer(ctx context.Context, name string) (ContainerState, error)
+	StopContainer(ctx context.Context, id string) error
+	StartContainer(ctx context.Context, id string) error
 	HostPort(ctx context.Context, container string, port int) (int, error)
 	Logs(ctx context.Context, container string) (string, error)
 	List(ctx context.Context, labels map[string]string) (Objects, error)

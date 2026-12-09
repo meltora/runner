@@ -13,7 +13,7 @@ import (
 
 const (
 	hostedPreviewStopStartVectorsPath    = "testdata/hosted_preview_stop_start_v1_vectors.json"
-	hostedPreviewStopStartVectorsSHA256  = "b7452761cb7df60f9c89fe8ce3153b5f2979919484469a650f878f0889ae3589"
+	hostedPreviewStopStartVectorsSHA256  = "ee8eebf8297b0419812f8fcf866be2c8fb4367a8e06c1c314747e35cf6a8dc08"
 	hostedPreviewStoppedReceiptPin       = "19ecd3b8bbc93459471eae8b561f2d975791d14337920e2314d0b467ad7f2021"
 	hostedPreviewStartedPassedReceiptPin = "b1ecec23b557731de79559c88816af9c13942f05b78908745a4926a0576274f2"
 	hostedPreviewStartedFailedReceiptPin = "7350b4870224148f749661df0b39dbe4c752fbb58fd9614f9dcdd851bb342c3e"
@@ -39,6 +39,8 @@ type hostedPreviewStopStartVectorFile struct {
 	StartRequest           hostedPreviewStopStartRequestVector `json:"start-request"`
 	StartResultPassed      hostedPreviewStopStartResultVector  `json:"start-result-passed"`
 	StartResultFailedCheck hostedPreviewStopStartResultVector  `json:"start-result-failed-check"`
+	StopRedeployRequired   hostedPreviewStopStartResultVector  `json:"stop-result-redeploy-required"`
+	StartRedeployRequired  hostedPreviewStopStartResultVector  `json:"start-result-redeploy-required"`
 }
 
 func readHostedPreviewStopStartVectors(t *testing.T) (hostedPreviewStopStartVectorFile, []byte) {
@@ -270,5 +272,38 @@ func TestHostedPreviewReceiptDigestPinsForTheVectorOperations(t *testing.T) {
 		if pin.got != pin.want {
 			t.Fatalf("%s receipt = %s, pinned %s", name, pin.got, pin.want)
 		}
+	}
+}
+
+func TestHostedPreviewRedeployRequiredVectorsDecodeAsPermanentOutcomes(t *testing.T) {
+	file, _ := readHostedPreviewStopStartVectors(t)
+	cases := map[string]struct {
+		raw    json.RawMessage
+		action PreviewLifecycleAction
+	}{
+		"stop-result-redeploy-required":  {file.StopRedeployRequired.Event, PreviewLifecycleStop},
+		"start-result-redeploy-required": {file.StartRedeployRequired.Event, PreviewLifecycleStart},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if len(tc.raw) == 0 {
+				t.Fatal("vector is missing")
+			}
+			var event PreviewLifecycleResultEvent
+			if err := json.Unmarshal(tc.raw, &event); err != nil {
+				t.Fatal(err)
+			}
+			if event.Action != tc.action || event.Outcome.Kind != PreviewLifecyclePermanent ||
+				event.Outcome.Code != PreviewLifecycleRedeployRequired || event.Outcome.ResourceState != nil {
+				t.Fatalf("event action=%q outcome=%+v", event.Action, event.Outcome)
+			}
+			reencoded, err := json.Marshal(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := jsonObjectShape(t, reencoded), jsonObjectShape(t, tc.raw); !bytes.Equal(got, want) {
+				t.Fatalf("re-encoded shape %s, want %s", got, want)
+			}
+		})
 	}
 }

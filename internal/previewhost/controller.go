@@ -25,7 +25,9 @@ type LifecycleRequest struct {
 }
 
 type LifecycleResult struct {
-	Outcome v1.PreviewLifecycleResultOutcome
+	Outcome       v1.PreviewLifecycleResultOutcome
+	RunState      journal.PreviewHostRunState
+	NoStartIssued bool
 }
 
 type Controller interface {

@@ -131,19 +131,21 @@ func TestPreviewTunnelResolverAdmitsOnlyDeployedLiveOwnedHosts(t *testing.T) {
 		ingressErr error
 		ok         bool
 	}{
-		"unknown preview":   {fakeTunnelHosts{}, request, nil, false},
-		"journal error":     {fakeTunnelHosts{host: deployed, found: true, err: errors.New("journal down")}, request, nil, false},
-		"wrong key":         {fakeTunnelHosts{host: deployed, found: true}, previewtunnel.OpenRequest{PreviewID: "preview-a", PreviewKey: strings.Repeat("x", 26)}, nil, false},
-		"key prefix":        {fakeTunnelHosts{host: deployed, found: true}, previewtunnel.OpenRequest{PreviewID: "preview-a", PreviewKey: key[:25]}, nil, false},
-		"other preview":     {fakeTunnelHosts{host: deployed, found: true}, previewtunnel.OpenRequest{PreviewID: "preview-b", PreviewKey: key}, nil, false},
-		"deploying":         {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.State = journal.PreviewHostDeploying }), found: true}, request, nil, false},
-		"destroying":        {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.State = journal.PreviewHostDestroying }), found: true}, request, nil, false},
-		"destroyed":         {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.State = journal.PreviewHostDestroyed }), found: true}, request, nil, false},
-		"uncertain":         {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.State = journal.PreviewHostUncertain }), found: true}, request, nil, false},
-		"expired":           {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.ExpiresAt = now.Add(-time.Second) }), found: true}, request, nil, false},
-		"expires right now": {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.ExpiresAt = now }), found: true}, request, nil, false},
-		"ingress unknown":   {fakeTunnelHosts{host: deployed, found: true}, request, errors.New("no gateway"), false},
-		"deployed and live": {fakeTunnelHosts{host: deployed, found: true}, request, nil, true},
+		"unknown preview":    {fakeTunnelHosts{}, request, nil, false},
+		"journal error":      {fakeTunnelHosts{host: deployed, found: true, err: errors.New("journal down")}, request, nil, false},
+		"wrong key":          {fakeTunnelHosts{host: deployed, found: true}, previewtunnel.OpenRequest{PreviewID: "preview-a", PreviewKey: strings.Repeat("x", 26)}, nil, false},
+		"key prefix":         {fakeTunnelHosts{host: deployed, found: true}, previewtunnel.OpenRequest{PreviewID: "preview-a", PreviewKey: key[:25]}, nil, false},
+		"other preview":      {fakeTunnelHosts{host: deployed, found: true}, previewtunnel.OpenRequest{PreviewID: "preview-b", PreviewKey: key}, nil, false},
+		"deploying":          {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.State = journal.PreviewHostDeploying }), found: true}, request, nil, false},
+		"destroying":         {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.State = journal.PreviewHostDestroying }), found: true}, request, nil, false},
+		"destroyed":          {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.State = journal.PreviewHostDestroyed }), found: true}, request, nil, false},
+		"uncertain":          {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.State = journal.PreviewHostUncertain }), found: true}, request, nil, false},
+		"expired":            {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.ExpiresAt = now.Add(-time.Second) }), found: true}, request, nil, false},
+		"expires right now":  {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.ExpiresAt = now }), found: true}, request, nil, false},
+		"stopped":            {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.RunState = journal.PreviewHostStopped }), found: true}, request, nil, false},
+		"explicitly running": {fakeTunnelHosts{host: with(func(h *journal.PreviewHost) { h.RunState = journal.PreviewHostRunning }), found: true}, request, nil, true},
+		"ingress unknown":    {fakeTunnelHosts{host: deployed, found: true}, request, errors.New("no gateway"), false},
+		"deployed and live":  {fakeTunnelHosts{host: deployed, found: true}, request, nil, true},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -6,15 +6,15 @@
 | --- | --- |
 | ID | RUNNER-15R `runner-15r` |
 | Kind | feature (runner half of app feature 15; three slices S1 to S3) |
-| Status | S1 done (REQ-01 to REQ-06 verified by fresh review, 9 December 2026); S2 and S3 not started. |
+| Status | S1 done (REQ-01 to REQ-06 verified by fresh review, 9 December 2026); S2 done (REQ-07 to REQ-16 verified by a fresh re-review after repair 1, 9 December 2026; see "S2 re-review"); S3 not started. |
 | Risk | critical. Stop and start change the run state of untrusted customer containers on the customer's host, start reports readiness the app turns into a user-visible "running" state, and a start that holds the preview host lock could delay an emergency stop. |
 | Complexity | standard. One new pair of lifecycle actions on an existing, verified lifecycle path (`preview_hosted_lifecycle_command.go`, 235 lines; `previewhost/docker.go`, 622 lines), two new engine calls, one new journal column pair, and real Docker tests. |
 | Parent scope | App `docs/development/org-assistants-preview-leases.md` (REQ-12 protocol, D-02 to D-05, D-11, master decisions of 2 December 2026, the 15-R scope line and the V-LIVE row). 15a and 15b app sides `done` (verified 2 December 2026). Runner `docs/development/runner-16r.md` section "14-R and 15-R" (measured estimate: 1 to 2 slices, standard, critical). |
 | Product sources | App `PRODUCT.md` through the app record above: customer-owned execution, previews private by default, isolation baseline (no new privileges, forced cleanup), expiry always wins, DAT-02 (runner-reported data is untrusted and bound by digests). App ADRs `docs/adr/0027-independent-preview-observation.md` and `docs/adr/0050-runner-hosted-preview-controller.md`. |
 | Planner | Opus 5.5 (`claude-opus-5-5`), `develop-planner` subagent, 9 December 2026 |
-| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, S1 on 9 December 2026 (see "S1 implementation") |
-| Reviewer | Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent, S1 verdict `done` on 9 December 2026 (see "S1 review") |
-| Repair attempt | 0 |
+| Implementer | Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, S1 and S2 on 9 December 2026 (see "S1 implementation" and "S2 implementation") |
+| Reviewer | Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent, S1 verdict `done`, S2 verdict `changes_requested`, and S2 re-review verdict `done` after repair 1, all on 9 December 2026 (see "S1 review", "S2 review" and "S2 re-review") |
+| Repair attempt | 1 (S2, F-01) |
 | Updated | 9 December 2026 |
 | Baseline | Runner worktree `app-runner.worktrees/runner-15r`, branch `feat/runner-15r`, created from `feat/runner-16r` at `b93426d` (0.5.4 code; `packaging/release-version` and `internal/daemon.Version` are `0.5.4`, not tagged yet). App repository read only at `63e0d0baa` (`app/.worktrees/gitlab-integration`). |
 | Release | 0.5.5, its own release after 0.5.4 (coordinator instruction, 9 December 2026; D-01) |
@@ -61,18 +61,18 @@ Out of scope:
 ## Decisions
 
 - **D-01 Release.** 0.5.5, its own release after 0.5.4. S3 bumps `packaging/release-version`, `internal/daemon.Version` and adds a `## v0.5.5` CHANGELOG section. No tag is created by any slice.
-- **D-02 Frozen app inputs.** The app vectors `hosted-preview-stop-start-v1-vectors.json` are copied byte for byte to `api/runner/v1/testdata/hosted_preview_stop_start_v1_vectors.json` and pinned by SHA-256 `b7452761cb7df60f9c89fe8ce3153b5f2979919484469a650f878f0889ae3589` in a test. The runner must reproduce `stop-request` and `start-request` operation and command digests (stop `120b5637…`, `b89072f1…`; start `768231ee…`, `8919b17a…`; binding `fa602278…`; commit set `e830a1a3…`) and accept all three result events with its own validator. A mismatch is fixed by asking the app owner, never by editing the copy.
+- **D-02 Frozen app inputs.** The app vectors `hosted-preview-stop-start-v1-vectors.json` are copied byte for byte to `api/runner/v1/testdata/hosted_preview_stop_start_v1_vectors.json` and pinned by SHA-256 `ee8eebf8297b0419812f8fcf866be2c8fb4367a8e06c1c314747e35cf6a8dc08` in a test (app `origin/main` 53c4e6a79, which appended the two `redeploy_required` vectors; S1 pinned the earlier `b7452761…3589`). The runner must reproduce `stop-request` and `start-request` operation and command digests (stop `120b5637…`, `b89072f1…`; start `768231ee…`, `8919b17a…`; binding `fa602278…`; commit set `e830a1a3…`) and accept all three result events with its own validator. A mismatch is fixed by asking the app owner, never by editing the copy.
 - **D-03 Wire shape.** New constants `PreviewLifecycleStop = "stop"`, `PreviewLifecycleStart = "start"`, resource kinds `PreviewLifecycleResourceStopped = "stopped"`, `PreviewLifecycleResourceStarted = "started"`, and `Checks []PreviewLifecycleStartCheck` (`check_id`, `status` `passed|failed`, `observed_at`) on `PreviewLifecycleResourceState`, omitted when empty. Stop and start operations carry no `desired_expires_at`; a request that carries one is invalid. A succeeded stop has `resource_state {kind:"stopped"}` with no other field. A succeeded start has `{kind:"started", checks:[1..32]}` with no blueprint, commit set or expiry. A failed check is still outcome `succeeded` with that check's status `failed` (app vector `start-result-failed-check`).
 - **D-04 Start checks.** The runner reports one entry per health check in the persisted restart plan, sorted by `check_id`, ids unique, 1 to 32 entries (the blueprint caps checks at 16, so 32 is never reached). Every entry has `observed_at` after the time the runner received the command and no later than the result `observed_at`; the result `observed_at` is no later than `lease_expires_at`. A check that could not be probed (transport error, timeout, no host port) is reported as `failed` with the time the runner gave up on it; it is never omitted, so the app sees `failed`, not `missing`. The app's start readiness (every required id present and `passed` inside the window from operation `issuedAt` to result `observed_at`) then decides running versus unhealthy.
 - **D-05 Receipt digest.** `PreviewHostedLifecycleReceiptDigest` gains the two new kinds: `disposition` stays the empty string, `expires_at` is absent, and for `started` the canonical object also carries `checks` (the reported array, in order). Stop's receipt is the existing formula with `resource_kind:"stopped"`. The app treats the receipt as opaque (its vectors use a placeholder), so this binds the runner's own journal replay.
 - **D-06 Restart plan.** At deploy time the runner persists a restart plan on the preview host row (new nullable JSON column `restart_plan`, schema version 1): ordered service container names with their health command, interval and retries as used by `waitForService`; and the app health checks (id, path, expected status). It holds no env values and no secrets. The plan is validated on read; an unreadable or absent plan makes stop and start refuse with the permanent failure code `redeploy_required` (master decision, 9 December 2026; the app shows it as "redeploy") before touching any container, so a preview deployed by 0.5.4 or earlier can never be stranded in a stopped state (OQ-01). `redeploy_required` is S2 work: the code does not exist in the runner or the frozen S1 vectors yet (D-18).
-- **D-07 Run state.** New journal column `run_state` on `preview_hosts`, values `running` (default for every existing and newly deployed row) and `stopped`. It is meaningful only while `State == deployed`. A stop sets `stopped` before the result is published; a start sets `running` when all containers are started, before probing, whatever the check outcome.
+- **D-07 Run state.** New journal column `run_state` on `preview_hosts`, values `running` (default for every existing and newly deployed row) and `stopped`. It is meaningful only while `State == deployed`. A stop sets `stopped` before the result is published. A start writes `running` at admission, under `previewHostMu` in the same critical section that registers the in-flight start, before any container is touched. The previous run state is restored only when the controller proves it issued no `docker start` (plan or inspect failure, `resource_not_found`, `redeploy_required`), also for a retryable outcome, as a host update without journalling the result. Once any `docker start` was issued, the final update with the result leaves `running` whatever the outcome or the checks say. Invariant: `stopped` in the journal implies that no preview container was started since the stop; the opposite inconsistency (`running` while containers are stopped, as after a reboot, OQ-05, or a clamped stop, N-S2-04) is harmless because stop skips exited containers. Startup reconcile keeps a deployed, unexpired row whatever its run state (repair 1 for F-01, 9 December 2026).
 - **D-08 Stop order and effect.** Stop runs `docker stop` (graceful, bounded by the teardown timeout) on the app container, then service containers in reverse plan order, then the gateway. Containers, networks, named volumes, the workspace directory and the journal row stay. The tunnel route for the preview stays registered but the resolver answers it as unavailable while `run_state == stopped`, and `resetPreviewTunnel` closes open streams at stop. Stop of an already stopped preview succeeds with `stopped` and touches nothing. Stop is allowed while the runner is paused and during a workflow emergency stop (it only reduces activity; the app also allows it then).
 - **D-09 Start order and effect.** Start runs `docker start` on the gateway, then each service in plan order followed by its exec health wait (bounded by the services phase timeout), then the app container, then probes every check through the gateway host port (bounded by the health phase timeout, at the configured health interval, until every check passed or the window ends). Start of a running preview re-runs the probes and reports fresh checks (idempotent desired-state command; the app allows start from `uncertain`). Start never pulls, installs, builds, migrates or seeds, and never creates or recreates a container, network or volume.
 - **D-10 Start refusals (runner side).** Paused runner: `runner_paused` (unchanged rule). Host absent, `destroyed` or `failed`: permanent `resource_not_found`. Host `destroying` or `deploying`: retryable `transient_resource_conflict`. Host `uncertain`: permanent `resource_not_found` (only destroy applies, unchanged rule). Host expired (`ExpiresAt` not after now): permanent `policy_denied`, and the expiry loop destroys it. Binding mismatch: permanent `resource_binding_mismatch`. Container missing for a host that is `deployed`: permanent `resource_not_found` and the host is marked `uncertain` so expiry or the app's destroy cleans it.
 - **D-11 Concurrency.** Only one hosted lifecycle action runs per preview at a time. Stop holds `previewHostMu` for its whole apply (bounded by the teardown timeout, like destroy). Start takes `previewHostMu` only to check and mark the preview in flight (a cancel function registered with the same mechanism deploy uses through `previewHostInFlightLocked`) and to write the final journal update; it does not hold it during the services and health windows. Emergency stop and the expiry loop cancel an in-flight start and then destroy; the cancelled start publishes no `succeeded` result (its outcome is the existing uncertain `controller_timeout` or the cancel path's outcome, and the destroy result supersedes it on the app). A stop, extend or destroy that arrives while a start is in flight for the same preview gets retryable `transient_resource_conflict`, except destroy, which cancels the start and proceeds.
 - **D-12 Extend on a stopped preview.** `extend` checks that the preview's containers exist (any state), not that the app container is running. Expiry is the only lifecycle clock (app rule); stop and start never change `ExpiresAt`.
-- **D-13 Capability.** `stop` and `start` are added to the `previewHostingActions` allow list in S1 but advertised by `Docker.Capability()` only in S3, after the real Docker tests pass. Until S3, a runner that receives either action refuses it with permanent `policy_denied` from the controller default (the app never sends it, D-14).
+- **D-13 Capability.** `stop` and `start` are added to the `previewHostingActions` allow list in S1 but advertised by `Docker.Capability()` only in S3, after the real Docker tests pass. In S1 a runner that received either action refused it with permanent `policy_denied` from the controller default. From S2 that interim refusal ends: `Docker.ApplyLifecycle` runs stop and start although they are not advertised yet (I-S2-14; the app never sends an unadvertised action, D-14, and no release ships between S2 and S3). S3 REQ-18 refuses an unadvertised stop or start with permanent `policy_denied` before `hostedPreviewLifecyclePrecheck`, so the refusal holds for every host state, which also resolves N-03 (amended for N-S2-01).
 - **D-14 App never sends unadvertised actions.** This is app behaviour (eligibility returns `runner_action_unsupported`); the runner adds the defensive refusal in D-13 and a test that a runner without the advertisement refuses both actions without touching containers.
 - **D-15 Signed readiness.** Results travel in the mTLS-authenticated envelope from the runner certificate and repeat the command authority, operation, command and resource binding digests unchanged; check observations are inside that event. The capability manifest stays signed. No new channel, key or credential is introduced.
 - **D-16 No new privileges.** Stop and start use only `docker stop` and `docker start` on containers labelled for this runner and preview, through the existing engine and Docker CLI. No new capability, mount, port, network, environment variable or image is added; containers keep the flags they were created with.
@@ -87,7 +87,7 @@ IDs are stable. Status values: `todo`, `review_ready`, `done` (set only by a ver
 
 | ID | Requirement and observable scenario | Status |
 | --- | --- | --- |
-| REQ-01 | The pinned copy of the app vectors exists at `api/runner/v1/testdata/hosted_preview_stop_start_v1_vectors.json` and a test fails if its SHA-256 is not `b7452761…89`. Given `stop-request` and `start-request` inputs, the runner's digest functions reproduce the expected operation, command, resource binding and commit set digests exactly. | done |
+| REQ-01 | The pinned copy of the app vectors exists at `api/runner/v1/testdata/hosted_preview_stop_start_v1_vectors.json` and a test fails if its SHA-256 is not `ee8eebf8…dc08` (S2 re-pin per D-18; S1 verified `b7452761…89`). Given `stop-request` and `start-request` inputs, the runner's digest functions reproduce the expected operation, command, resource binding and commit set digests exactly. | done |
 | REQ-02 | `stop` and `start` hosted operations validate: each built from the vector input passes `validation.PreviewHostedLifecycleOperation`; the same operation with `desired_expires_at` set, an unknown action, or a job (non-hosted) envelope with `stop` or `start` is refused with the existing invalid-operation outcome. | done |
 | REQ-03 | Result validation: `stop-result-succeeded`, `start-result-passed` and `start-result-failed-check` pass `validation.PreviewHostedLifecycleResultEvent`. Refused: stop with checks; stop with kind `started`; start with kind `stopped` or `active`; start with 0 or 33 checks; duplicate `check_id`; a check id not matching `^[a-z][a-z0-9-]{0,63}$`; status other than `passed` or `failed`; a check `observed_at` after the result `observed_at`; result `observed_at` after `lease_expires_at`; started state carrying blueprint, commit set or `expires_at`. | done |
 | REQ-04 | The receipt digest for `stopped` and `started` follows D-05; a test fixes both digests for the vector operations, and two starts with different check statuses produce different digests. | done |
@@ -98,16 +98,16 @@ IDs are stable. Status values: `todo`, `review_ready`, `done` (set only by a ver
 
 | ID | Requirement and observable scenario | Status |
 | --- | --- | --- |
-| REQ-07 | Stop of a running deployed preview: the app, services and gateway containers are stopped in D-08 order; containers, both networks, named volumes, the workspace directory and the journal row remain; `run_state` becomes `stopped`; result outcome `succeeded` with `resource_state {kind:"stopped"}`, the binding digest and the receipt digest. Real Docker: after stop, `docker ps -a` still lists every container with status exited, `docker volume ls` and `docker network ls` still list the preview's objects. | todo |
-| REQ-08 | While stopped the tunnel resolver keeps the route but refuses to connect it (the edge sees the preview as unavailable, which the app shows as 503); streams open at the time of stop are closed. After a successful start with all checks passed, the same preview key routes again (edge 200) even if the gateway's host port changed. | todo |
-| REQ-09 | Start of a stopped preview: gateway, services (each with its exec health wait) and app container are started in D-09 order, the same container IDs as before the stop (no container is created), then every check is probed; the result is `succeeded` with `{kind:"started", checks}` sorted by id, one entry per plan check, each `observed_at` inside the D-04 window. Real Docker: a database service keeps a row written before the stop, and the app's generated secret env value is unchanged (compared by digest in the test, never printed). | todo |
-| REQ-10 | Failed check: when a check returns a status other than its expected status for the whole health window, or the probe has a transport error, the start result is still `succeeded` with that check `failed` and the others as observed; `run_state` is `running`; nothing is torn down. A start where the app container exits immediately reports every check `failed`. | todo |
-| REQ-11 | Start refusals per D-10, each with no container touched: paused runner `runner_paused`; absent, destroyed or failed host `resource_not_found`; uncertain host `resource_not_found`; destroying or deploying host retryable `transient_resource_conflict`; expired host `policy_denied`; binding mismatch `resource_binding_mismatch`; host without a restart plan permanent `redeploy_required`. Stop refusals: absent, destroyed, failed or uncertain host `resource_not_found`; destroying or deploying retryable; binding mismatch; no restart plan permanent `redeploy_required`. Stop is not refused while paused. | todo |
-| REQ-12 | Idempotency: the same command delivered twice returns the journalled result byte for byte without touching Docker; the same idempotency key with a different operation digest gets `command_conflict`; stop of a stopped preview succeeds without a Docker call; start of a running preview re-probes and succeeds with fresh checks. Retryable outcomes are not journalled. | todo |
-| REQ-13 | Concurrency per D-11: while a start is in its health window (a fake engine blocks the probe), (a) an emergency stop completes within its normal bound, cancels the start and destroys the preview; (b) the expiry loop does the same for an expired preview; (c) a hosted destroy cancels the start and destroys; (d) a stop or extend for the same preview gets retryable `transient_resource_conflict`; (e) a lifecycle action on a different preview proceeds. The cancelled start publishes no `succeeded` result. Run with `-race` through `heavy`. | todo |
-| REQ-14 | Extend of a stopped preview succeeds with the existing `active` resource state and new expiry, and leaves `run_state` `stopped`; extend of a preview whose containers are gone still returns `resource_not_found`. Expiry and the app's destroy of a stopped preview remove every container, network, volume and the workspace (real Docker). | todo |
-| REQ-15 | Failure and recovery: Docker CLI unavailable during stop or start gives retryable `controller_unavailable` and leaves `run_state` unchanged; a stop that stops some containers and then fails returns retryable and a retried stop finishes; a container missing on start marks the host `uncertain` and returns `resource_not_found`; a runner restart in the middle of a start (journal says `running`, containers partly started) is recovered by the existing `Recover` path without losing the row, and the next start or destroy works. A controller answer later than the lease is clamped as today (uncertain `controller_timeout`). | todo |
-| REQ-16 | Security: stop and start invoke only `docker stop` and `docker start` on container names derived from `ResourcePrefix(runnerID, previewID)` and verified to carry this runner's and preview's labels; a container with a matching name but foreign labels is not touched (`resource_not_found`). After start, `docker inspect` shows the same `CapDrop`, `SecurityOpt`, `ReadonlyRootfs`, pids limit, mounts and networks as before the stop. No log line, journal row or result contains env values or the restart plan's paths beyond check ids. | todo |
+| REQ-07 | Stop of a running deployed preview: the app, services and gateway containers are stopped in D-08 order; containers, both networks, named volumes, the workspace directory and the journal row remain; `run_state` becomes `stopped`; result outcome `succeeded` with `resource_state {kind:"stopped"}`, the binding digest and the receipt digest. Real Docker: after stop, `docker ps -a` still lists every container with status exited, `docker volume ls` and `docker network ls` still list the preview's objects. | done |
+| REQ-08 | While stopped the tunnel resolver keeps the route but refuses to connect it (the edge sees the preview as unavailable, which the app shows as 503); streams open at the time of stop are closed. After a successful start with all checks passed, the same preview key routes again (edge 200) even if the gateway's host port changed. | done |
+| REQ-09 | Start of a stopped preview: gateway, services (each with its exec health wait) and app container are started in D-09 order, the same container IDs as before the stop (no container is created), then every check is probed; the result is `succeeded` with `{kind:"started", checks}` sorted by id, one entry per plan check, each `observed_at` inside the D-04 window. Real Docker: a database service keeps a row written before the stop, and the app's generated secret env value is unchanged (compared by digest in the test, never printed). | done |
+| REQ-10 | Failed check: when a check returns a status other than its expected status for the whole health window, or the probe has a transport error, the start result is still `succeeded` with that check `failed` and the others as observed; `run_state` is `running`; nothing is torn down. A start where the app container exits immediately reports every check `failed`. | done |
+| REQ-11 | Start refusals per D-10, each with no container touched: paused runner `runner_paused`; absent, destroyed or failed host `resource_not_found`; uncertain host `resource_not_found`; destroying or deploying host retryable `transient_resource_conflict`; expired host `policy_denied`; binding mismatch `resource_binding_mismatch`; host without a restart plan permanent `redeploy_required`. Stop refusals: absent, destroyed, failed or uncertain host `resource_not_found`; destroying or deploying retryable; binding mismatch; no restart plan permanent `redeploy_required`. Stop is not refused while paused. | done |
+| REQ-12 | Idempotency: the same command delivered twice returns the journalled result byte for byte without touching Docker; the same idempotency key with a different operation digest gets `command_conflict`; stop of a stopped preview succeeds without a Docker call; start of a running preview re-probes and succeeds with fresh checks. Retryable outcomes are not journalled. | done |
+| REQ-13 | Concurrency per D-11: while a start is in its health window (a fake engine blocks the probe), (a) an emergency stop completes within its normal bound, cancels the start and destroys the preview; (b) the expiry loop does the same for an expired preview; (c) a hosted destroy cancels the start and destroys; (d) a stop or extend for the same preview gets retryable `transient_resource_conflict`; (e) a lifecycle action on a different preview proceeds. The cancelled start publishes no `succeeded` result. Run with `-race` through `heavy`. | done |
+| REQ-14 | Extend of a stopped preview succeeds with the existing `active` resource state and new expiry, and leaves `run_state` `stopped`; extend of a preview whose containers are gone still returns `resource_not_found`. Expiry and the app's destroy of a stopped preview remove every container, network, volume and the workspace (real Docker). | done |
+| REQ-15 | Failure and recovery: Docker CLI unavailable during stop or start gives retryable `controller_unavailable` and leaves `run_state` unchanged; a stop that stops some containers and then fails returns retryable and a retried stop finishes; a container missing on start marks the host `uncertain` and returns `resource_not_found`; a runner restart in the middle of a start (journal says `running`, containers partly started) is recovered by the existing `Recover` path without losing the row, and the next start or destroy works. A controller answer later than the lease is clamped as today (uncertain `controller_timeout`). | done |
+| REQ-16 | Security: stop and start invoke only `docker stop` and `docker start` on container names derived from `ResourcePrefix(runnerID, previewID)` and verified to carry this runner's and preview's labels; a container with a matching name but foreign labels is not touched (`resource_not_found`). After start, `docker inspect` shows the same `CapDrop`, `SecurityOpt`, `ReadonlyRootfs`, pids limit, mounts and networks as before the stop. No log line, journal row or result contains env values or the restart plan's paths beyond check ids. | done |
 
 ### S3: advertise, docs, release
 
@@ -123,7 +123,7 @@ Accessibility: no runner UI is added; the app's UI for stop and start is covered
 
 | Input | Path in app (read only) | Pin |
 | --- | --- | --- |
-| Stop and start vectors | `src/server/previews/hosting/test-support/hosted-preview-stop-start-v1-vectors.json` (generator `hosted-preview-stop-start-v1-vectors.ts`, `pnpm previews:hosting-vectors`) | SHA-256 `b7452761cb7df60f9c89fe8ce3153b5f2979919484469a650f878f0889ae3589` |
+| Stop and start vectors | `src/server/previews/hosting/test-support/hosted-preview-stop-start-v1-vectors.json` (generator `hosted-preview-stop-start-v1-vectors.ts`, `pnpm previews:hosting-vectors`) | SHA-256 `ee8eebf8297b0419812f8fcf866be2c8fb4367a8e06c1c314747e35cf6a8dc08` at app `origin/main` 53c4e6a79 (S1: `b7452761…3589`) |
 | Capability actions | `src/server/runner-protocol/v1/capabilities/preview-hosting-capability.schema.ts` (`PREVIEW_HOSTING_ACTIONS`, unique) | read at `63e0d0baa` |
 | Operation and result schemas | `src/server/runner-protocol/v1/preview-lifecycle/hosted-preview-lifecycle-operation.schema.ts`, `events/hosted-preview-run-resource-state.schema.ts`, `events/hosted-preview-lifecycle-result-event.schema.ts` (`EXPECTED_RUN_RESOURCE_KIND`, `refineResultWithinLease`) | read at `63e0d0baa` |
 | Readiness rule | `src/server/previews/hosting/policies/hosted-preview-start-checks.ts` | read at `63e0d0baa` |
@@ -284,6 +284,330 @@ Full checks:
   - `internal/validation/preview_restart_plan_test.go`;
   - `internal/daemon/preview_deploy_restart_plan_test.go` covers a plan stored at deployed with no env keys or values, and no plan for failed, uncertain or emergency-stopped deploys.
 - REQ-06: `internal/daemon/preview_hosting_capability_test.go` and `internal/previewhost/docker_test.go`.
+
+## S2 implementation
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, 9 December 2026. Changes are uncommitted in `app-runner.worktrees/runner-15r` on `feat/runner-15r` (HEAD `7272dca`, S1 committed). Stop and start are not advertised (S3, D-13).
+
+### Execution notes
+
+- N-05 and D-18: the app vectors were re-copied byte for byte from app `origin/main` 53c4e6a79 ("tell people to redeploy when a preview cannot stop or start"). The new pin is `ee8eebf8…dc08`. It was re-checked at the end of S2 with `git show origin/main:src/server/previews/hosting/test-support/hosted-preview-stop-start-v1-vectors.json | sha256sum`, which still matches. The app's local main checkout file still hashes to `b7452761…`, because that checkout has not pulled 53c4e6a79. The app worktree `preview-redeploy-required` no longer exists. `redeploy_required` is accepted only as a permanent outcome of a hosted stop or start.
+- N-01: every check `observed_at` and the result `observed_at` are truncated to milliseconds.
+- N-02: the stricter check id rule is kept.
+- N-04 and REQ-11: a paused runner now admits a hosted stop as well as a hosted destroy, both in the `daemon.go` dispatch guard and in the lifecycle admission. Start, extend and deploy are still refused with `runner_paused`.
+- REQ-07 and REQ-08: `Docker.ApplyLifecycle` stops the app, then services in reverse plan order, then the gateway. Containers that are already exited are skipped. The daemon journals `run_state stopped`, then calls `resetPreviewTunnel`. The tunnel resolver refuses a host whose `RunState` is `stopped` and routes again after a start journals `running`.
+- REQ-09 and REQ-10: start starts the gateway, then each service followed by its exec health wait, then the app. It then probes every plan check through a freshly read gateway host port until all checks pass or the window ends, and reports them sorted by id. A failing or unreachable check is `failed`, never omitted. A start never creates a container.
+- REQ-11: `hostedPreviewLifecyclePrecheck` handles stop and start in this order: host state, binding, expiry (start only, `policy_denied`), and restart plan (`ParseRestartPlan` failure gives `redeploy_required`). All of these run before any controller call. The controller checks the plan again before any engine call.
+- REQ-12: stop of a stopped host succeeds with `{kind:"stopped"}`, makes no controller call and is journalled. Start of a running host re-probes.
+- REQ-13: see I-S2-08 to I-S2-11.
+- REQ-14: extend checks that the containers exist in any state. Expiry, emergency stop and app destroy of a stopped preview use the existing teardown.
+- REQ-15: a Docker CLI failure gives retryable `controller_unavailable`. A missing container gives permanent `resource_not_found` and the host becomes `uncertain`. A runner restart mid-start leaves the journal `running` (written at start admission since repair 1); startup reconcile keeps the deployed, unexpired row and does not call `Recover` for it, and the next stop, start or destroy works on it.
+- REQ-16: every stop and start addresses a container by the id returned from `docker inspect` of the derived name, after its runner and preview labels match. A foreign-labelled container with the derived name gives `resource_not_found` and is not touched.
+
+### Implementation decisions
+
+- **I-S2-01** `docker inspect` uses a JSON array format (`[{{json .Id}},{{json .Config.Labels}},{{json .State.Running}}]`), so labels and state cannot be confused by any character in a value.
+- **I-S2-02** `docker stop` and `docker start` receive only the inspected container id, never a name. A name swapped between inspect and the call therefore cannot redirect the call.
+- **I-S2-03** The start health window ends 2 seconds before the command deadline, so the result is published inside the lease. A service that never becomes healthy within the services phase does not refuse the start; the checks then report the real state (OQ-03).
+- **I-S2-04** (rewritten in repair 1 for F-01; the original deviation from D-07 is withdrawn.) `run_state running` is written before any container is touched: at start admission, under `previewHostMu`, in the same critical section that registers the in-flight start. It is restored to the previous value only when the controller reports `NoStartIssued` (plan or inspect failure, foreign or missing container, `redeploy_required`) and the outcome is not `succeeded`; for a retryable outcome that restore is a host update without journalling the result. Once any `docker start` was issued the final update leaves `running` whatever the outcome or checks say. A start cancelled by destroy, emergency stop or expiry makes no host update; the destroy owns the row. Startup reconcile keeps a deployed, unexpired row whatever its run state.
+- **I-S2-05** Retryable outcomes are never journalled, so a retry is executed afresh (REQ-12).
+- **I-S2-06** A missing container on stop or start gives permanent `resource_not_found`, and the host update marks the host `uncertain` (D-10).
+- **I-S2-07** Stop is bounded by the teardown timeout and the lease deadline. A stop that hits its own teardown timeout while the command context is still live is retryable `controller_unavailable` (`engineFailure` reads the parent context), and the retry finishes the stop. Only a cancelled or expired command context gives uncertain `controller_timeout` (clarified for N-S2-02).
+- **I-S2-08** In-flight starts are tracked in `Daemon.previewHostStarts` (new `preview_host_start.go`). A cancelled entry stays in the map until the start finishes, so a reaper or destroy can wait on its `settled` channel. In-flight checks ignore cancelled entries.
+- **I-S2-09** Start holds `previewHostMu` only to admit and register, and again to finish. A start whose entry was cancelled publishes uncertain `controller_timeout` and writes no host update, so no `succeeded` result follows a cancel.
+- **I-S2-10** A hosted destroy cancels an in-flight start and waits for its `settled` while holding `previewHostMu`. This cannot deadlock, because the start closes `settled` before it takes the lock again. Emergency stop and expiry cancel inside `markPreviewHostsDestroyingLocked`, and `finishPreviewHostDestroy` waits for `settled` before `Recover`.
+- **I-S2-11** A stop or extend during an in-flight start gets `transient_resource_conflict` even when the journal says the host is already stopped.
+- **I-S2-12** The start expiry check uses `previewHostNow()` and comes before the plan check.
+- **I-S2-13** The real Docker test builds a small local service image `FROM` the busybox digest the existing real tests already use, labelled `com.ourplatform.test-image=runner-15r` and removed in cleanup. No new image is pulled. The "database row" of REQ-09 is a file written into the service container's writable layer before the stop; the test checks it is still there after the start.
+- **I-S2-14** Stop and start reach `Docker.ApplyLifecycle` but `Capability()` still does not list them. The defensive REQ-18 refusal is S3.
+
+### Changed files
+
+- `api/runner/v1/testdata/hosted_preview_stop_start_v1_vectors.json`: re-copied (`ee8eebf8…dc08`).
+- `api/runner/v1/hosted_preview_stop_start_vectors_test.go`: new pin and the two `redeploy_required` vectors.
+- `api/runner/v1/preview_lifecycle.go`: `PreviewLifecycleRedeployRequired`.
+- `internal/validation/preview_deploy.go`, `preview_hosted_run_state.go`, `preview_hosted_stop_start_test.go`: `redeploy_required` only for a permanent hosted stop or start.
+- `internal/previewhost/controller.go`: `LifecycleResult.RunState`.
+- `internal/previewhost/engine.go`: `InspectContainer`, `StopContainer`, `StartContainer`.
+- `internal/previewhost/docker.go`: stop and start dispatch; extend accepts a stopped app.
+- `internal/previewhost/docker_cli_run_state.go` and `_test.go` (new): Docker CLI inspect, stop and start.
+- `internal/previewhost/docker_run_state.go` and `_test.go` (new): stop, start, label check and checks.
+- `internal/previewhost/fake_engine_test.go`, `fake_engine_run_state_test.go` (new), `docker_test.go`: the fake engine's run state.
+- `internal/previewhost/docker_real_stop_start_test.go` (new): real Docker tests.
+- `internal/daemon/daemon.go`: `previewHostStarts` and the pause rule.
+- `internal/daemon/preview_hosted_lifecycle_command.go`: admit, apply and finish.
+- `internal/daemon/preview_hosted_lifecycle_precheck.go` (new): precheck, binding check and host update.
+- `internal/daemon/preview_hosted_start_command.go` (new): the unlocked start.
+- `internal/daemon/preview_host_start.go` (new): in-flight start registry.
+- `internal/daemon/preview_hosting_runtime.go`: start counts as in flight; emergency stop and expiry cancel it and wait.
+- `internal/daemon/preview_tunnel.go` and `_test.go`: stopped hosts do not resolve.
+- `internal/daemon/preview_hosted_stop_start_test_support_test.go`, `preview_hosted_stop_start_command_test.go`, `preview_hosted_start_concurrency_test.go` (new).
+
+### Test evidence
+
+Each step was written test-first and red was seen first:
+- the previewhost tests failed to compile until the engine calls existed;
+- the first daemon run deadlocked and hit the `go test` timeout before the start registry existed.
+
+Fixes during the work:
+- **Replay test.** The sink deduplicates by stable event id, so the replay test now compares the stored result with the event that was published.
+- **Stop during an in-flight start (I-S2-11).** When the host was already stopped, this returned `succeeded`. It now gets `transient_resource_conflict`.
+- **Expiry test.** It read `holdCancelled` too early; it now reads it after the context is done.
+
+| Check | Outcome |
+| --- | --- |
+| `go build ./...`, `go vet ./...` | pass |
+| `go test -count=1 ./...` | exit 0; 64 packages `ok`; `internal/daemon` 268.1s |
+| `sh scripts/check.sh format names vet` | format, names and vet pass; `gofmt -l` is empty |
+| `~/.local/bin/heavy go test -race -count=1 ./api/... ./internal/validation/ ./internal/journal/ ./internal/previewhost/ ./internal/daemon/` | exit 0, no data race; v1 6.990s, validation 2.108s, journal 11.777s, previewhost 4.015s, daemon 319.381s |
+| `RUN_PREVIEW_HOST_DOCKER=1 ~/.local/bin/heavy go test -count=1 -v -run 'TestRealDocker(StopStart\|Recover\|StopAndStart)' ./internal/previewhost/` | third run: all 3 PASS, `ok` in 38.544s. `TestRealDockerStopStartKeepsEveryObjectAndState` (24.64s) logged the gateway host port `32795` before the stop and `32796` after the start; the gateway still answered GET with 200. `TestRealDockerRecoverRemovesAStoppedPreview` (12.68s). `TestRealDockerStopAndStartNeverTouchAForeignContainer` (1.22s). After the run, no `our-preview-` container, no `runner-15r` test image and no foreign test container remained. |
+
+The real Docker runs needed two test-only fixes:
+- the foreign-container test built its controller without the workspace and repository dependencies that `New` requires;
+- the security snapshot used `.HostConfig.Tmpfs`, which fails on a container without tmpfs. It now uses `index .HostConfig "<key>"`.
+
+No product code changed for either fix.
+
+Coverage (`go test -cover`):
+
+| Package | Coverage |
+| --- | --- |
+| `api/runner/v1` | 90.7% |
+| `internal/validation` | 88.9% |
+| `internal/journal` | 81.0% |
+| `internal/previewhost` | 90.7% |
+| `internal/daemon` | 2467 tests passed |
+
+Coverage of the new code:
+- previewhost: `docker_run_state.go` is 100% on every function except `startPreview` (86.4%); `docker_cli_run_state.go` is 81.8% to 100%.
+- daemon: `preview_hosted_lifecycle_precheck.go` is 100%, `preview_host_start.go` is 87.5% to 100%, `startHostedPreview` is 89.5%, `executeHostedPreviewLifecycle` is 90.0%, `admitHostedPreviewLifecycleLocked` is 76.5% (the uncovered lines are journal-error and ctx-cancel branches), and the tunnel `Resolve` is 100%.
+
+### Candidate coverage
+
+- REQ-07: `TestStopStopsAppThenServicesInReverseThenGatewayAndKeepsEveryObject`, `TestStopSkipsContainersThatAreAlreadyStopped` (previewhost); `TestHostedStopMarksStoppedClosesStreamsAndStartRoutesAgain` (daemon); real Docker `TestRealDockerStopStartKeepsEveryObjectAndState`.
+- REQ-08: `TestHostedStopMarksStoppedClosesStreamsAndStartRoutesAgain`, the `stopped` and `explicitly running` rows in `preview_tunnel_test.go`; real Docker gateway GET 200 after start, with the host port logged before and after.
+- REQ-09: `TestStartStartsGatewayServicesThenAppAndReportsSortedChecks`, `TestStartHealthWindowEndsBeforeTheCommandDeadline`, `TestStartDoesNotRefuseWhenAServiceStaysUnhealthy`; real Docker (same container ids, security snapshot, env digest, service file kept).
+- REQ-10: `TestStartReportsAFailingCheckAsFailedWithoutTearingDown`, `TestStartReportsEveryCheckFailedWhenTheAppIsDownOrUnreachable`.
+- REQ-11: `TestHostedStopAndStartRefusals`, `TestHostedStopRunsWhilePausedAndStartIsRefused`, `TestStopAndStartWithoutAUsableRestartPlanRequireRedeploy`, `TestRedeployRequiredIsOnlyAPermanentHostedStopOrStartOutcome`, `TestPreviewHostedLifecycleResultEventAcceptsTheAppRedeployRequiredResults`, `TestHostedStopOfExpiredPreviewIsApplied`.
+- REQ-12: `TestHostedStopAndStartIdempotency`, `TestStartOfARunningPreviewReprobesWithFreshChecks`.
+- REQ-13: `TestEmergencyStopCancelsAnInFlightStartAndDestroys`, `TestExpiryCancelsAnInFlightStartAndWaitsBeforeTeardown`, `TestHostedDestroyCancelsAnInFlightStartAndProceeds`, `TestStopAndExtendConflictWithAnInFlightStart`, `TestAnInFlightStartDoesNotBlockAnotherPreview`, `TestStartCancelledInItsHealthWindowIsUncertainButRunning`; run with `-race` through `heavy`.
+- REQ-14: `TestHostedExtendAndDestroyOfStoppedPreview`, `TestExtendIsIdempotentAndAllowsAStoppedApp`; real Docker extend while stopped, destroy of a stopped preview and `TestRealDockerRecoverRemovesAStoppedPreview`.
+- REQ-15: `TestStopAndStartDockerFailuresAreRetryableAndARetriedStopFinishes`, `TestStopCancelledWhileStoppingIsUncertain`, `TestHostedStopAndStartFailureAndRecovery`.
+- REQ-16: `TestStopAndStartNeverTouchAForeignOrMissingContainer`, `TestStopAndStartOnlyEverAddressContainersByTheirInspectedID`, `TestDockerCLIStopAndStartUseOnlyTheContainerID`; real Docker `TestRealDockerStopAndStartNeverTouchAForeignContainer` and the before and after `docker inspect` security snapshot.
+
+## S2 review
+
+Reviewer: Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent (fresh, did not write the code), 9 December 2026. Reviewed the uncommitted diff and untracked files on `feat/runner-15r` over `7272dca` against this contract (REQ-07 to REQ-16, D-01 to D-18, N-01 to N-05). The "S2 implementation" section was read as a claim, not as evidence. No product code was changed by the review. No UI is in scope, so no prototype or browser check applies.
+
+Verdict: **changes_requested**. Nine of ten IDs are `implemented`; REQ-15 is `partial` because of F-01. That finding is the D-07 deviation (I-S2-04) combined with the REQ-12 short cut for stopping a host that is already stopped.
+
+### Per-ID status
+
+| ID | Status | Evidence |
+| --- | --- | --- |
+| REQ-07 | implemented | `internal/previewhost/docker_run_state.go:47-92`: `restartTargets` inspects gateway, then services in plan order, then the app. `stopPreview` walks them with `slices.Backward` (app, services in reverse, gateway), skips containers that are not running, and is bounded by `TeardownTimeout`. The daemon journals `run_state stopped` with the result, then calls `resetPreviewTunnel` (`preview_hosted_lifecycle_command.go:150-163`). The receipt and binding digests are set in `finishHostedPreviewLifecycleLocked`. Tests: `TestStopStopsAppThenServicesInReverseThenGatewayAndKeepsEveryObject` (order, no remove or create, networks unchanged), `TestStopSkipsContainersThatAreAlreadyStopped`, and daemon `TestHostedStopMarksStoppedClosesStreamsAndStartRoutesAgain` (receipt equals `PreviewHostedLifecycleReceiptDigest`, binding digest, plan and expiry kept). Real Docker `TestRealDockerStopStartKeepsEveryObjectAndState` checks that every container is `exited`, that containers, at least two networks and the volumes are unchanged, and that the workspace exists. |
+| REQ-08 | implemented | `internal/daemon/preview_tunnel.go:38` refuses `RunState == stopped`, and `IngressAddress` (`docker.go:552`) reads the gateway host port fresh on every resolve. Streams are closed by `resetPreviewTunnel` after the stop is journalled. Tests: `preview_tunnel_test.go` rows `stopped` (refused) and `explicitly running` (routed); `TestHostedStopMarksStoppedClosesStreamsAndStartRoutesAgain` checks the reset, the refusal while stopped and routing again after a start. In the real Docker run the gateway answered GET 200 through a freshly read host port after the start. |
+| REQ-09 | implemented | `docker_run_state.go:94-131`: gateway, then each service followed by `waitForService` under the services phase timeout (an unhealthy service does not refuse the start), then the app. `startChecks` (`:146-186`) sorts the checks by id, re-reads the host port on every round and gives up 2 s before the command deadline. Times are truncated to milliseconds (N-01), and an unprobed check is reported as `failed` with the time the runner gave up. Containers are addressed only by inspected id, and nothing is created. Tests: `TestStartStartsGatewayServicesThenAppAndReportsSortedChecks` (exact start and exec order, no create or remove, sorted ids, D-04 window); `TestStartHealthWindowEndsBeforeTheCommandDeadline`; `TestStartDoesNotRefuseWhenAServiceStaysUnhealthy`. Real Docker: the security snapshot includes `.Id`, so container ids are unchanged; env digests are unchanged and never printed; the service row file is kept; checks are `home, root`, passed and inside the window. |
+| REQ-10 | implemented | A failing or unreachable check stays `failed`, and the start is still `succeeded` with `RunState running` (`docker_run_state.go:179-185`). No stop or remove follows. Tests: `TestStartReportsAFailingCheckAsFailedWithoutTearingDown`, and `TestStartReportsEveryCheckFailedWhenTheAppIsDownOrUnreachable` (gateway 502, transport error, no host port). These use the fake engine only; see N-S2-03. |
+| REQ-11 | implemented | `preview_hosted_lifecycle_precheck.go:11-76` handles host state, then binding, then expiry (start only, `policy_denied`), then the plan (`ParseRestartPlan` failure gives permanent `redeploy_required`), all before any controller call. The pause rule: `daemon.go:1497` and `admitHostedPreviewLifecycleLocked` let only a hosted stop or destroy run while paused. Tests: `TestHostedStopAndStartRefusals` covers every D-10 row for both actions, plus absent and invalid plans. It asserts zero controller calls and an unchanged host. `TestHostedStopRunsWhilePausedAndStartIsRefused` and `TestStopAndStartWithoutAUsableRestartPlanRequireRedeploy` (controller defence, zero engine events) complete the coverage. Validation: `preview_hosted_run_state.go:20-29` accepts `redeploy_required` only as a permanent hosted stop or start without success fields. The job, extend and destroy paths refuse it (`TestRedeployRequiredIsOnlyAPermanentHostedStopOrStartOutcome`), and both app vectors pass (`TestPreviewHostedLifecycleResultEventAcceptsTheAppRedeployRequiredResults`). |
+| REQ-12 | implemented | Replay runs before admission (`preview_hosted_lifecycle_command.go:29-35,169-186`): a digest mismatch gives `command_conflict`, and retryable outcomes are not journalled (`:145`). A stop of a stopped host succeeds in the precheck without a controller call (`precheck.go:69-74`). A start of a running host re-probes. Tests: `TestHostedStopAndStartIdempotency` (one apply, stored result equals the published event, conflict, stop of stopped with zero applies, retryable not journalled and run state unchanged) and `TestStartOfARunningPreviewReprobesWithFreshChecks`. |
+| REQ-13 | implemented | Registry: `preview_host_start.go`. The start holds `previewHostMu` only to admit and register, and again to finish (`preview_hosted_start_command.go`). It closes `settled` before it takes the lock again, so a destroy that waits on `settled` while holding the lock (`preview_hosted_lifecycle_command.go:84-92`) cannot deadlock. Emergency stop and expiry cancel inside `markPreviewHostsDestroyingLocked`, and `finishPreviewHostDestroy` waits for `settled` without the lock before `Recover`. A cancelled start reports uncertain `controller_timeout` and makes no host update. Lock order is `previewHostReapMu` then `previewHostMu`, and the start never takes `previewHostReapMu`. A stop, extend or second start during a start gets `transient_resource_conflict`, even when the host is already stopped. Tests: `preview_hosted_start_concurrency_test.go` covers (a) to (e). It checks a bound under 1 s for (a), the order apply, then cancel, then teardown, and that a cancelled start never publishes a success. The `-race` run is listed under "Commands run by the reviewer". |
+| REQ-14 | implemented | `docker.go` `extend` now requires only an owned app container in any state, through `ownedContainer`. Extend's host update leaves `run_state` as it was (an empty `RunState` means unchanged), and the tunnel still refuses the host. Tests: `TestExtendIsIdempotentAndAllowsAStoppedApp` covers a stopped app (extended, not started), a foreign-labelled app and a missing app (`resource_not_found`). `TestHostedExtendAndDestroyOfStoppedPreview` covers extend keeping `stopped`, destroy and expiry. Real Docker: extend while stopped leaves the app `exited`; destroy of a stopped preview leaves nothing labelled and no preview directory; `TestRealDockerRecoverRemovesAStoppedPreview` covers the expiry and reaper teardown. |
+| REQ-15 | partial | A Docker CLI failure gives retryable `controller_unavailable` and the run state is unchanged. A partial stop is retryable, and the retried stop finishes. A missing container gives `resource_not_found` and marks the host `uncertain`, which expiry then cleans. A late answer is clamped. Tests: `TestStopAndStartDockerFailuresAreRetryableAndARetriedStopFinishes`, `TestStopCancelledWhileStoppingIsUncertain`, `TestHostedStopAndStartFailureAndRecovery`. Not met: the scenario "runner restart in the middle of a start (journal says `running`, containers partly started)" cannot happen with I-S2-04, because a start from `stopped` keeps the journal at `stopped` until the final update. The test seeds both run states by hand instead of interrupting a start. A start that has run `docker start` and then fails, is cancelled before the app start, or is interrupted leaves `stopped` with running containers, and the next stop is answered without Docker (F-01). The execution note "the existing `Recover` path removes the preview" is also inaccurate: startup reconcile (`preview_hosting_runtime.go:414-425`) keeps a deployed, unexpired row and never calls `Recover` for it, which is what the test asserts. |
+| REQ-16 | implemented | `ownedContainer` (`docker_run_state.go:33-45`) requires `com.ourplatform.preview-host == RunnerID` and `preview-id == PreviewID`. Names are derived from `ResourcePrefix` and the plan's service names, which are bounded by the plan validation. `docker stop` and `docker start` receive only the inspected id, which must match `^[0-9a-f]{12,64}$` (`docker_cli_run_state.go:67-85`), with the inspection in JSON array form (I-S2-01). The new code writes no log line. Results carry only check ids, status and times, and engine errors map to codes. Tests: `TestStopAndStartNeverTouchAForeignOrMissingContainer`, `TestStopAndStartOnlyEverAddressContainersByTheirInspectedID`, `TestDockerCLIStopAndStartUseOnlyTheContainerID`, `TestDockerCLIInspectContainer`. Real Docker: `TestRealDockerStopAndStartNeverTouchAForeignContainer` (the foreign container stays running with the same id) and the before and after `CapDrop`, `CapAdd`, `SecurityOpt`, `ReadonlyRootfs`, `PidsLimit`, `Tmpfs`, `Mounts` and networks snapshot. |
+
+### Blocking finding
+
+- **F-01 (REQ-15, D-07, REQ-07).** The journal can say `stopped` while containers are running, and a stop then frees nothing.
+  - Cause: `startHostedPreview` writes `run_state running` only in the final host update, and only when the controller returns a `RunState`. `startPreview` returns `RunState` only after the app container start (`docker_run_state.go:117-130`).
+  - When it happens: a start of a stopped preview whose `docker start` succeeded on the gateway (or on some services) and then fails. This covers three cases:
+    - a later container start is retryable: the result is not journalled and no run-state update is made;
+    - the start is cancelled before the app start (lease deadline or shutdown): the result is journalled as uncertain with no update;
+    - the runner dies during the services or health phase.
+  - The test asserts the defect: `TestStopAndStartDockerFailuresAreRetryableAndARetriedStopFinishes` (`docker_run_state_test.go:414-416`) requires `RunState == ""` after the gateway and `svc-db` were started.
+  - Effect: the host stays `deployed` with `run_state stopped` while containers run.
+    - The person's next stop is answered `succeeded {kind:"stopped"}` by `hostedPreviewRunStatePrecheck` without any Docker call (REQ-12). CPU and memory are not freed until expiry, which contradicts the user outcome and REQ-07.
+    - REQ-15's restart scenario ("journal says `running`, containers partly started") never arises.
+    - The tunnel fails closed, so nothing is exposed; the failure is in resource release and truthfulness, not in access.
+  - Required correction: the journal must never say `stopped` once a start may have touched a container.
+    - Recommended: write `run_state running` under `previewHostMu` at start admission, in the same critical section that registers the in-flight start, before `previewHostMu` is released. This is the D-07 intent, moved earlier.
+    - Have the controller report that it issued no `docker start`. Examples: a plan or inspect failure, `resource_not_found`, or a retryable failure before the gateway start. In those cases, restore the previous `run_state` in the finish step, also for retryable outcomes, as a host update without journalling the result. REQ-15 "leaves `run_state` unchanged" then still holds whenever Docker was not touched.
+    - Alternative: on every outcome after the first successful `StartContainer`, return `RunState running` and apply it even for retryable results. This does not cover a runner crash, so it must be combined with the admission write.
+    - Either way, update D-07 and I-S2-04 to describe the chosen order.
+  - Verification scenarios:
+    1. The fake engine fails `start <svc-cache>` after the gateway and `svc-db` started. The host is then `run_state running`, and a following stop reaches the controller and stops only the running containers.
+    2. A start blocked in its health window is abandoned. Build a new `Daemon` on the same journal file, or read the row while the start is blocked: the row says `running`. A stop then stops the containers, and a start re-probes.
+    3. An inspect failure, an absent plan, or a foreign or missing container leaves the run state exactly as before.
+    4. A cancelled start superseded by destroy, emergency stop or expiry still ends `destroyed` and publishes no `succeeded` result.
+    5. Rerun `-race` through `heavy`.
+
+### D-07 judgement
+
+As shipped, I-S2-04 is not an acceptable refinement. Delaying `running` until the result is written has one real benefit: during the health window the tunnel does not route to an app that is not yet healthy. But the delay breaks the invariant that the stop short cut relies on: `stopped` in the journal implies that no preview container is running. A crash, cancel or retryable failure after the first `docker start` leaves running containers that a stop will not stop.
+
+The opposite inconsistency is harmless: the journal says `running` while the containers are stopped, which is also the OQ-05 reboot case. A stop then inspects, skips exited containers and succeeds, and the tunnel's connect simply fails. The safe direction is therefore to record `running` before the first `docker start`. The tunnel routing a starting preview is the same exposure D-07 already accepted.
+
+After F-01 is fixed, the record should say:
+- `run_state` becomes `running` before the start touches any container.
+- It is restored only when the controller proves that it issued no `docker start`.
+- The final update with the result leaves it `running` whatever the checks show.
+- Startup reconcile keeps a deployed, unexpired row whatever its `run_state`. A stop or start after a runner restart is correct, because stop skips exited containers and start is a no-op on running ones.
+
+### Non-blocking notes
+
+- **N-S2-01 (D-13, S3).** S2 removed `TestApplyLifecycleRefusesStopAndStartWithoutTouchingContainers`. `Docker.ApplyLifecycle` now executes stop and start although `Capability()` still does not advertise them (I-S2-14), so the interim refusal that D-13 promised until S3 no longer exists. No release is planned between S2 and S3, and the app never sends unadvertised actions, so this does not block S2.
+  - Amend D-13 to say that the interim refusal ends with S2.
+  - S3 REQ-18 must refuse unadvertised stop and start with `policy_denied` before `hostedPreviewLifecyclePrecheck`, which also resolves N-03.
+- **N-S2-02 (I-S2-07 wording).** A stop that hits its own `TeardownTimeout` while the command context is still live returns retryable `controller_unavailable`, because `engineFailure` reads the parent context. Only a cancelled command context gives uncertain `controller_timeout`. This is acceptable, because the retry finishes the stop. The record should say so.
+- **N-S2-03 (verification plan).** The verification plan lists REQ-10 under real Docker, but no real Docker test covers a failing check or an app that exits immediately. The fake engine covers the logic. Add a real case when convenient, for example an app `Start` that exits, expecting every check `failed` and nothing removed, or narrow the plan row.
+- **N-S2-04 (uncertain stop).** A stop clamped to the lease (uncertain `controller_timeout`) makes no run-state update, so the journal can say `running` while the containers are stopped. This is the harmless direction: the next stop or start corrects it, and the tunnel's connect fails. No change is needed.
+- **N-S2-05 (record accuracy).**
+  - The REQ-15 execution note "the existing `Recover` path removes the preview" does not match the code or its test; replace it with the startup-reconcile behaviour described above.
+  - The `I-S2-01` inspect format in the record (`.State.Status`) differs from the code, which uses `.State.Running`.
+
+### Pins and inputs
+
+- `sha256sum api/runner/v1/testdata/hosted_preview_stop_start_v1_vectors.json` gives `ee8eebf8297b0419812f8fcf866be2c8fb4367a8e06c1c314747e35cf6a8dc08`.
+- App `git show origin/main:src/server/previews/hosting/test-support/hosted-preview-stop-start-v1-vectors.json | sha256sum` gives the same value. The last commit touching the file is `53c4e6a79`.
+- The test pin in `hosted_preview_stop_start_vectors_test.go:16` matches.
+- `Docker.Capability()` still lists only deploy, extend, destroy and observe.
+
+### Commands run by the reviewer
+
+| Command | Outcome |
+| --- | --- |
+| `go build ./...`, `go vet ./...` | pass |
+| `sh scripts/check.sh format names vet` | format, names and vet pass |
+| `sha256sum` of the runner copy, and `git show origin/main:… \| sha256sum` in the app repository | both `ee8eebf8…dc08` |
+| `go test -count=1 ./...` | exit 0; every package `ok` or `[no test files]`, no FAIL line |
+| `~/.local/bin/heavy go test -race -count=1 ./internal/daemon/ ./internal/previewhost/ ./internal/validation/ ./api/...` | waited for another worktree's heavy run, then all four packages `ok`, no data race (daemon 322.6s, previewhost 4.0s, validation 2.0s, v1 6.9s) |
+| `RUN_PREVIEW_HOST_DOCKER=1 ~/.local/bin/heavy go test -count=1 -v -run 'TestRealDocker(StopStart\|Recover\|StopAndStart)' ./internal/previewhost/` | all 3 PASS, `ok` in 38.312s; the gateway host port changed from 32798 before the stop to 32799 after the start, and the gateway answered 200 afterwards |
+
+## S2 repair 1
+
+Implementer: Opus 5.5 (`claude-opus-5-5`), `develop-implementer` subagent, 9 December 2026. Repair attempt 1, directed at F-01 and the record notes N-S2-01, N-S2-02 and N-S2-05. Changes remain uncommitted on `feat/runner-15r` over `7272dca`. Stop and start are still not advertised (S3).
+
+### Changes
+
+- `internal/previewhost/controller.go`: `LifecycleResult.NoStartIssued`. The controller sets it when it proves it issued no `docker start`. The zero value means a start may have been issued, so a controller that does not set it fails safe toward `running`.
+- `internal/previewhost/docker_run_state.go`: `startPreview` sets `NoStartIssued` on every `restartTargets` failure: plan unreadable (`redeploy_required`), inspect failure (retryable or uncertain), and foreign or missing container (`resource_not_found`). From the gateway `docker start` onwards, every failure returns `RunState running`. This includes a failure of the gateway start itself, because the command may have reached Docker.
+- `internal/daemon/preview_hosted_start_command.go`:
+  - `startHostedPreview` writes `run_state running` at admission, under `previewHostMu`, before it registers the in-flight start (`markPreviewHostRunningLocked`; it writes nothing if the row is already `running`). A journal error rejects the command with `internal_rejection` before any controller call.
+  - After the controller returns, a start that was cancelled by destroy, emergency stop or expiry keeps its old path: uncertain `controller_timeout` and no host update.
+  - Otherwise `startedRunState` picks the run state: the admission value when `NoStartIssued` is set and the outcome is not `succeeded`, and `running` in every other case.
+  - A retryable outcome that must restore the run state writes a host update without journalling the result.
+- `internal/daemon/preview_hosted_lifecycle_precheck.go`: the `resource_not_found` host update (`uncertain`) now also carries the chosen run state, so a start refused on a foreign or missing container keeps its previous run state.
+- Tests:
+  - `internal/previewhost/docker_run_state_test.go`, updated:
+    - `TestStopAndStartDockerFailuresAreRetryableAndARetriedStopFinishes` now expects `RunState running` and no `NoStartIssued` after `svc-cache` fails following the gateway and `svc-db` starts. A following stop then stops exactly `svc-db` and the gateway.
+    - The inspect-failure, redeploy and foreign-or-missing tests now assert `NoStartIssued` for start.
+  - `internal/previewhost/docker_run_state_test.go`, new: `TestStartReportsNoStartIssuedOnlyBeforeAnyContainerStart`, where an inspect failure sets the flag and a failed gateway start gives `running`.
+  - `internal/daemon/preview_hosted_stop_start_command_test.go`: the retryable idempotency subtest now has its start controller result set `NoStartIssued`, so the run state stays unchanged.
+  - `internal/daemon/preview_hosted_start_run_state_test.go` (new), with three tests:
+    - `TestStartMarksRunningBeforeTheControllerTouchesAContainer`: the row says `running` while a start is blocked. A new `Daemon` on the same journal, standing in for a restarted runner, keeps the row through startup reconcile. Its stop reaches the controller and ends `stopped`, and its start re-probes and succeeds.
+    - `TestStartRestoresTheRunStateOnlyWhenNoDockerStartWasIssued`: a table over the outcomes. Inspect retryable, `redeploy_required` and `resource_not_found` (which also marks the host `uncertain`) restore `stopped`. Retryable or uncertain after a docker start stays `running`, and so does a `succeeded` result that wrongly sets the flag. Each row also checks whether the result was journalled.
+    - `TestStopAfterARetryableStartReachesTheController`.
+
+### Decisions
+
+- **I-R1-01** `NoStartIssued` is a positive proof from the controller, and its zero value means "may have started". A failed gateway `docker start` counts as issued, because the command may have reached Docker. This follows the reviewer's guidance that the harmless inconsistency is `running` while containers are stopped.
+- **I-R1-02** The admission write happens before `registerPreviewHostStartLocked`, in the same `previewHostMu` critical section, so no other path can observe a registered start on a `stopped` row. Because the write happens only when the row is not already `running`, a re-probe of a running preview touches the journal only at finish.
+- **I-R1-03** A cancelled start (destroy, emergency stop, expiry) still writes no host update, even if the controller set `NoStartIssued`, because the destroy owns the row. The restore runs only on the non-cancelled path, with the admission-time `host.State`. Every path that could change that state cancels the start first.
+- **I-R1-04** For a retryable outcome the restore is a separate `UpdatePreviewHost`, because retryable results are not journalled (I-S2-05). For a journalled outcome it travels in the single `RecordPreviewHostedLifecycleResult` update.
+- **I-R1-05** The tunnel routes a preview while it is starting, because the row says `running` from admission. The reviewer's D-07 judgement accepts this exposure; the edge connect simply fails until the gateway is up.
+
+### Record fixes
+
+- D-07 and I-S2-04 now describe the repaired order, the restore rule, the final update and the startup reconcile behaviour (F-01).
+- D-13 says S2 runs stop and start in `ApplyLifecycle` while they are not advertised, and that S3 REQ-18 refuses unadvertised actions before the precheck, which resolves N-03 (N-S2-01).
+- I-S2-07 distinguishes a teardown timeout (retryable `controller_unavailable`) from a cancelled command context (uncertain `controller_timeout`) (N-S2-02).
+- The REQ-15 execution note no longer says `Recover` removes the preview. I-S2-01 shows the real format, `[{{json .Id}},{{json .Config.Labels}},{{json .State.Running}}]` (N-S2-05).
+- Two notes stay open:
+  - N-S2-03: there is no real Docker case for a failing check or an app that exits immediately;
+  - N-S2-04: an uncertain stop leaves `running`, which is the harmless direction.
+
+### Test evidence
+
+Red first: after adding only the `NoStartIssued` field, the four previewhost tests failed. They were the redeploy, foreign-or-missing, Docker-failures and new `NoStartIssued` tests, all because the flag was false or the run state was `""` after a partial start. The three new daemon tests also failed: the row said `stopped` during the blocked start and after a retryable start, and the stop was answered without reaching the controller (log `[apply start preview-1]` only). All were green after the change.
+
+| Check | Outcome |
+| --- | --- |
+| `go build ./...`, `go vet ./...` | pass |
+| `sh scripts/check.sh format names vet` | format, names and vet pass; `gofmt -l .` empty |
+| `go test -count=1 ./...` | exit 0, no FAIL line |
+| `~/.local/bin/heavy go test -race -count=1 ./api/... ./internal/validation/ ./internal/journal/ ./internal/previewhost/ ./internal/daemon/` | exit 0, no data race; v1 7.049s, validation 2.177s, journal 4.992s, previewhost 4.028s, daemon 304.337s |
+| `RUN_PREVIEW_HOST_DOCKER=1 ~/.local/bin/heavy go test -count=1 -v -run 'TestRealDocker(StopStart\|Recover\|StopAndStart)' ./internal/previewhost/` | all 3 PASS, `ok` in 38.474s; gateway host port 32801 before the stop and 32802 after the start. Afterwards `docker ps -a` lists 0 `our-preview-` containers, and 0 images carry `com.ourplatform.test-image=runner-15r` |
+
+### Candidate coverage for the review's verification scenarios
+
+1. Partial start then stop:
+   - previewhost `TestStopAndStartDockerFailuresAreRetryableAndARetriedStopFinishes`: `svc-cache` fails, the run state is `running`, and the stop stops `svc-db` and the gateway;
+   - daemon `TestStopAfterARetryableStartReachesTheController` and the "retryable after a docker start stays running" row.
+2. Blocked start and restart: `TestStartMarksRunningBeforeTheControllerTouchesAContainer`.
+3. No docker start leaves the run state unchanged:
+   - `TestStartRestoresTheRunStateOnlyWhenNoDockerStartWasIssued` (inspect, plan, foreign or missing);
+   - `TestStartReportsNoStartIssuedOnlyBeforeAnyContainerStart` and the updated previewhost refusal tests.
+4. Cancelled start superseded by destroy, emergency stop or expiry: `TestEmergencyStopCancelsAnInFlightStartAndDestroys`, `TestExpiryCancelsAnInFlightStartAndWaitsBeforeTeardown` and `TestHostedDestroyCancelsAnInFlightStartAndProceeds`. They now start from a row marked `running` at admission. They still end `destroying` and then `destroyed`, or `destroyed`, and publish only uncertain `controller_timeout` for the start.
+5. `-race` through `heavy`: see above.
+
+## S2 re-review
+
+Reviewer: Opus 5.5 (`claude-opus-5-5`), `develop-reviewer` subagent (fresh; did not write the code or the first S2 review), 9 December 2026. Reviewed the uncommitted diff and untracked files on `feat/runner-15r` over `7272dca` against the full S2 contract (REQ-07 to REQ-16, D-01 to D-18), the "S2 review" finding F-01 and notes N-S2-01 to N-S2-05. The "S2 implementation" and "S2 repair 1" sections were read as claims and checked against code and tests. No product code was changed. No UI is in scope (runner only), so no prototype or browser check applies.
+
+Verdict: **done**. All ten S2 IDs are `implemented`. F-01 is resolved. No blocking finding remains.
+
+### Per-ID status
+
+| ID | Status | Evidence |
+| --- | --- | --- |
+| REQ-07 | implemented | `internal/previewhost/docker_run_state.go:70-92`: `restartTargets` derives gateway, services in plan order and app; `stopPreview` walks them backward (app, services reversed, gateway), skips exited containers, bounded by `TeardownTimeout`, returns `{kind:"stopped"}` and `RunState stopped`. Daemon: `preview_hosted_lifecycle_command.go:150-163` journals the result with the `stopped` host update (`preview_hosted_lifecycle_precheck.go` `hostedPreviewLifecycleHostUpdate`), then calls `resetPreviewTunnel`; binding and receipt digests set at `:118-123`. Tests: `TestStopStopsAppThenServicesInReverseThenGatewayAndKeepsEveryObject`, `TestStopSkipsContainersThatAreAlreadyStopped`, `TestHostedStopMarksStoppedClosesStreamsAndStartRoutesAgain`; real Docker `TestRealDockerStopStartKeepsEveryObjectAndState` PASS in this re-review. |
+| REQ-08 | implemented | `internal/daemon/preview_tunnel.go:38` refuses `RunState == stopped` while the row stays; streams reset after the stop is journalled. `IngressAddress` re-reads the gateway port on each resolve. Tests: `preview_tunnel_test.go` stopped and running rows; `TestHostedStopMarksStoppedClosesStreamsAndStartRoutesAgain`. Real Docker in this re-review: gateway host port 32804 before stop, 32805 after start, test PASS (gateway answers after start). |
+| REQ-09 | implemented | `docker_run_state.go:94-134`: gateway, each service then `waitForService` under the services phase timeout, then app; `startChecks` (`:149-189`) sorts by id, one entry per plan check, millisecond times, unprobed checks `failed` at the give-up time, window ends 2 s before the deadline. Only `StartContainer(id)`; no create. Tests: `TestStartStartsGatewayServicesThenAppAndReportsSortedChecks`, `TestStartHealthWindowEndsBeforeTheCommandDeadline`, `TestStartDoesNotRefuseWhenAServiceStaysUnhealthy`; real Docker same ids, env digest, kept service file. |
+| REQ-10 | implemented | A failing or unreachable check stays `failed`; result `succeeded`, `RunState running`, no teardown (`docker_run_state.go:123-133`). Tests: `TestStartReportsAFailingCheckAsFailedWithoutTearingDown`, `TestStartReportsEveryCheckFailedWhenTheAppIsDownOrUnreachable` (fake engine; N-S2-03 stays open). |
+| REQ-11 | implemented | `preview_hosted_lifecycle_precheck.go:11-76` (state, binding, start expiry `policy_denied`, plan `redeploy_required`, all before any controller call); pause rule `daemon.go:1497` and `admitHostedPreviewLifecycleLocked:71` admit only hosted stop and destroy. `redeploy_required` validated only as a permanent hosted stop or start (`internal/validation/preview_hosted_run_state.go:20-29`). Tests: `TestHostedStopAndStartRefusals`, `TestHostedStopRunsWhilePausedAndStartIsRefused`, `TestStopAndStartWithoutAUsableRestartPlanRequireRedeploy`, `TestRedeployRequiredIsOnlyAPermanentHostedStopOrStartOutcome`, `TestPreviewHostedLifecycleResultEventAcceptsTheAppRedeployRequiredResults`. |
+| REQ-12 | implemented | Replay before admission with digest check (`preview_hosted_lifecycle_command.go:29-35,169-186`); retryable not journalled (`:145`); stop of stopped answered in precheck (`precheck.go:69-74`), safe now that `stopped` implies no start was issued since the stop (F-01); start of running re-probes. Tests: `TestHostedStopAndStartIdempotency`, `TestStartOfARunningPreviewReprobesWithFreshChecks`. |
+| REQ-13 | implemented | `preview_host_start.go` registry; `preview_hosted_start_command.go` holds `previewHostMu` only for admission (including the new run-state write) and finish; `settled` is closed before the lock is retaken, so destroy waiting under the lock (`preview_hosted_lifecycle_command.go:84-92`) cannot deadlock. `markPreviewHostsDestroyingLocked` cancels before the in-flight check (`preview_hosting_runtime.go:250-253`); `finishPreviewHostDestroy` awaits `settled` before `Recover` (`:384`). Cancelled start publishes uncertain `controller_timeout` and no host update. Tests (a)-(e) in `preview_hosted_start_concurrency_test.go`, now starting from a row marked `running` at admission; `-race` PASS in this re-review. |
+| REQ-14 | implemented | `docker.go` `extend` uses `ownedContainer` (any state); extend's host update leaves `run_state`. Tests: `TestExtendIsIdempotentAndAllowsAStoppedApp`, `TestHostedExtendAndDestroyOfStoppedPreview`; real Docker `TestRealDockerRecoverRemovesAStoppedPreview` PASS and extend/destroy of a stopped preview inside `TestRealDockerStopStartKeepsEveryObjectAndState`. |
+| REQ-15 | implemented | F-01 repair verified (see below). Docker unavailable before any start (inspect) is retryable and restores the previous run state with an unjournalled host update; after a `docker start` it is retryable and stays `running` (the D-07 refinement, the safe direction). Partial stop retryable and the retry finishes. Missing container on start: `resource_not_found`, host `uncertain`, run state restored. Runner restart mid-start: the row says `running` from admission; startup reconcile (`preview_hosting_runtime.go:414-425`) keeps the deployed, unexpired row (it is not passed to `Recover`), and the next stop and start work. Late answers clamped (`preview_hosted_lifecycle_command.go:112-117`). Tests: `TestStopAndStartDockerFailuresAreRetryableAndARetriedStopFinishes`, `TestStartReportsNoStartIssuedOnlyBeforeAnyContainerStart`, `TestStartMarksRunningBeforeTheControllerTouchesAContainer`, `TestStartRestoresTheRunStateOnlyWhenNoDockerStartWasIssued`, `TestStopAfterARetryableStartReachesTheController`, `TestHostedStopAndStartFailureAndRecovery`. The contract's "recovered by the existing `Recover` path" is satisfied by the existing startup reconcile path, which keeps the row; this matches the first review's D-07 judgement. |
+| REQ-16 | implemented | `ownedContainer` (`docker_run_state.go:33-45`) checks both labels; names come from `ResourcePrefix` and plan-validated service names; `docker stop`/`docker start` take only the inspected id matching `dockerContainerIDPattern` (`docker_cli_run_state.go:67-85`); inspect is JSON-array formatted. No logger call in `docker_run_state.go`, `docker_cli_run_state.go`, `preview_hosted_start_command.go`, `preview_host_start.go` or `preview_hosted_lifecycle_precheck.go`; the `waitForService` output buffer is discarded. Results carry only check id, status and time. Tests: `TestStopAndStartNeverTouchAForeignOrMissingContainer`, `TestStopAndStartOnlyEverAddressContainersByTheirInspectedID`, `TestDockerCLIStopAndStartUseOnlyTheContainerID`; real Docker `TestRealDockerStopAndStartNeverTouchAForeignContainer` and the before/after security snapshot PASS. |
+
+### F-01 verification
+
+- Admission write: `startHostedPreview` (`preview_hosted_start_command.go:16-33`) calls `markPreviewHostRunningLocked` under `previewHostMu`, after admission and before `registerPreviewHostStartLocked` and before the lock is released, so no `docker start` precedes it. A journal error returns `internal_rejection` with nothing registered and no controller call; the lock is released on that path.
+- Restore rule: `startedRunState` (`:65-70`) returns the admission value only when `NoStartIssued` and the outcome is not `succeeded`. `startPreview` sets `NoStartIssued` only on `restartTargets` failures (plan, inspect, foreign or missing), all before the first `StartContainer`. A failed gateway `StartContainer` returns `RunState running` without the flag (`docker_run_state.go:99-105`), so it counts as possibly issued.
+- Scenario 1 (failure after gateway and `svc-db` started): previewhost test expects `RunState running`, no flag, and a following stop stops `svc-db` and the gateway; daemon `TestStopAfterARetryableStartReachesTheController` proves the next stop reaches the controller.
+- Scenario 2 (blocked start, new `Daemon` on the same journal): `TestStartMarksRunningBeforeTheControllerTouchesAContainer` reads `running` during the block and after `reconcilePreviewHostsAtStartup`, then stop reaches the controller and start re-probes.
+- Scenario 3 (inspect failure, missing plan, foreign or missing container): table rows restore `stopped`; the retryable row is not journalled; `resource_not_found` marks `uncertain` with the restored run state (`hostedPreviewLifecycleHostUpdate` now carries `runState` for that case).
+- Scenario 4 (cancel by destroy, emergency stop, expiry): the cancelled path replaces the result with uncertain `controller_timeout` and a `LifecycleResult` whose `RunState` is empty, so `hostedPreviewLifecycleHostUpdate` returns nil and the destroy owns the row; tests assert `destroying`/`destroyed` and no `succeeded`.
+- Regression checks: lock order unchanged (`previewHostReapMu` then `previewHostMu`; the start never takes the reap lock, and the admission write is a plain journal call under the lock like every other host update). The retryable restore uses the admission `host.State` (`deployed`); every path that changes the state of a deployed host with an in-flight start cancels the start first (`markPreviewHostsDestroyingLocked`, hosted destroy), and a cancelled start skips the restore. Replay and `command_conflict` run before admission and are unchanged. Clamped or invalid start results still carry the chosen run state in the single journalled update.
+
+### Record accuracy
+
+- D-07 and I-S2-04 match the code (admission write, restore only on `NoStartIssued`, retryable restore unjournalled, cancelled start makes no update, startup reconcile keeps the row).
+- D-13 (N-S2-01) matches: `Docker.ApplyLifecycle` dispatches stop and start (`docker.go:490-493`) while `Capability()` still lists deploy, extend, destroy, observe (`TestCapability`, `TestCapabilityDoesNotAdvertiseStopOrStartYet`).
+- I-S2-07 (N-S2-02) matches for `docker stop` failures (`engineFailure(ctx)` reads the parent context). See N-RR-01 for the inspect step.
+- N-S2-05: the REQ-15 execution note now describes startup reconcile; I-S2-01 shows `.State.Running`, as in `docker_cli_run_state.go:28`.
+
+### Non-blocking notes
+
+- **N-RR-01 (I-S2-07 precision).** In `stopPreview` the inspect step runs under `stopCtx` (teardown timeout) and `ownedContainer` calls `engineFailure(stopCtx)`, so an inspect that hits the teardown timeout gives uncertain `controller_timeout`, not retryable. Harmless: no run-state update follows (N-S2-04 direction) and a new stop corrects it. A one-line record or code alignment is optional in S3.
+- **N-RR-02 (coverage).** The admission journal-error branch of `startHostedPreview` (`internal_rejection`) has no test. The branch is trivial and releases the lock; add a test when convenient.
+- **N-S2-03** stays open (no real Docker case for a failing check or an app that exits immediately).
+
+### Pins and inputs
+
+- `sha256sum api/runner/v1/testdata/hosted_preview_stop_start_v1_vectors.json` and the app `git show origin/main:src/server/previews/hosting/test-support/hosted-preview-stop-start-v1-vectors.json | sha256sum` both give `ee8eebf8297b0419812f8fcf866be2c8fb4367a8e06c1c314747e35cf6a8dc08`; the test pin at `hosted_preview_stop_start_vectors_test.go:16` matches.
+
+### Commands run by the reviewer
+
+| Command | Outcome |
+| --- | --- |
+| `go build ./...`, `go vet ./...` | pass |
+| `sh scripts/check.sh format names vet` | format, names, vet pass, exit 0 |
+| `go test -count=1 ./...` | exit 0, no FAIL line |
+| `~/.local/bin/heavy go test -race -count=1 ./internal/daemon/ ./internal/previewhost/` | waited for another worktree's heavy run, then daemon `ok` 303.917s, previewhost `ok` 4.011s, no data race |
+| `RUN_PREVIEW_HOST_DOCKER=1 ~/.local/bin/heavy go test -count=1 -v -run 'TestRealDocker(StopStart\|Recover\|StopAndStart)' ./internal/previewhost/` | all 3 PASS (30.01s, 12.69s, 1.15s), `ok` 43.857s; gateway host port 32804 before stop, 32805 after start |
+| `docker ps -a --filter name=our-preview-`, `docker images --filter label=com.ourplatform.test-image=runner-15r` | 0 containers, 0 images left |
 
 ## S1 review
 

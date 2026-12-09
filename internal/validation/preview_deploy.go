@@ -354,5 +354,8 @@ func PreviewHostedLifecycleResultEvent(value v1.PreviewLifecycleResultEvent) err
 	if value.Outcome.Kind == v1.PreviewLifecycleSucceeded {
 		return previewLifecycleSuccess(value)
 	}
+	if value.Outcome.Code == v1.PreviewLifecycleRedeployRequired {
+		return previewHostedRedeployRequired(value.Action, value.Outcome)
+	}
 	return previewLifecycleFailure(value.Outcome)
 }

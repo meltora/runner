@@ -292,3 +292,66 @@ func TestPreviewHostedLifecycleResultEventRefusesChecksOnExtendAndDestroy(t *tes
 		}
 	}
 }
+
+func TestPreviewHostedLifecycleResultEventAcceptsTheAppRedeployRequiredResults(t *testing.T) {
+	for _, name := range []string{"stop-result-redeploy-required", "start-result-redeploy-required"} {
+		t.Run(name, func(t *testing.T) {
+			if err := PreviewHostedLifecycleResultEvent(hostedStopStartVectorEvent(t, name)); err != nil {
+				t.Fatalf("app result rejected: %v", err)
+			}
+		})
+	}
+}
+
+func TestRedeployRequiredIsOnlyAPermanentHostedStopOrStartOutcome(t *testing.T) {
+	redeploy := v1.PreviewLifecycleResultOutcome{Kind: v1.PreviewLifecyclePermanent, Code: v1.PreviewLifecycleRedeployRequired}
+	for _, action := range []v1.PreviewLifecycleAction{v1.PreviewLifecycleStop, v1.PreviewLifecycleStart} {
+		event := stopStartResult(validPreviewHostedLifecycleOperation(action), v1.PreviewLifecycleResourceState{})
+		event.Outcome = redeploy
+		if err := PreviewHostedLifecycleResultEvent(event); err != nil {
+			t.Fatalf("%s redeploy_required rejected: %v", action, err)
+		}
+		for name, outcome := range map[string]v1.PreviewLifecycleResultOutcome{
+			"retryable": {Kind: v1.PreviewLifecycleRetryable, Code: v1.PreviewLifecycleRedeployRequired},
+			"uncertain": {Kind: v1.PreviewLifecycleUncertain, Code: v1.PreviewLifecycleRedeployRequired},
+			"retry after": {
+				Kind: v1.PreviewLifecyclePermanent, Code: v1.PreviewLifecycleRedeployRequired, RetryAfterMS: new(uint64),
+			},
+			"with receipt": {
+				Kind: v1.PreviewLifecyclePermanent, Code: v1.PreviewLifecycleRedeployRequired,
+				ControllerReceiptDigest: strings.Repeat("9", 64),
+			},
+		} {
+			event.Outcome = outcome
+			if PreviewHostedLifecycleResultEvent(event) == nil {
+				t.Fatalf("%s redeploy_required %s accepted", action, name)
+			}
+		}
+	}
+	extend := validPreviewHostedLifecycleOperation(v1.PreviewLifecycleExtend)
+	destroy := validPreviewHostedLifecycleOperation(v1.PreviewLifecycleDestroy)
+	for _, operation := range []v1.PreviewLifecycleOperation{extend, destroy} {
+		event := stopStartResult(operation, v1.PreviewLifecycleResourceState{})
+		event.Outcome = redeploy
+		if PreviewHostedLifecycleResultEvent(event) == nil {
+			t.Fatalf("hosted %s redeploy_required accepted", operation.Action)
+		}
+	}
+	for _, action := range []v1.PreviewLifecycleAction{v1.PreviewLifecycleExtend, v1.PreviewLifecycleDestroy} {
+		job := validPreviewLifecycleOperation(action)
+		event := v1.PreviewLifecycleResultEvent{
+			Kind:                            v1.EventPreviewLifecycleResult,
+			PreviewLifecycleResultAuthority: v1.PreviewLifecycleResultAuthorityFromOperation(job),
+			CommandMessageID:                "preview-lifecycle-command-" + strings.Repeat("f", 64),
+			ObservedAt:                      job.LeaseExpiresAt.Add(-time.Minute),
+			Outcome:                         v1.PreviewLifecycleResultOutcome{Kind: v1.PreviewLifecyclePermanent, Code: v1.PreviewLifecyclePolicyDenied},
+		}
+		if err := PreviewLifecycleResultEvent(event); err != nil {
+			t.Fatalf("job %s policy_denied rejected: %v", action, err)
+		}
+		event.Outcome = redeploy
+		if PreviewLifecycleResultEvent(event) == nil {
+			t.Fatalf("job %s redeploy_required accepted", action)
+		}
+	}
+}

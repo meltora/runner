@@ -772,24 +772,6 @@ func TestCapabilityDoesNotAdvertiseStopOrStartYet(t *testing.T) {
 	}
 }
 
-func TestApplyLifecycleRefusesStopAndStartWithoutTouchingContainers(t *testing.T) {
-	for _, action := range []v1.PreviewLifecycleAction{v1.PreviewLifecycleStop, v1.PreviewLifecycleStart} {
-		t.Run(string(action), func(t *testing.T) {
-			h := newHarness(t)
-			current := time.Now().Add(time.Hour)
-			result := h.build().ApplyLifecycle(context.Background(), LifecycleRequest{
-				Operation: lifecycleOperation(action, current, nil), Host: testHost(current),
-			})
-			if result.Outcome.Kind != v1.PreviewLifecyclePermanent || result.Outcome.Code != v1.PreviewLifecyclePolicyDenied {
-				t.Fatalf("outcome = %+v", result.Outcome)
-			}
-			if events := h.engine.Events(); len(events) != 0 {
-				t.Fatalf("engine events = %v", events)
-			}
-		})
-	}
-}
-
 func lifecycleOperation(action v1.PreviewLifecycleAction, current time.Time, desired *time.Time) v1.PreviewLifecycleOperation {
 	operation := v1.PreviewLifecycleOperation{
 		PreviewID:         testPreviewID,
@@ -805,7 +787,7 @@ func testHost(expiresAt time.Time) journal.PreviewHost {
 	return journal.PreviewHost{PreviewID: testPreviewID, ExpiresAt: expiresAt, OriginalExpiresAt: expiresAt, State: journal.PreviewHostDeployed}
 }
 
-func TestExtendIsIdempotentAndRequiresRunningApp(t *testing.T) {
+func TestExtendIsIdempotentAndAllowsAStoppedApp(t *testing.T) {
 	h := newHarness(t)
 	operation := testOperation()
 	if outcome := h.deploy(context.Background(), testContent(), operation); outcome.Kind != v1.PreviewDeployDeployed {
@@ -830,10 +812,27 @@ func TestExtendIsIdempotentAndRequiresRunningApp(t *testing.T) {
 		outcome.Code != v1.PreviewLifecyclePolicyDenied {
 		t.Fatalf("extension past maximum = %+v", outcome)
 	}
-	h.engine.stopped[ResourcePrefix(testRunnerID, testPreviewID)+"-app"] = true
+	app := ResourcePrefix(testRunnerID, testPreviewID) + "-app"
+	h.engine.stopped[app] = true
+	if outcome := h.controller.ApplyLifecycle(context.Background(), request).Outcome; outcome.Kind != v1.PreviewLifecycleSucceeded ||
+		outcome.ResourceState == nil || outcome.ResourceState.Kind != v1.PreviewLifecycleResourceActive ||
+		!outcome.ResourceState.ExpiresAt.Equal(desired) {
+		t.Fatalf("extend of stopped app = %+v", outcome)
+	}
+	if running, _ := h.engine.Running(context.Background(), app); running {
+		t.Fatal("extend started a stopped app")
+	}
+	spec := h.engine.containers[app]
+	spec.Labels = PreviewLabels(testRunnerID, "preview-2")
+	h.engine.containers[app] = spec
 	if outcome := h.controller.ApplyLifecycle(context.Background(), request).Outcome; outcome.Kind != v1.PreviewLifecyclePermanent ||
 		outcome.Code != v1.PreviewLifecycleResourceNotFound {
-		t.Fatalf("extend of stopped app = %+v", outcome)
+		t.Fatalf("extend with a foreign app container = %+v", outcome)
+	}
+	delete(h.engine.containers, app)
+	if outcome := h.controller.ApplyLifecycle(context.Background(), request).Outcome; outcome.Kind != v1.PreviewLifecyclePermanent ||
+		outcome.Code != v1.PreviewLifecycleResourceNotFound {
+		t.Fatalf("extend without an app container = %+v", outcome)
 	}
 }
 
