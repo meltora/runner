@@ -2,14 +2,13 @@ package assistantbrowser
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"strconv"
 
 	v1 "github.com/example/app-runner/api/runner/v1"
 )
 
-var errChromiumPath = errors.New("assistant browser: chromium path must be an absolute, executable regular file the runner cannot write")
+var errChromiumPath = errors.New("assistant browser: chromium path must be an absolute path to an executable regular file that the runner user neither owns nor can write, in directories the runner user neither owns nor can write")
 
 type LaunchSpec struct {
 	ChromiumPath       string
@@ -61,14 +60,12 @@ func launchEnv(profile Profile) []string {
 }
 
 func ValidateChromiumPath(path string) error {
-	if path == "" || !filepath.IsAbs(path) {
-		return errChromiumPath
+	resolved, err := resolveChromiumPath(path, systemChromiumPathHost)
+	if err != nil {
+		return err
 	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-		return errChromiumPath
-	}
-	if runnerCanWrite(path) {
+	evaluated, err := filepath.EvalSymlinks(path)
+	if err != nil || evaluated != resolved {
 		return errChromiumPath
 	}
 	return nil

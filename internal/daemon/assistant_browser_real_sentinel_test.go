@@ -6,8 +6,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -133,36 +131,6 @@ func startRealSentinelLogin(t *testing.T, token string) (*httptest.Server, *real
 	return server, login
 }
 
-func realChromiumWrapper(t *testing.T, chromium, edgeAddr string, server *httptest.Server) string {
-	t.Helper()
-	certificate, err := x509.ParseCertificate(server.TLS.Certificates[0].Certificate[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest := sha256.Sum256(certificate.RawSubjectPublicKeyInfo)
-	pin := base64.StdEncoding.EncodeToString(digest[:])
-	rule := "MAP edge.example.com " + edgeAddr
-	for _, value := range []string{chromium, rule, pin} {
-		if strings.ContainsAny(value, "'\n") {
-			t.Skip("the Chromium path cannot be quoted for the wrapper")
-		}
-	}
-	dir, err := os.MkdirTemp("", "abw")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	path := filepath.Join(dir, "chromium")
-	script := "#!/bin/sh\nexec '" + chromium + "' \"$@\" --proxy-server=direct:// '--host-resolver-rules=" + rule + "' '--ignore-certificate-errors-spki-list=" + pin + "'\n"
-	if err := os.WriteFile(path, []byte(script), 0o500); err != nil {
-		t.Fatal(err)
-	}
-	if err := assistantbrowser.ValidateChromiumPath(path); err != nil {
-		t.Skip("the Chromium wrapper is writable by this user")
-	}
-	return path
-}
-
 func journalBrowserEvents(t *testing.T, d *Daemon) []map[string]any {
 	t.Helper()
 	records, err := d.journal.Unacked(context.Background(), journal.KindEvent, 10000)
@@ -279,11 +247,10 @@ func TestRealChromiumDaemonKeepsTheSignInSentinelOutOfStateLogsAndSupportBundle(
 		t.Skip("set " + realChromiumEnv + " to a Chromium binary to run real-browser tests")
 	}
 	if assistantbrowser.ValidateChromiumPath(chromium) != nil {
-		t.Skipf("%s is not a usable Chromium binary", realChromiumEnv)
+		t.Skipf("%s must name an executable Chromium binary that the test user neither owns nor can write, in directories it neither owns nor can write", realChromiumEnv)
 	}
 	sentinel := newRealSentinel(t)
 	server, login := startRealSentinelLogin(t, sentinel.token)
-	wrapper := realChromiumWrapper(t, chromium, server.Listener.Addr().String(), server)
 
 	d, logs := browserDaemon(t)
 	d.eventSink = nil
@@ -292,8 +259,8 @@ func TestRealChromiumDaemonKeepsTheSignInSentinelOutOfStateLogsAndSupportBundle(
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(tempRoot) })
-	d.cfg.AssistantBrowser = config.AssistantBrowserConfig{Enabled: true, ChromiumPath: wrapper, MaxSessions: 1}
-	d.assistantBrowser = newAssistantBrowserSessions(d.cfg, tempRoot, d.logger, d.emitAssistantBrowserEvent)
+	d.cfg.AssistantBrowser = config.AssistantBrowserConfig{Enabled: true, ChromiumPath: chromium, MaxSessions: 1}
+	d.assistantBrowser = realSentinelSessions(t, d, tempRoot, server)
 	if _, ok := d.assistantBrowser.(*assistantbrowser.Manager); !ok {
 		t.Fatalf("the daemon did not build a real manager: %T", d.assistantBrowser)
 	}

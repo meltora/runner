@@ -6,7 +6,7 @@
 | --- | --- |
 | ID | RUNNER-16R `runner-16r` |
 | Kind | feature (runner half of app features; six slices S1 to S6) |
-| Status | in progress. S1 `done` (reviewed 8 December 2026; see "S1 review"); S2 `done` (re-reviewed 8 December 2026 after repair 1; F1 fixed, see "S2 re-review"); S3 per its own sections; S4 `done` (re-reviewed 8 December 2026 after repair 1; S4-R1-01 fixed, see "S4 re-review"; S5 must mask before truncating); S5 `done` (re-reviewed 8 December 2026 after repair 1 and the OQ-S5-1 planner correction; S5-F1 and S5-F2 fixed, see "S5 re-review"); S6 `done` (reviewed 8 December 2026, `changes_requested` with S6-F1; repaired 8 December 2026, see "S6 repair 1"; re-reviewed 8 December 2026: S6-F1 fixed, new blocking S6R-F1 on the exported `Config.ExtraArgs`, see "S6 re-review"; planner takeover 8 December 2026 corrected S6R-F1 and S6R-N1, see "S6 planner takeover"; takeover reviewed 8 December 2026 by a fresh reviewer, `done`, no blocking findings, see "S6 takeover review"); follow-ups FU-1 to FU-3 `done` (reviewed 8 December 2026 by a fresh reviewer, no blocking findings, see "Follow-ups review"); FU-4 `done` (re-reviewed 9 December 2026 after repair 1, no blocking findings, see "FU-4 re-review") |
+| Status | in progress. S1 `done` (reviewed 8 December 2026; see "S1 review"); S2 `done` (re-reviewed 8 December 2026 after repair 1; F1 fixed, see "S2 re-review"); S3 per its own sections; S4 `done` (re-reviewed 8 December 2026 after repair 1; S4-R1-01 fixed, see "S4 re-review"; S5 must mask before truncating); S5 `done` (re-reviewed 8 December 2026 after repair 1 and the OQ-S5-1 planner correction; S5-F1 and S5-F2 fixed, see "S5 re-review"); S6 `done` (reviewed 8 December 2026, `changes_requested` with S6-F1; repaired 8 December 2026, see "S6 repair 1"; re-reviewed 8 December 2026: S6-F1 fixed, new blocking S6R-F1 on the exported `Config.ExtraArgs`, see "S6 re-review"; planner takeover 8 December 2026 corrected S6R-F1 and S6R-N1, see "S6 planner takeover"; takeover reviewed 8 December 2026 by a fresh reviewer, `done`, no blocking findings, see "S6 takeover review"); follow-ups FU-1 to FU-3 `done` (reviewed 8 December 2026 by a fresh reviewer, no blocking findings, see "Follow-ups review"); FU-4 `done` (re-reviewed 9 December 2026 after repair 1, no blocking findings, see "FU-4 re-review"); FU-5 `done` (re-reviewed 9 December 2026 after repair 1, no blocking findings, non-blocking FU5RR-1 to FU5RR-4, see "FU-5 re-review") |
 | Risk | critical. S1 checks out untrusted customer repositories with a repository credential and must never run anything from them or copy a secret out of them. S2 to S6 run a real browser against untrusted preview pages, carry a short-lived preview access token and fake sign-in credentials, must keep both out of every log, journal row and report, and must enforce a network policy. |
 | Complexity | complex. One new command with a deterministic detector and an exact Go port of a JavaScript credential detector (S1); a new browser engine integration with no existing code in the runner (S4, S5); an exact Go port of the app's linear-time redaction (S3). |
 | Parent scope | App `docs/development/org-assistants-runner-browser.md` ("Runner protocol v1 additions", "16-R handoff", D-14, D-21, D-25, D-29 to D-31; 16a and 16b app sides `done`). App `docs/development/preview-blueprint-draft.md` ("Runner repo requirements (16-R)", items 1 to 12; PBD-01 to PBD-05, PBD-18; S5 live check waits for this release). App `docs/development/org-assistants-subscriptions.md` (14-R) and `org-assistants-preview-leases.md` (15-R): measured here and deferred (see "14-R and 15-R"). |
@@ -2083,6 +2083,304 @@ No blocking findings. FU4-F1 is resolved: the NAT64 and 6to4 loosening is gone, 
 Verdict: `done`.
 
 FU-4 status: `done` (re-reviewed 9 December 2026 after repair 1; see "FU-4 re-review")
+
+### FU-5 chromium path ownership
+
+9 December 2026, `develop-implementer`, Opus 5.5, on `b93426d` (uncommitted). Source: review notes FU-N1 and FU4R-N2.
+
+Contract:
+
+- **FU5-01.** `ValidateChromiumPath` refuses a binary owned by the runner's effective uid. Unit test first.
+- **FU5-02.** `ValidateChromiumPath` refuses a binary whose directory the runner can write, so the runner cannot swap the file. Decide and record whether only the parent or every ancestor is checked, and how symbolic links are handled. A root-owned binary in root-owned directories (`/usr/bin/google-chrome` when present) still passes; the test skips when no such binary exists.
+- **FU5-03.** An assistant browser proxy test proves that a CONNECT to a zoned IPv4-mapped literal (`[::ffff:93.184.216.34%eth0]:443`) is refused before any dial.
+- **FU5-04.** The FU-3 daemon sentinel test, whose `chromium_path` is a runner-owned 0500 wrapper, keeps running without any production exception, exported seam, environment override or flag that could loosen the check.
+- **FU5-05.** `CHANGELOG.md` 0.5.4 and the operator docs that describe `chromium_path` say that the binary must not be owned or writable by the runner user, nor sit in a directory the runner can write. Doctor and probe messages stay non-secret.
+
+Decisions:
+
+- **Every directory, not only the parent (FU5-02).** The runner can replace a file through any directory on its path that it can write or that it owns (an owner can `chmod` a 0555 directory back to writable). Checking only the parent would leave a writable grandparent able to rename the whole subtree. So `/` and every directory the lookup steps into must be neither owned by the effective uid nor writable (`access(W_OK)`) by the runner.
+- **No sticky-bit exception.** A sticky directory such as `/tmp` stays refused. A sticky bit would only stop the runner from renaming entries it does not own; it does not stop it from creating a missing entry, and a Chromium binary has no reason to live under a world-writable directory. The strict rule is simpler and loses nothing for a system package.
+- **Ownership means the effective uid.** `runnerControls` (`launcher_linux.go:25-31`) returns true when the `Stat_t` owner equals `os.Geteuid()`, when `access(W_OK)` succeeds, or when the owner cannot be read. On other platforms it always returns true, so the path is always refused there, as before (the browser is Linux-only).
+- **Symbolic links: every directory a link passes through.** The contract named `EvalSymlinks` plus the resolved target's ancestors. That alone misses the directory that holds an intermediate link: `/usr/bin/google-chrome` points to `/etc/alternatives/google-chrome`, which points to `/opt/google/chrome/google-chrome`, and a writable `/etc/alternatives` would let the runner retarget the middle link while the final target and its ancestors still look safe. `resolveChromiumPath` (`chromium_path.go`) therefore resolves the path one component at a time with `Lstat` and `Readlink`, checks `/` and every directory it steps into (including the directory of each link and every ancestor of the final target), refuses more than 40 links, and requires the final entry to be a regular, executable file that the runner does not control. `ValidateChromiumPath` (`launch_spec.go:62-72`) then also runs `filepath.EvalSymlinks` and refuses unless both resolutions agree. Launch still execs the configured path; because every directory the lookup passes through is safe, the runner cannot change what it resolves to.
+- **The check is shared.** `LaunchChromium` and `Probe` both call `ValidateChromiumPath`, so the session launch, the daemon readiness probe and `doctor` apply the same rule. The probe and doctor still report only the step name `chromium_path`, never a path or the reason. The error text (`launch_spec.go:11`) names the rule and is never shown with a path.
+- **Test seam.** `resolveChromiumPath` takes an unexported `chromiumPathHost` (`inspect`, `readlink`) so the unit tests can model a root-owned tree without root. Production code only passes `systemChromiumPathHost`; the seam is unexported and not reachable from another package.
+
+FU5-04: resolved with the coordinator's option 1, a build-tag seam. See "FU-5 decision (FU5-04)" below.
+
+Tests:
+
+- `internal/assistantbrowser/chromium_path_test.go` (fake tree, all platforms):
+  - `TestChromiumPathAcceptsARootOwnedBinaryInRootOwnedDirectories`: `/usr/bin/chromium`, the alternatives chain `/usr/bin/google-chrome` → `../../etc/alternatives/gc` → `/opt/google/chrome/gc`, and `/usr/bin/../bin/chromium`, each with the expected resolved path.
+  - `TestChromiumPathRefusesABinaryOwnedByTheRunner` (FU5-01): a runner-owned, not writable, executable binary in root-owned directories.
+  - `TestChromiumPathRefusesABinaryTheRunnerCanWrite`.
+  - `TestChromiumPathRefusesABinaryInADirectoryTheRunnerControls` (FU5-02): writable parent, runner-owned parent, writable grandparent, runner-owned ancestor, writable `/`.
+  - `TestChromiumPathChecksEveryDirectoryALinkPassesThrough`: link target in a writable directory, link target ancestor runner-owned, intermediate link in a writable `/etc/alternatives`, runner-owned link target, a link into the runner's home, and a link in the runner's home pointing to a safe binary.
+  - `TestChromiumPathRefusesMalformedTargets`: empty, relative, a directory, a trailing slash, missing, not executable, a link loop, a non-regular file, a dangling link, and a path below a regular file.
+- `internal/assistantbrowser/chromium_path_linux_test.go` (real filesystem):
+  - `TestRunnerControlsARunnerOwnedFileItCannotWrite` (FU5-01): a runner-owned 0500 file and a runner-owned 0555 directory count as runner-controlled even though `access(W_OK)` fails.
+  - `TestValidateChromiumPathRefusesARunnerOwnedReadOnlyBinary`: the FU-N1 case, a 0500 file in `t.TempDir()`.
+  - `TestValidateChromiumPathRefusesALinkInARunnerWritableDirectory`: a symlink in `t.TempDir()` to a system executable is refused while the target itself passes.
+  - `TestValidateChromiumPathAcceptsARootOwnedBrowserInRootOwnedDirectories`: the first root-owned binary among `/usr/bin/google-chrome`, `/usr/bin/chromium` and `/usr/bin/chromium-browser` passes. It skips when none exists or when the tests run as root.
+- `internal/assistantbrowser/launch_test.go`: `TestValidateChromiumPath` now uses a root-owned system executable as the good path and adds the runner-owned 0555 file to the refused cases.
+- `internal/assistantbrowser/probe_test.go`: `probeChromium` returns a root-owned system executable (`/usr/bin/true`, `/bin/true`, `/usr/bin/env` or `/bin/sh`, the first that passes) instead of a file in `t.TempDir()`. Launch is faked in these tests, so the binary never runs. The helper skips when the tests run as root, because a root runner controls every file.
+- `internal/assistantbrowser/proxy_zone_test.go` (FU5-03):
+  - `TestProxyRefusesAConnectToAZonedIPv4MappedLiteralBeforeAnyDial`: `CONNECT [::ffff:93.184.216.34%25eth0]:443` gets 403 with one `blocked_by_policy` refusal, and the raw form `[::ffff:93.184.216.34%eth0]:443` gets 400 (the request line is not a valid URI). Neither dials, even though the scripted network answers both literals with the zoned address and routes the public address to an echo server.
+  - `TestProxyRefusesAnAllowedHostThatResolvesToAZonedIPv4MappedAddressBeforeAnyDial` (FU4R-N2): the allowlisted `cdn.assets.test` resolving to `::ffff:93.184.216.34%eth0` gets 403, one refusal and no dial.
+
+Red, then green:
+
+- Before the implementation the package did not compile (`undefined: pathKind`).
+- Mutants (`go test -overlay`, one production change each):
+  - M1, `runnerControls` without the uid comparison: `TestRunnerControlsARunnerOwnedFileItCannotWrite` fails ("a runner-owned 0500 file is not treated as runner-controlled").
+  - M2, directories not checked in `resolveChromiumPath`: `TestChromiumPathRefusesABinaryInADirectoryTheRunnerControls`, `TestChromiumPathChecksEveryDirectoryALinkPassesThrough` and `TestValidateChromiumPathRefusesALinkInARunnerWritableDirectory` fail.
+  - M3, the `b93426d` `ValidateChromiumPath` (stat plus `access(W_OK)` only): `TestValidateChromiumPathRefusesARunnerOwnedReadOnlyBinary`, `TestValidateChromiumPathRefusesALinkInARunnerWritableDirectory` and `TestValidateChromiumPath` ("runner-owned accepted") fail. This is the pre-change behaviour, so these tests are red against `b93426d`.
+  - Proxy M-Z, zone check removed from `PublicUnwrappingIPv4`: the allowed-host test fails with status 200. The literal test still passes because the host policy refuses an IP literal first.
+  - Proxy M-L, host policy accepts any IPv6 literal: both proxy tests pass, because the address check refuses the zone.
+  - Proxy M-Z plus M-L: both fail with status 200. The literal is therefore refused by two independent layers.
+- Green: see Checks.
+
+#### FU-5 decision (FU5-04)
+
+Decision (coordinator, 9 December 2026): option 1, a build-tag seam. Reason: it keeps the FU-3 coverage of the daemon journal, its WAL, the closed state directory and the support bundle against a real Chromium, and a release binary contains no seam because no release path passes the tag.
+
+What was built:
+
+- `internal/assistantbrowser/realchromium_seam.go`, first line `//go:build meltora_realchromium`, exports one function: `WithRealChromiumTestRoutes(cfg Config, routes map[string]string, certificatePin string) (Config, error)`. It returns a copy of `cfg` with an in-memory network (each routed host resolves to its own public `93.184.216.x` address, and only those addresses dial their local target) and the test certificate pin. It does not set `launch`, so the session still runs `LaunchChromium` with the real binary and the full `ValidateChromiumPath` check. It reads no environment and has no runtime switch. It refuses an empty route set, more than 250 routes, a route without a port, an IP-literal route host and a target that is not `host:port`.
+- `internal/assistantbrowser/realchromium_seam_test.go` (same tag) tests the routing, the copy semantics and the refusals.
+- The daemon sentinel test no longer writes a wrapper. Its `chromium_path` is the real `MELTORA_RUNNER_REAL_CHROMIUM` binary, so the daemon readiness probe runs the real `Probe` against it. `realSentinelSessions` builds the manager:
+  - `internal/daemon/assistant_browser_real_seam_test.go` (`//go:build linux && meltora_realchromium`) takes the production `assistantBrowserManagerConfig`, sweeps profiles as `newAssistantBrowserSessions` does, applies `WithRealChromiumTestRoutes` for `edge.example.com:443` and the login server's SPKI pin, and calls `assistantbrowser.NewManager`;
+  - `internal/daemon/assistant_browser_real_noseam_test.go` (`//go:build linux && !meltora_realchromium`) skips with "the real-Chromium daemon sentinel needs a test build with -tags meltora_realchromium; release builds never carry that tag".
+- The stale skip message is gone. When `MELTORA_RUNNER_REAL_CHROMIUM` names a binary that fails the path check, the test now says it "must name an executable Chromium binary that the test user neither owns nor can write, in directories it neither owns nor can write".
+
+Release guard (form chosen: a Go test, not a `check.sh` step):
+
+- Release paths checked: `.goreleaser.yml` has no `tags` or `flags`; `.github/workflows/*.yml`, `scripts/` and `packaging/` never pass `-tags`, and there is no Makefile.
+- `internal/assistantbrowser/realchromium_release_guard_test.go` (untagged) has two tests:
+  - `TestTheRealChromiumSeamOnlyBuildsWithItsTag` parses the seam's `//go:build` line with `go/build/constraint` and fails if it is satisfied without `meltora_realchromium`;
+  - `TestNoReleaseOrPackagingPathPassesTheRealChromiumTag` reads every regular file under `.goreleaser.yml`/`.goreleaser.yaml`, `Makefile`, `.github/`, `scripts/` and `packaging/` and fails on any line that names the tag.
+- Why a test: `check.sh test` runs it in `checks.yml` and in `release.yml` before GoReleaser. A new `check.sh` step would need `release.yml` changed, and `packaging/tests/published_tag_test.sh` pins that workflow line. A `go tool nm` check cannot work on the release binary, because GoReleaser links with `-s -w`, so it has no symbol table.
+- Mutants: with the constraint changed to `meltora_realchromium || linux`, the first test fails ("the seam builds without the meltora_realchromium tag"). With a temporary `packaging/scripts/zz-fu5-guard-mutant.sh` that runs `go build -tags meltora_realchromium`, the second test fails and names the file and line. Both mutants were reverted; the temporary file was removed.
+
+The options considered before the decision:
+
+The FU-3 sentinel test (`internal/daemon/assistant_browser_real_sentinel_test.go`) reached the local TLS login page only because its `chromium_path` was a wrapper that appended `--proxy-server=direct://`, a host-resolver rule and the test SPKI pin. The wrapper was a runner-owned 0500 file in a runner-owned temporary directory, so FU5-01 and FU5-02 refuse it, and the test skipped.
+
+No option inside package `daemon` keeps the test without changing production code:
+
+- The real `chromium_path` passes the check, and the daemon readiness probe can run against it. But a session launched by the real manager uses only the policy flags and the runner proxy, whose real resolver refuses any non-public address. The local login page is on loopback, so the session cannot reach it.
+- The only seams that redirect the browser are unexported fields of `assistantbrowser.Config` (`launch`, `network`, `testCertificatePin`). Package `daemon` cannot set them, and `export_test.go` files are visible only to the package's own tests.
+- A wrapper that passes the check would need to be owned by another user, for example root, outside the test.
+
+Options given to the coordinator (option 1 was chosen):
+
+1. **Build-tag seam.** A file in `internal/assistantbrowser` with `//go:build meltora_realchromium` exports one function that returns a `Config` with the test network and certificate pin set. The daemon test file gets the same tag, and the real-Chromium runs add `-tags meltora_realchromium`. Release builds do not set the tag, so the symbol does not exist in a production binary, and there is no runtime switch. It is still an exported seam when the tag is set, and a check that the release workflow never passes the tag would be needed.
+2. **Root-owned test wrapper installed once per host.** An administrator installs a fixed wrapper, for example `/usr/local/libexec/meltora-runner-test-chromium`, owned by root, that appends fixed flags: a fixed loopback port, a fixed host-resolver rule and the SPKI pin of a test-only certificate embedded in the test. The test listens on that port with that certificate. There is no production change, but it needs `sudo` once per host, a free fixed port and a test key in the repository, and CI cannot run it.
+3. **Move the scan into `internal/assistantbrowser`.** That package can set its own unexported fields. A sentinel test there can cover the manager's events and debug logs, but not the daemon journal, WAL, closed state or support bundle. That loses most of what FU-3 proved, so it is listed only for completeness.
+4. **Accept the skip.** The test keeps skipping until one of the options above is chosen. The FU-3 evidence applies to `b93426d`. FU-5 changes only the path check, which runs before launch and does not touch the sign-in, masking, journal or logging code that the sentinel test covers.
+
+`go:linkname` from the daemon test into an unexported variable was considered and rejected: it depends on unsupported linker behaviour and is no clearer than option 1.
+
+#### FU-5 checks
+
+- `go build ./...`, `go vet ./...` and `GOOS=darwin GOARCH=arm64 go vet ./...`: clean. `gofmt -l .`: empty.
+- `sh scripts/check.sh format names vet`: exit 0.
+- gosec (the cached `~/go/bin/gosec`, run with `GOPROXY=off`, same flags as `check.sh sec`): 0 issues. The first run flagged G115 on `uint32(os.Geteuid())`; the comparison now widens both sides to `int64`.
+- govulncheck was not run. It queries the external vulnerability database, and this task does not allow calls to external services. FU-5 adds no dependency.
+- `go test -count=1 ./...` (no race): exit 0 (64 packages ok). One run made at the same time as the heavy race run failed `browsermask` `TestRedactTextIsLinearOnAdversarialInput` on timing ("doubling the text took 72.8ms after 23.9ms"). FU-5 does not touch `browsermask`, and a rerun on an idle CPU passed every package.
+- Through `heavy`, `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome go test -count=1 -race` on assistantbrowser, netclass, daemon, doctor, capability, browsermask and cmd/meltora-runner: exit 0, no data race. Times: 94.5 s, 1.0 s, 388.8 s, 1.2 s, 1.7 s, 7.3 s, 21.8 s. The lock was never bypassed.
+- Through `heavy`, `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome go test -count=1 -race -v -run Real ./internal/assistantbrowser/ ./internal/daemon/`:
+  - all 7 assistantbrowser real-Chromium tests pass on Google Chrome 153.0.8010.36, so the real `/usr/bin/google-chrome` (through `/etc/alternatives` to `/opt/google/chrome`) passes the new check at launch;
+  - the daemon sentinel test SKIPped with "the Chromium wrapper is writable by this user" (before the FU5-04 decision);
+  - the other daemon `Real` tests (npm, composition) pass.
+- FU5-04 checks, after the build-tag seam:
+  - `gofmt -l .`: empty. `go build ./...`: clean. `go vet ./...` and `GOOS=darwin GOARCH=arm64 go vet ./...`, each with and without `-tags meltora_realchromium`: clean. `sh scripts/check.sh format names`: exit 0.
+  - gosec (cached `~/go/bin/gosec`, `GOPROXY=off`, `-quiet -exclude-generated`) on `./...` with and without the tag: 0 issues, exit 0.
+  - `go test -count=1 ./...` (untagged, no race): exit 0, 9,186 tests in 69 packages. Without the tag the daemon sentinel skips with the build-tag message; with `MELTORA_RUNNER_REAL_CHROMIUM` unset it skips with the "set MELTORA_RUNNER_REAL_CHROMIUM" message.
+  - Through `heavy`, `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome ~/.local/bin/heavy go test -count=1 -race -tags meltora_realchromium -v -run 'Real|WithRealChromium|RealChromiumSeam|RealChromiumTag' ./internal/daemon/ ./internal/assistantbrowser/`: exit 0, no data race. Daemon `ok` (7.1 s): `TestRealChromiumDaemonKeepsTheSignInSentinelOutOfStateLogsAndSupportBundle` PASS (1.99 s) on Google Chrome 153.0.8010.36, plus the npm and composition `Real` tests. Assistantbrowser `ok` (9.3 s): all 7 real-Chromium tests, both seam tests and both release-guard tests pass. The lock was not bypassed.
+  - Not run: the whole daemon and assistantbrowser race suites with the tag. The tag adds only the seam, its test and the daemon helper, and all of them ran above. The earlier untagged race run covers the rest.
+- Side effect: `internal/doctor` `TestAssistantBrowserCheckRunsTheRealProbeAgainstAFakeBinary` still passes, but its fake binary in `t.TempDir()` now fails at `chromium_path` instead of `launch`. The test accepts any step and still checks that no path is printed.
+
+CHANGELOG and docs (FU5-05):
+
+- `CHANGELOG.md` v0.5.4 Added has a new bullet with the ownership and directory rule. The assistant browser is new in 0.5.4, so the rule belongs under Added.
+- `docs/configuration.md` (the `chromium_path` bullet), `docs/operations.md` (install step 1 and the `chromium_path` doctor step) and `docs/development/release-0.5.4.md` (Platform) state the rule.
+- Doctor and the daemon still report only `probe failed at step chromium_path`, with no path or reason.
+
+Changed paths:
+
+- `CHANGELOG.md`
+- `docs/configuration.md`
+- `docs/operations.md`
+- `docs/development/release-0.5.4.md`
+- `docs/development/runner-16r.md`
+- `docs/TESTING.md` (FU5-04: new "Gated real-Chromium tests" section)
+- `internal/assistantbrowser/realchromium_seam.go` (new, FU5-04, tag-only)
+- `internal/assistantbrowser/realchromium_seam_test.go` (new, FU5-04, tag-only)
+- `internal/assistantbrowser/realchromium_release_guard_test.go` (new, FU5-04)
+- `internal/daemon/assistant_browser_real_sentinel_test.go` (FU5-04: wrapper removed, real binary, accurate skip)
+- `internal/daemon/assistant_browser_real_seam_test.go` (new, FU5-04, tag-only)
+- `internal/daemon/assistant_browser_real_noseam_test.go` (new, FU5-04, untagged skip)
+- `internal/assistantbrowser/chromium_path.go` (new)
+- `internal/assistantbrowser/chromium_path_test.go` (new)
+- `internal/assistantbrowser/chromium_path_linux_test.go` (new)
+- `internal/assistantbrowser/proxy_zone_test.go` (new)
+- `internal/assistantbrowser/launch_spec.go`
+- `internal/assistantbrowser/launcher_linux.go`
+- `internal/assistantbrowser/launcher_other.go`
+- `internal/assistantbrowser/launch_test.go`
+- `internal/assistantbrowser/probe_test.go`
+
+Candidate coverage for review: FU5-01, FU5-02, FU5-03 and FU5-05 are implemented with tests. FU5-04 uses the coordinator's build-tag seam. With `-tags meltora_realchromium`, the daemon sentinel passes against real Google Chrome. Without the tag, it skips with an accurate message. Two untagged tests guard the seam's build constraint and the release and packaging paths. The FU5-04 contract text above ("without any ... exported seam") was written before the decision. The decision replaces that clause with "an exported seam only under a tag that no release path passes".
+
+FU-5 status: `review_ready` (FU5-01 to FU5-05)
+
+### FU-5 review
+
+9 December 2026, fresh `develop-reviewer`, Opus 5.5, on `b93426d` plus the uncommitted FU-5 tree. Judged from the contract, source, tests and runs below, not from the implementation report.
+
+Verdict: `changes_requested` (one blocking finding, FU5-04).
+
+| ID | Status | Evidence |
+| --- | --- | --- |
+| FU5-01 | implemented | `launcher_linux.go:25-31` `runnerControls` returns true when `Stat_t.Uid == os.Geteuid()` or the owner cannot be read; `chromium_path.go:49,100` applies it to the final regular file. Tests: `chromium_path_test.go:83` (fake tree), `chromium_path_linux_test.go:12,36` (real 0500 file and 0555 directory), `launch_test.go` "runner-owned". |
+| FU5-02 | implemented | `chromium_path.go:57-109` resolves one component at a time with `Lstat`/`Readlink`, checks `/` and every directory stepped into (including the directory of each intermediate link and the final target's ancestors), handles relative targets against the link's directory, `..` against the already resolved real path, caps links at 40, refuses non-regular, non-executable, trailing-slash and below-a-file paths; `launch_spec.go:62-72` also requires `filepath.EvalSymlinks` to agree. Tests: `chromium_path_test.go:97,112,147`, `chromium_path_linux_test.go:44,58`. Root-owned `/usr/bin/google-chrome` passes (`TestValidateChromiumPathAcceptsARootOwnedBrowserInRootOwnedDirectories` ran, not skipped, and the real-Chromium run below launched it). |
+| FU5-03 | implemented | `proxy_zone_test.go:12` (percent-encoded zone: 403, one `blocked_by_policy`, no dial; raw zone: 400, no dial) and `:47` (allowlisted host resolving to the zoned mapped address: 403, no dial). |
+| FU5-04 | partial | The seam (`realchromium_seam.go`) only replaces the resolver/dialer and the test pin; it leaves `launch` unset, so `LaunchChromium` still runs the full `ValidateChromiumPath` (`launcher_linux.go:34`) and the proxy still applies its host and address policy to the routed public answers (`proxy_target.go:57`). No release path passes the tag (`.goreleaser.yml` has no `tags`/`flags`; `release.yml:103` runs `check.sh format vet names test`, no `-tags`; `scripts/`, `packaging/` clean). The daemon sentinel passes with the tag against real Chrome. But the build-constraint guard does not catch a whole class of regressions, see FU5R-1. |
+| FU5-05 | implemented | `CHANGELOG.md` 0.5.4 Added bullet; `docs/configuration.md` `chromium_path`; `docs/operations.md` install step 1 and the `chromium_path` doctor step; `docs/development/release-0.5.4.md` Platform and Tests; `docs/TESTING.md` "Gated real-Chromium tests". Doctor still prints only `probe failed at step chromium_path; ...` (`internal/doctor/assistant_browser_test.go:85`); the error text in `launch_spec.go:11` names the rule, never a path. |
+
+Bypass probes (reviewer overlay test `zz_review_probe_test.go` added with `go test -overlay` from the scratchpad, no tree change), real filesystem as uid 1000:
+
+- Accepted: `/usr/bin/google-chrome` (via `/etc/alternatives` to `/opt/google/chrome`), `/opt/google/chrome/google-chrome`, `/bin/true` (`/bin` is a link to `usr/bin`), `/usr/bin/./true`, `//usr//bin//true`, `/../../usr/bin/true`.
+- Refused: `/usr/bin/true/`, `/proc/self/exe`, `/proc/self/root/usr/bin/true`, `/proc/1/root/usr/bin/true`, `/dev/fd/0` (each steps into a runner-owned `/proc/<pid>`), `/tmp`, `/tmp/../usr/bin/true` and `/usr/bin/../../tmp/../usr/bin/true` (stepping into sticky `/tmp` is refused, conservatively), a two-link loop, a runner-owned temporary directory. Config validation (`internal/config/assistant_browser.go:29`) already refuses an unclean path, so `..` can only arrive through link targets.
+- TOCTOU: `LaunchChromium` revalidates immediately before exec (`launcher_linux.go:34`) and execs the configured path. Between validation and exec only a principal other than the runner user can change a checked directory or file; that is the accepted boundary.
+- Bind mounts, read-only mounts and other owners: a bind mount needs root; `access(W_OK)` returns `EROFS` on a read-only mount, so that case is refused-safe only when combined with ownership. A directory owned by another unprivileged user that the runner cannot write is accepted; the docs say "a system package qualifies" and do not promise more. FUSE needs `/dev/fuse` and a setuid `fusermount`; the packaged service has `PrivateDevices=true` and `NoNewPrivileges=true`.
+- Non-Linux: `launcher_other.go` `runnerControls` returns true, so every path is refused, as before. `GOOS=darwin GOARCH=arm64 go vet ./internal/assistantbrowser/` is clean.
+- Root runner: euid 0 owns `/usr/bin/google-chrome`, so a root runner can never use the browser. That matches `docs/operations.md:15` (root runner refused) and is fail-closed.
+
+Findings:
+
+- **FU5R-1 (FU5-04, blocking).** `TestTheRealChromiumSeamOnlyBuildsWithItsTag` (`realchromium_release_guard_test.go:16-32`) evaluates the constraint under exactly one assignment: every tag other than `meltora_realchromium` true. Any negated term therefore evaluates false and hides a constraint that builds in release. Evidence (reviewer program in the scratchpad using `go/build/constraint` with the test's exact predicate): `meltora_realchromium || !race`, `meltora_realchromium || !cgo` and `!meltora_noseam` all give `guard_fails=false` yet evaluate true for a release-like set (`linux`, `amd64`, no `race`, no `cgo`). With an overlay that changes only the seam's first line to `//go:build meltora_realchromium || !race`, `go list` includes `realchromium_seam.go` in the untagged package and `CGO_ENABLED=0 go build ./internal/assistantbrowser/` succeeds, so a GoReleaser build (`CGO_ENABLED=0`, no race) would ship `WithRealChromiumTestRoutes` while both guard tests stay green. Required fix: make the guard prove that the expression is false whenever `meltora_realchromium` is false for every assignment of the other tags (collect the tags in the expression and enumerate, or require the expression to be exactly `meltora_realchromium` or an `AndExpr` that contains it as a positive term). Verification: the test fails for `meltora_realchromium || linux`, `meltora_realchromium || !race`, `!meltora_noseam` and a file with no constraint, and passes for `meltora_realchromium` and `linux && meltora_realchromium`; record the mutants in the record.
+- **FU5R-2 (FU5-04, non-blocking).** The guard inspects only `realchromium_seam.go`. An exported setter for `Config.network` or `Config.testCertificatePin` added to any other untagged non-test file would not be caught. Suggested: an untagged test that parses the package's non-test files and fails if a file whose constraint does not require the tag assigns `network` or `testCertificatePin` outside `manager.go`'s existing reads.
+- **FU5R-3 (non-blocking).** `check.sh vet` never vets with `-tags meltora_realchromium`, so CI never compiles the tagged files and they can rot unseen. Suggested: add the tagged `go vet` to `check_vet` (it does not change the release command line, so `published_tag_test.sh` is unaffected).
+- **FU5R-4 (non-blocking).** `runnerControls` uses `unix.Access`, which checks the real uid and, for a non-root real uid, drops effective capabilities. The owner check uses the effective uid. With the packaged service (no setuid, empty `AmbientCapabilities`) both agree. `unix.Faccessat(unix.AT_FDCWD, path, unix.W_OK, unix.AT_EACCESS)` would make the write check use the same effective credentials the exec uses.
+
+Commands run by the reviewer (worktree `app-runner.worktrees/runner-16r`):
+
+- `go build ./...`: clean. `go vet ./...` and `go vet -tags meltora_realchromium ./...`: clean. `GOOS=darwin GOARCH=arm64 go vet ./internal/assistantbrowser/`: clean. `gofmt -l .`: empty.
+- `go test -count=1 ./internal/assistantbrowser/ ./internal/daemon/ ./internal/doctor/`: exit 0, 2,812 tests passed in 3 packages.
+- Through `heavy` (queued behind another worktree's run, lock not bypassed), `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome ~/.local/bin/heavy go test -count=1 -race -tags meltora_realchromium -v -run 'Real|RealChromium' ./internal/daemon/ ./internal/assistantbrowser/`: exit 0, no data race. Daemon `ok` (7.7 s): `TestRealChromiumDaemonKeepsTheSignInSentinelOutOfStateLogsAndSupportBundle` PASS (2.27 s), plus the npm and composition `Real` tests. Assistantbrowser `ok` (9.8 s): all 7 real-Chromium tests, both seam tests and both release-guard tests PASS.
+- Reviewer probes: `go test -overlay` with a scratchpad-only test for the path cases above; a scratchpad `go/build/constraint` program and `go list`/`go build -overlay` for FU5R-1. No product file was changed.
+
+FU-5 status: `changes_requested` (FU5-04 partial; FU5-01, FU5-02, FU5-03, FU5-05 implemented).
+
+### FU-5 repair 1
+
+9 December 2026, `develop-implementer`, Opus 5.5, one directed repair pass on `b93426d` plus the uncommitted FU-5 tree (kept in full, still uncommitted).
+
+Changes:
+
+- **FU5R-1 (blocking).** `internal/assistantbrowser/realchromium_release_guard_test.go` was rewritten.
+  - `buildConstraint` finds the `//go:build` line before `package`; a file without one has no constraint.
+  - `constraintTags` collects every tag the expression names. `falseWheneverTagIs(expr, tag, value)` enumerates every assignment of the other tags with `tag` fixed to `value` and returns true only when the expression is false for all of them. More than 16 other tags is refused (`TestFalseWheneverTagIsRefusesTooManyTags`).
+  - `requiresRealChromiumTag` holds when the constraint exists, is false for every assignment with `meltora_realchromium=false`, and is satisfiable with the tag (so `tag && !tag` does not count). `excludedByRealChromiumTag` holds when the constraint is false for every assignment with the tag set.
+  - `TestRequiresRealChromiumTagProvesTheConstraintFalseWithoutTheTag` (table, the permanent mutants): PASS cases `meltora_realchromium`, `linux && meltora_realchromium`, `meltora_realchromium && !race`, a constraint after a header comment; FAIL cases `meltora_realchromium || linux`, `meltora_realchromium || !race`, `meltora_realchromium || !cgo`, `!meltora_noseam`, `!meltora_realchromium`, `tag || !tag`, `tag && !tag`, no constraint, a constraint after `package`, an empty file. `TestExcludedByRealChromiumTag` covers the complement.
+  - `TestTheRealChromiumSeamOnlyBuildsWithItsTag` now applies the guard to every file in `realChromiumTaggedFiles`: `internal/assistantbrowser/realchromium_seam.go`, `internal/assistantbrowser/realchromium_seam_test.go` and the daemon helper `internal/daemon/assistant_browser_real_seam_test.go` (`linux && meltora_realchromium`).
+  - New `TestEveryFileThatNamesTheRealChromiumTagRequiresOrExcludesIt` walks every `.go` file in the repository (skipping `.git` and `vendor`). A file whose constraint names the tag must either require it (and then be listed) or be excluded by it (today only `internal/daemon/assistant_browser_real_noseam_test.go`, `linux && !meltora_realchromium`). Every listed file must be found with a requiring constraint, so a listed file that loses its constraint also fails.
+- **FU5R-2.** New untagged `internal/assistantbrowser/test_seam_writes_guard_test.go`. `TestOnlyTheTaggedSeamWritesTheTestNetworkOrPin` parses every non-test `.go` file of the package with `go/parser` (every build variant, since it reads the directory), except `realchromium_seam.go`. It reports each syntactic write of a field named `network` or `testCertificatePin`: an assignment (including tuple assignments), taking its address, a keyed composite-literal element, and any unkeyed `Config{...}` or `LaunchSpec{...}` literal. Each site is keyed by file, enclosing function (with receiver) and form, and counted; a count above the allowlist fails. The check is syntactic, so it also sees same-named fields of other types; those are listed explicitly rather than type-checking the package. Allowed sites and why each is safe:
+  - `action_run.go (*actionRun).execute actionOutput{network:}` (1): `actionOutput.network` is the captured report of a `network_errors` action, not the proxy network.
+  - `manager.go (Config).launchSpec LaunchSpec{testCertificatePin:}` (1): copies `Config.testCertificatePin` into the launch spec. It forwards the value, which is empty unless the tagged seam set it, so it adds no way to set the pin.
+  - `observations.go (*observations).addNetworkError o.network =` (2) and `observations.go (*observations).takeNetworkErrors o.network =` (1): `observations.network` is the buffer of observed network errors.
+  - `proxy.go startProxy Proxy{network:}` (1): stores the `proxyNetwork` that `session_start.go` passes from `cfg.network`, with defaults filled in. It forwards the value; it does not set it.
+  - Unit tests: `TestTestSeamWritesFindsEveryWriteForm` (setter, pin method, tuple, keyed `Config` and `LaunchSpec` literals, unkeyed literal, address-of, package-level var; read-only and other-field negatives) and `TestUnexpectedTestSeamWritesCountsEachSite` (a second write in an allowed function is reported).
+- **FU5R-3.** `scripts/check.sh` `check_vet` now also runs `go vet -tags meltora_realchromium ./...`, so `checks.yml` and `release.yml` (both run `check.sh ... vet ...`) compile the tagged files. The release command line is unchanged, and `sh packaging/tests/published_tag_test.sh` still passes. `TestNoReleaseOrPackagingPathPassesTheRealChromiumTag` would otherwise flag that line, so it now allows exactly the trimmed line `go vet -tags meltora_realchromium ./...` in `scripts/check.sh` (`allowedRealChromiumTagLines`); vet builds nothing that ships, and any other line in a release or packaging path that names the tag still fails. New `TestTheVetCheckCompilesTheRealChromiumBuild` fails if `check_vet` loses the tagged vet (red before the `check.sh` edit: "check_vet does not vet the meltora_realchromium build"). The `docs/TESTING.md` `vet` row is updated.
+- **FU5R-4.** `runnerControls` (`internal/assistantbrowser/launcher_linux.go`) now uses `unix.Faccessat(unix.AT_FDCWD, path, unix.W_OK, unix.AT_EACCESS)` (x/sys v0.47.0: `faccessat2`, with the glibc-style fallback on old kernels), so the write check uses the same effective credentials as the owner check and the exec. New `TestRunnerControlsUsesTheEffectiveWriteCheckForAnotherOwner` (`chromium_path_linux_test.go`): root-owned, world-writable `/dev/null` is runner-controlled; root-owned `/` is not; skips as root or when either is missing or not root-owned. It proves the write check still runs for another owner. It cannot tell `AT_EACCESS` from a real-uid check, because that needs a process whose real and effective uids differ (setuid or root), which a unit test cannot create.
+
+Mutants (each reverted; the seam and helper first lines are back to `meltora_realchromium` and `linux && meltora_realchromium`, and the temporary file is gone):
+
+- Seam `meltora_realchromium || !race` and helper `linux && (meltora_realchromium || !cgo)`: `TestTheRealChromiumSeamOnlyBuildsWithItsTag` fails for both files ("builds without the meltora_realchromium tag"); `TestEveryFileThatNamesTheRealChromiumTagRequiresOrExcludesIt` fails for both ("neither requires nor excludes it", "was not found with a constraint that requires").
+- Seam `!meltora_noseam` and helper constraint removed: both tests fail for both files.
+- Temporary `internal/assistantbrowser/zz_fu5r_mutant.go` with `//go:build meltora_realchromium || linux` and an exported `SetTestNetwork` writing `cfg.network` and `cfg.testCertificatePin`: `TestEveryFileThatNamesTheRealChromiumTagRequiresOrExcludesIt` fails ("neither requires nor excludes it"), and `TestOnlyTheTaggedSeamWritesTheTestNetworkOrPin` fails naming both writes. File removed.
+- Evaluator replaced (scratchpad overlay) by the old single-assignment predicate (every other tag true): the table test fails on `tag and negated race`, `or not race` and `or not cgo`.
+- `runnerControls` write check forced false (scratchpad overlay): `TestRunnerControlsUsesTheEffectiveWriteCheckForAnotherOwner` fails ("runnerControls(/dev/null) = false, want true").
+
+Evidence:
+
+- `gofmt -l .`: empty.
+- `go build ./...`: clean. `go vet ./...`, `go vet -tags meltora_realchromium ./...` and `GOOS=darwin GOARCH=arm64 go vet ./internal/assistantbrowser/`: clean.
+- `sh scripts/check.sh format names vet`: exit 0 (now includes the tagged vet).
+- `sh packaging/tests/published_tag_test.sh`: "Published tag tests passed".
+- `go test -count=1 ./...`: 9,223 passed, 38 skipped, 1 failed in 69 packages. The failure was `browsermask` `TestValueRedactorIsLinearBeyondTheTextBound` on timing ("doubling the text took 79.2ms after 25.9ms"), the same CPU-load flake noted in FU-5 checks; FU-5 does not touch `browsermask`. Rerun `go test -count=1 ./internal/browsermask/`: 178 passed, exit 0.
+- Through `heavy` (lock not bypassed), `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome ~/.local/bin/heavy go test -count=1 -race -tags meltora_realchromium -v -run 'Real|RealChromium' ./internal/daemon/ ./internal/assistantbrowser/`: exit 0, no data race. Daemon `ok` (7.8 s): `TestRealChromiumDaemonKeepsTheSignInSentinelOutOfStateLogsAndSupportBundle` PASS (2.86 s), plus the npm and composition `Real` tests. Assistantbrowser `ok` (10.4 s): all 7 real-Chromium tests, both seam tests and all six release-guard tests PASS.
+
+Changed paths in this pass:
+
+- `internal/assistantbrowser/realchromium_release_guard_test.go`
+- `internal/assistantbrowser/test_seam_writes_guard_test.go` (new)
+- `internal/assistantbrowser/launcher_linux.go`
+- `internal/assistantbrowser/chromium_path_linux_test.go`
+- `scripts/check.sh`
+- `docs/TESTING.md`
+- `docs/development/runner-16r.md`
+
+Candidate coverage: FU5R-1 to FU5R-4 addressed. FU5-04 now has a constraint guard that enumerates every tag assignment and covers every file carrying the tag, a write guard for the test-only fields, and CI compilation of the tagged files.
+
+FU-5 status: `review_ready` (after repair 1 for FU5R-1 to FU5R-4)
+
+### FU-5 re-review
+
+9 December 2026, fresh `develop-reviewer`, Opus 5.5, on `b93426d` plus the uncommitted FU-5 tree (13 modified and 10 untracked files, all read). Judged from the contract, source, tests and the runs below, not from the repair report. Every probe ran through `go test -overlay`, `go list -overlay` or `go vet -overlay` with files in the reviewer scratchpad; no product file was changed and the worktree is as found.
+
+Verdict: `done`. Every FU-5 ID is `implemented`. FU5R-1 to FU5R-4 are fixed. Four non-blocking findings follow; none lets a release build carry the seam today.
+
+| ID | Status | Evidence |
+| --- | --- | --- |
+| FU5-01 | implemented | `launcher_linux.go:25-31` `runnerControls` is true when `Stat_t.Uid` equals the effective uid, when the owner cannot be read, or when `Faccessat(..., W_OK, AT_EACCESS)` succeeds; `chromium_path.go:49,100` applies it to the final regular file. Tests: `chromium_path_test.go:83` (fake tree), `chromium_path_linux_test.go:12` (real 0500 file and 0555 directory), `:58` (FU-N1 case), `launch_test.go` "runner-owned". All pass. |
+| FU5-02 | implemented | `chromium_path.go:57-109` checks `/` and every directory stepped into, one component at a time through `Lstat`/`Readlink`, including every directory an intermediate link sits in; at most 40 links; final entry must be a regular executable with nothing pending; `launch_spec.go:62-72` also requires `filepath.EvalSymlinks` to agree. Both `LaunchChromium` (`launcher_linux.go:34`) and `Probe` (`probe.go:56`) call it. Tests: `chromium_path_test.go:97,112,147`, `chromium_path_linux_test.go:66,80`; `:80` ran (not skipped) and `/usr/bin/google-chrome` (through `/etc/alternatives` to `/opt/google/chrome`) launched in the real-Chromium run below. Decision (every ancestor, every link directory, no sticky exception) is recorded above. |
+| FU5-03 | implemented | `proxy_zone_test.go:12` (encoded zone: 403, one `blocked_by_policy`, no dial; raw zone: 400, no dial) and the allowlisted host resolving to `::ffff:93.184.216.34%eth0` (403, no dial). Pass. |
+| FU5-04 | implemented | Seam `realchromium_seam.go:1` `//go:build meltora_realchromium`; untagged `go list` of `./internal/assistantbrowser/` does not include it. The seam sets only `network` and `testCertificatePin`, never `launch`, so the real `ValidateChromiumPath` still runs. Release paths: `release.yml:103` runs `sh scripts/check.sh format vet names test` then GoReleaser; `.goreleaser.yml` has no `tags`/`flags`; the only tag occurrence in `scripts/`, `packaging/`, `.github/` is the vet line in `check.sh` (allowlisted, builds nothing). Guards: `realchromium_release_guard_test.go:69-102` enumerates every assignment of the other tags (FU5R-1 fixed; the table at `:104-132` includes `|| !race`, `|| !cgo`, `!meltora_noseam`, tautology and contradiction); `:194-239` walks every `.go` file in the repository; `test_seam_writes_guard_test.go:153` guards writes. The daemon sentinel passes with the tag against real Chrome and skips with an accurate message without it (`assistant_browser_real_noseam_test.go:12`). Residual guard gaps: FU5RR-1, FU5RR-2. |
+| FU5-05 | implemented | `CHANGELOG.md` 0.5.4 Added bullet; `docs/configuration.md` `chromium_path`; `docs/operations.md` install step 1 and the `chromium_path` doctor step; `docs/development/release-0.5.4.md` Platform and Tests; `docs/TESTING.md` "Gated real-Chromium tests" and the `vet` row. Error text `launch_spec.go:11` names the rule and never a path; doctor still prints only the step name (`internal/doctor` passes). Small wording drift: FU5RR-4. |
+
+FU5R-1 probes (seam first line replaced by an overlay; "Go builds untagged" is from `go list -e -overlay` of the untagged package, "guard" is `requiresRealChromiumTag` on the same content through an overlay test):
+
+| Header variant | Go builds the seam untagged | Guard verdict | Other gate |
+| --- | --- | --- | --- |
+| constraint after `// Copyright` and a blank line | no | requires (correct) | none needed |
+| `//go:build meltora_realchromium &&` split over two lines | load error (`unexpected end of expression`) | not required, fails | build and vet fail |
+| two `//go:build` lines | load error (`multiple //go:build comments`) | requires | build and vet fail |
+| `// +build linux meltora_realchromium` only | yes | not required, seam test fails | `gofmt -l` dirty (`check.sh format`) |
+| `//go:build tag` plus `// +build linux tag` | no (`//go:build` wins) | requires | tagged vet: "+build lines do not match //go:build" |
+| `//GO:BUILD tag`, `// go:build tag` | yes | not required, seam test fails | none needed |
+| `//go:build MELTORA_REALCHROMIUM` | no | not required, seam test fails | tagged vet fails (`undefined: WithRealChromiumTestRoutes`) |
+| `//go:build ignore && tag` | no | requires | tagged vet fails |
+| `/* header */` then `//go:build tag` | no | requires (correct) | `gofmt -l` dirty |
+| `/* header */ //go:build tag` on one line | yes | not required, seam test fails | gofmt dirty |
+| CRLF line end | no | requires | gofmt dirty |
+| `/*` newline `//go:build tag` newline `*/` | **yes** | **requires (fooled)** | `go vet` (untagged and tagged): "misplaced //go:build comment", exit 1 |
+
+Other channels: a file in another package with the tag is found by the repository walk (`:197`), which skips only `.git` and `vendor`. A `testdata` or `_`/`.`-prefixed file is ignored by Go, so it cannot leak. Tag names are case-sensitive, so a case variant is a different tag that release never sets. Filenames cannot widen a constraint: `_linux.go`/`_amd64.go` suffixes only add an AND, custom tags cannot come from a filename, and `_test.go` files never enter a non-test build; renaming the seam makes the listed path disappear and `TestTheRealChromiumSeamOnlyBuildsWithItsTag` fail.
+
+Findings (all non-blocking):
+
+- **FU5RR-1 (FU5-04, non-blocking).** `buildConstraint` (`realchromium_release_guard_test.go:30-46`) is not Go's header parser: it accepts a `//go:build` line inside a `/* */` block comment, which Go ignores. With the seam header `/*\n//go:build meltora_realchromium\n*/`, `go list` puts `realchromium_seam.go` into the untagged package while `requiresRealChromiumTag` returns true, so all six guard tests stay green. Today the release step is still safe because `go vet` reports "misplaced //go:build comment" and exits 1, and `release.yml:103` runs `check.sh ... vet ...` before GoReleaser; but the guard on its own does not prove what Go builds. Correction: derive the constraint the way Go does, for example by asking `go/build` (a `build.Context` with `ReadDir`/`OpenFile` over the file content, `MatchFile` under every assignment, or reusing the header rules of `go/build`'s `parseFileHeader`: stop at the first non-comment line, ignore lines inside `/* */`, reject a second `//go:build`), or require the `//go:build` line to be the first non-blank line and refuse any `/*` before `package`. Verification: add the block-comment variant above to the FAIL rows of `TestRequiresRealChromiumTagProvesTheConstraintFalseWithoutTheTag`; it must fail before the change and pass after.
+- **FU5RR-2 (FU5-04, non-blocking).** `testSeamSelector` (`test_seam_writes_guard_test.go:59-65`) only looks at the outermost selector name, and the guarded fields omit `launch`. Overlay probe through `parseTestSeamSource`: `func (c *Config) SetResolver(f resolveFunc) { c.network.resolve = f }` and `c.network.dial = f` report nothing; `c.launch = l` (which would replace `LaunchChromium` and skip `ValidateChromiumPath` entirely) reports nothing; `*dst = src`, an unkeyed literal of a `type shadow Config`, and `reflect.NewAt(..., unsafe.Pointer(f.UnsafeAddr()))` report nothing. `&c.network`, promoted `w.network =` and `cs[0].network =` are caught. Release impact today: none. No untagged non-test file writes `launch` except the `NewManager`/`Probe` defaults (`manager.go:69`, `probe.go:43`), no file writes `network.resolve`/`network.dial`, and the package imports neither `reflect` nor `unsafe` in non-test code; the fields are unexported, so another package needs `unsafe` to reach them, which is outside what a syntactic guard can or should prove. Correction: walk the whole selector chain of each assignment, address-of and inc/dec target (flag any chain that passes through `network`, `testCertificatePin` or `launch`), add `launch` to `testSeamFields` with the two default writes allowlisted, and flag non-test imports of `unsafe` in the package. Verification: the probe sources above (`SetResolver`, `SetDial`, `SetLauncher`) become rows of `TestTestSeamWritesFindsEveryWriteForm` with a reported site, and `TestOnlyTheTaggedSeamWritesTheTestNetworkOrPin` still passes on the tree.
+- **FU5RR-3 (FU5R-4, non-blocking, note).** x/sys v0.47.0 `Faccessat` with `AT_EACCESS` calls `faccessat2` (kernel 5.8 or later, as here on 6.17); there the kernel uses the effective uid, effective capabilities, ACLs, LSMs and returns `EROFS` on a read-only mount, so the write check now matches the owner check and the exec. Only on `ENOSYS` (kernel before 5.8) or `EPERM` (a seccomp filter that denies `faccessat2`) does it fall back to the glibc-style emulation (`syscall_linux.go:2264-2319`): mode bits, effective uid/gid and supplementary groups, `CAP_DAC_OVERRIDE` treated as root. That emulation ignores POSIX ACLs, so a directory whose ACL grants the runner write but whose mode bits do not would be accepted, where the old `unix.Access` (raw `faccessat`, kernel-checked) caught it. The packaged unit sets no `SystemCallFilter` (`packaging/systemd/meltora-runner.service`), and the docs name Ubuntu 24.04, so the fallback is not expected. Correction (optional): treat the path as runner-controlled when either `Faccessat(..., AT_EACCESS)` or the kernel-checked `unix.Access(path, W_OK)` succeeds, or document kernel 5.8 as the minimum for the browser. Verification: a unit test with a fake access function proves that either check reporting writable refuses the path.
+- **FU5RR-4 (FU5-05, non-blocking, docs).** `docs/TESTING.md` "Gated real-Chromium tests" says `TestNoReleaseOrPackagingPathPassesTheRealChromiumTag` fails if the tag appears in `scripts/`; `scripts/check.sh` now carries it in the allowlisted vet line. Correction: say "passes the tag to anything other than the allowlisted `go vet` line in `scripts/check.sh`". Verification: read-through. Fixed by the coordinator on 9 December 2026 before commit: the TESTING.md paragraph now names the allowlisted vet line and says the constraint must not hold without the tag. FU5RR-1 to FU5RR-3 stay open as follow-ups after 0.5.4.
+
+Regression and consistency checks:
+
+- FU5R-3: `release.yml:103` still reads `sh scripts/check.sh format vet names test`, which `packaging/tests/published_tag_test.sh:124` pins; `sh packaging/tests/published_tag_test.sh`: "published tag tests passed". `checks.yml:33` runs `check.sh vet`, so CI compiles the tagged files. `TestTheVetCheckCompilesTheRealChromiumBuild` pins the line.
+- The pre-existing `browsermask` linearity timing flake (`TestRedactTextIsLinearOnAdversarialInput`, `TestValueRedactorIsLinearBeyondTheTextBound`) was not reproduced here because `browsermask` was not in the requested runs; it stays a known CPU-load flake outside FU-5.
+
+Commands run by the reviewer (worktree `app-runner.worktrees/runner-16r`):
+
+- `go build ./...`: clean. `go vet ./...`: clean. `go vet -tags meltora_realchromium ./...`: clean. `GOOS=darwin GOARCH=arm64 go vet ./internal/assistantbrowser/`: clean. `gofmt -l .`: empty.
+- `sh scripts/check.sh format names vet`: exit 0.
+- `go test -count=1 ./internal/assistantbrowser/ ./internal/daemon/ ./internal/doctor/`: exit 0, 2,850 passed in 3 packages.
+- Through `heavy` (it waited for another worktree's run; the lock was not bypassed), `MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome ~/.local/bin/heavy go test -count=1 -race -tags meltora_realchromium -v -run 'Real|RealChromium' ./internal/daemon/ ./internal/assistantbrowser/`: exit 0, no data race, nothing skipped. Daemon `ok` (6.9 s): `TestRealChromiumDaemonKeepsTheSignInSentinelOutOfStateLogsAndSupportBundle` PASS (1.93 s), three npm `Real` tests and the composition test PASS. Assistantbrowser `ok` (9.3 s): all 7 real-Chromium tests, both seam tests and all six release-guard tests PASS.
+- `sh packaging/tests/published_tag_test.sh`: passed.
+- Probes: 13 seam-header overlays with `go list -e -overlay`, `CGO_ENABLED=0 go build -overlay`, `go vet -overlay` (untagged and tagged) and `gofmt -l`; an overlay test that evaluates `requiresRealChromiumTag`/`excludedByRealChromiumTag` on the same contents; an overlay test that feeds nine dodge sources to `parseTestSeamSource`.
+
+FU-5 status: `done` (re-reviewed 9 December 2026 after repair 1; FU5-01 to FU5-05 implemented; non-blocking FU5RR-1 to FU5RR-4)
 
 ## Review findings and repair
 

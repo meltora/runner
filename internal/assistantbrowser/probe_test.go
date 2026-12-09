@@ -17,9 +17,7 @@ import (
 
 func probeChromium(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "chrome")
-	writeFile(t, path, 0o555)
-	return path
+	return systemExecutable(t)
 }
 
 func probeConfig(t *testing.T, engine *fakeEngine) ProbeConfig {

@@ -22,8 +22,12 @@ type chromiumProcess struct {
 	reaped   bool
 }
 
-func runnerCanWrite(path string) bool {
-	return unix.Access(path, unix.W_OK) == nil
+func runnerControls(path string, info os.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int64(stat.Uid) == int64(os.Geteuid()) {
+		return true
+	}
+	return unix.Faccessat(unix.AT_FDCWD, path, unix.W_OK, unix.AT_EACCESS) == nil
 }
 
 func LaunchChromium(spec LaunchSpec, onEvent func(cdp.Event)) (BrowserProcess, error) {

@@ -7,7 +7,7 @@ Minor release after v0.5.3. Ticket: RUNNER-16R. Contract and evidence: [runner-1
 - **Control plane:** both features are new protocol additions that the app already understands (`preview_blueprint_draft_v1`, and the `assistant_browser_*` manifest fields, commands and events of runner protocol v1). A runner that does not advertise them is never sent the new commands. No existing command or event changes.
 - **Configuration:** two new blocks in `runner.local.yaml`, both off by default: `preview_blueprint_draft: { enabled }` and `assistant_browser: { enabled, chromium_path, max_sessions }`. A runner older than 0.5.4 refuses a `runner.local.yaml` that contains either block as an unknown key, so remove the blocks before a downgrade.
 - **No state migration.** With the assistant browser on, the runner creates `<state-dir>/assistant-browser/` (mode `0700`) for per-session profiles and removes leftovers at start.
-- **Platform:** the assistant browser runs on Linux only and needs a Chromium or Google Chrome binary installed by the operator. Preview blueprint drafts run wherever the agent configuration scan runs.
+- **Platform:** the assistant browser runs on Linux only and needs a Chromium or Google Chrome binary installed by the operator. The binary must be neither owned nor writable by the runner user, and no directory on the way to it (through any symbolic links) may be owned or writable by the runner user; a system package qualifies. Preview blueprint drafts run wherever the agent configuration scan runs.
 
 ## Release notes
 
@@ -33,7 +33,7 @@ Minor release after v0.5.3. Ticket: RUNNER-16R. Contract and evidence: [runner-1
 ### Tests
 
 - A real-Chromium suite (`MELTORA_RUNNER_REAL_CHROMIUM=<binary>`) runs against local `httptest` TLS servers only: isolation and network policy, every action kind, and a sign-in on a local login page that reflects the credential into the title, URL path and query, console output, a failing fetch and an input value. No event or debug log line carries the credential in any encoding. Run on Google Chrome 153.0.8010.36.
-- Sentinel tests check the journal database and its write-ahead log, debug logs and a support bundle for the token and credential, and a forced panic in an action for its panic value.
+- Sentinel tests check the journal database and its write-ahead log, debug logs and a support bundle for the token and credential, and a forced panic in an action for its panic value. The real-Chromium daemon sentinel also needs `-tags meltora_realchromium`, which compiles a test-only network and certificate-pin seam; see [TESTING.md](../TESTING.md#gated-real-chromium-tests). Release builds never carry that tag, and a test fails if a release or packaging path passes it.
 
 ## Operator guidance
 

@@ -912,7 +912,12 @@ dashboard). `configure` keeps the saved block; there is no flag for it.
 
 - `chromium_path` is required when the browser is enabled. It must be a clean
   absolute path to a regular, executable Chromium or Google Chrome binary that
-  the runner user cannot change.
+  the runner user neither owns nor can write. Every directory on the way to the
+  binary, including the directories that symbolic links on the path pass
+  through and the directory of the final target, must also be neither owned
+  nor writable by the runner user, so the runner cannot swap the file. A
+  binary from a system package qualifies; a binary or wrapper script in the
+  runner's home, state or temporary directory does not.
 - `max_sessions` is how many browser sessions may run at once, 1 to 4. It
   defaults to 1.
 - The browser runs on Linux only.

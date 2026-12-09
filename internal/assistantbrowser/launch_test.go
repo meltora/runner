@@ -77,13 +77,13 @@ func TestLaunchEnvironmentPointsOnlyIntoTheProfile(t *testing.T) {
 
 func TestValidateChromiumPath(t *testing.T) {
 	dir := t.TempDir()
-	good := filepath.Join(dir, "chrome")
-	writeFile(t, good, 0o555)
+	runnerOwned := filepath.Join(dir, "chrome")
+	writeFile(t, runnerOwned, 0o555)
 	notExecutable := filepath.Join(dir, "plain")
 	writeFile(t, notExecutable, 0o444)
 	writable := filepath.Join(dir, "writable")
 	writeFile(t, writable, 0o755)
-	if err := ValidateChromiumPath(good); err != nil {
+	if err := ValidateChromiumPath(systemExecutable(t)); err != nil {
 		t.Fatalf("good path: %v", err)
 	}
 	for name, path := range map[string]string{
@@ -93,6 +93,7 @@ func TestValidateChromiumPath(t *testing.T) {
 		"directory":      dir,
 		"not executable": notExecutable,
 		"writable":       writable,
+		"runner-owned":   runnerOwned,
 	} {
 		if err := ValidateChromiumPath(path); err == nil {
 			t.Fatalf("%s accepted", name)

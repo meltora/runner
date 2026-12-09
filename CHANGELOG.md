@@ -21,6 +21,11 @@
   non-public addresses. The access token and any sign-in credential are masked
   in everything the runner reports. `max_sessions` is 1 to 4 (default 1). Off
   by default.
+- `chromium_path` must name an executable that the runner user neither owns
+  nor can write, and every directory on the way to it, through any symbolic
+  links, must also be neither owned nor writable by the runner user. A system
+  package such as `/usr/bin/google-chrome` or `/usr/bin/chromium` qualifies; a
+  binary or wrapper script in the runner's home or state directory does not.
 - The runner offers the assistant browser only after a sandboxed probe launch
   succeeds at start and after each configuration reload. `doctor` has an
   `assistant-browser` check that runs the same probe and names the failing

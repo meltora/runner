@@ -16,7 +16,7 @@ can be given in order (for example `sh scripts/check.sh format vet`):
 | Subcommand | What it runs | Fails when |
 | --- | --- | --- |
 | `format` | `gofmt -l .` | any file is listed (the script prints them) |
-| `vet` | `go vet ./...`, then `GOOS=darwin GOARCH=arm64 go vet ./...` | either vet run reports a problem |
+| `vet` | `go vet ./...`, then `GOOS=darwin GOARCH=arm64 go vet ./...`, then `go vet -tags meltora_realchromium ./...` (compiles the tag-only real-Chromium test files) | any vet run reports a problem |
 | `test` | `go test -race -count=1 ./...` | any test fails |
 | `vuln` | govulncheck, pinned in the script | the code reaches a known vulnerability |
 | `sec` | gosec `-quiet -exclude-generated ./...`, pinned in the script, with no rule or path exclusions | gosec reports any issue |
@@ -387,6 +387,32 @@ runner reaches it through a group-restricted socket. The release
 artifact test validates the real GoReleaser archive contents and confirms that
 the minimal update archive contains exactly the two executables, while
 `install.sh` is present in the checksum manifest signed by the release workflow.
+
+## Gated real-Chromium tests
+
+The assistant browser tests that start a real Chromium skip unless
+`MELTORA_RUNNER_REAL_CHROMIUM` names a Chromium or Google Chrome binary. The
+binary must pass the same `chromium_path` check as a runner: the test user may
+neither own nor write it or any directory on the way to it, so a system
+package such as `/usr/bin/google-chrome` qualifies and a copy in your home
+directory does not. The tests reach only local `httptest` TLS servers and never
+the internet.
+
+The daemon sign-in sentinel test also needs the `meltora_realchromium` build
+tag. That tag compiles a test-only seam into `internal/assistantbrowser`, which
+maps `edge.example.com` to the local login server and pins its certificate.
+Without the tag the daemon test skips and says so. Release builds never pass the
+tag: `TestNoReleaseOrPackagingPathPassesTheRealChromiumTag` fails if it appears
+in `.goreleaser.yml`, `.github/`, `scripts/` or `packaging/`, except the one
+tagged `go vet` line in `scripts/check.sh`, and
+`TestTheRealChromiumSeamOnlyBuildsWithItsTag` fails if the seam's build
+constraint can hold without the tag. Run the suite through the shared heavy lock:
+
+```sh
+MELTORA_RUNNER_REAL_CHROMIUM=/usr/bin/google-chrome \
+heavy go test -count=1 -race -tags meltora_realchromium -v -run Real \
+  ./internal/assistantbrowser/ ./internal/daemon/
+```
 
 ## Local mock-control-plane test
 

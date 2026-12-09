@@ -2,9 +2,13 @@
 
 package assistantbrowser
 
-import "github.com/example/app-runner/internal/cdp"
+import (
+	"os"
 
-func runnerCanWrite(string) bool {
+	"github.com/example/app-runner/internal/cdp"
+)
+
+func runnerControls(string, os.FileInfo) bool {
 	return true
 }
 
