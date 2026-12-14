@@ -99,6 +99,40 @@ S2 run on 9 December 2026 on `feat/runner-0.5.6` at `27e4084` plus the uncommitt
 | Vector pins (`sha256sum api/runner/v1/testdata/*.json`; `sha256sum -c` of every entry in `assistantBrowserPinnedFixtures` and `previewBlueprintDraftPinnedFiles`) | equal to the table above; 43 of 43 and 13 of 13 fixture hashes OK (S2 repair 1) |
 | GoReleaser `check` | not run: no local binary or image, and fetching one needs the network; left to the master's release run |
 
+## Live results
+
+Sitting run on 14 December 2026 on the owner's host (`omar-ubuntu`, shown in the app as `ubuntu-kranj`, runner `runner_c22ed156…` in org Atrel) by the release worker as both owner and worker, script [live-sitting-0.5.6.md](live-sitting-0.5.6.md).
+
+### Build installed for the sitting
+
+The `dcdc6e7` build failed the Block 0 browser probe and logged no supervisor, and with preview hosting on it advertised one job slot. The fixes are on `fix/runner-0.5.6-live` (from `feat/runner-0.5.6` at `e7223bf`):
+
+| Commit | Fix |
+| --- | --- |
+| `72979a2` | The runner unit allows the `user`, `pid` and `net` namespaces the Chromium sandbox needs (`RestrictNamespaces=user pid net`, was `true`); Chromium runs with `--js-flags=--jitless`, so `MemoryDenyWriteExecute=true` stays on; doctor fails the assistant browser row when the installed unit still blocks those namespaces (doctor runs as root outside the unit, so its probe passed while the daemon's failed at `step=version`). |
+| `2616845` | The daemon logs `supervisor: herdr`, `tmux` or `direct` for every supervisor setting, not only `auto`. |
+| `fc011f9` | Job admission reserves only the memory of previews that are running, deploying or registered as starting, instead of the whole preview budget (half of host memory by default). |
+| `7ae5a6b` | Changelog. |
+
+Built at `7ae5a6b` with the recipe of Block 0 step 3 (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath`, production channel, `https://app.meltora.dev`). The recipe reproduces the `dcdc6e7` sums exactly. `meltora-runner version`: 0.5.6, production, platform trust roots `844b93fc45ba87e3c714cb7bd8498661acd61b08e760aecc0d255f3d2b5bce74`.
+
+| Binary | sha256 at `dcdc6e7` | sha256 at `7ae5a6b` |
+| --- | --- | --- |
+| `meltora-runner` | `ec1c38fa4ed19e451cb14ccb2f825f69bd9cbb994d38429cf7bfea366cdf688c` | `86c844e40a8aa3f80977454609a4e5ca850d3818915bf6d7b4ef166371cd9df8` |
+| `meltora-runner-updater` | `88318ba89ba1a28767c5b27c73bad5b671b0125cf905868a0764fc290e1e3c22` | unchanged |
+
+The installer refuses a version slot that holds a different binary, so the `dcdc6e7` slot was moved to `/opt/meltora-runner/versions/0.5.6-dcdc6e7`, `current` repointed to it, and `install.sh --no-auto-update --version 0.5.6` then wrote the new `versions/0.5.6`. The release must be built from the final tip again; these sums are for the sitting only.
+
+### Results
+
+| Block | Result | Evidence |
+| --- | --- | --- |
+| Block 0 browser probe | PASS after `72979a2` | Root cause reproduced with transient `systemd-run` units as `meltora-runner`: all hardening kills the zygote ("Failed to move to new namespace"); `MemoryDenyWriteExecute` alone hangs Chromium for 20 s; `RestrictNamespaces=user pid net` with MDWE and `--jitless` starts in 1 s and runs JavaScript. After install and restart: journal `assistant browser probe succeeded; the browser is offered to the app`; doctor `assistant-browser: Chromium 153.0.8010.36 launched with the sandbox on`; `systemctl show`: `RestrictNamespaces=net pid user`, `MemoryDenyWriteExecute=yes`. |
+| H2 supervisor | PASS after `2616845` | Config has `supervisor: herdr`, which took the explicit branch that logged nothing. After restart the journal shows `supervisor: herdr`; doctor `herdr-service` OK. |
+| Block 0 step 8 doctor | PASS | No FAIL. WARN only for `auto-update` (off on purpose) and `local-check-limits`. |
+| H1 socket permissions (runner part) | PASS | `/run/meltora-runner-herdr` 0770, `herdr.sock` and `herdr-client.sock` 0660, all `meltora-runner:meltora-runner-viewers`. `nobody` cannot list the directory or write the socket; `omar` with the viewers group can. |
+| Job slots with preview hosting on | PASS after `fc011f9` | Before: "one job at a time because the machine has little free memory" (1 slot). After, with `preview_hosting.memory_budget_mb: 8192` and no preview running: "0 running · can take 8 more now", limited by free memory (24 GB free, about 2.1 GB per job). Without the override (default budget, half of 61 GB) and no preview running: "0 running · can take 14 more now", limited by free memory (38.1 GB free, about 2.1 GB per job), so the default budget no longer takes slots. The override was put back for the rest of the sitting. Open app question: the Runners list showed "0 of 6 Ticket slots in use" at the same time. |
+
 ## Operator guidance
 
 - Install the app at or after `a63496f43` first (done on prod), then 0.5.6.
