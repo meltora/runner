@@ -8,8 +8,9 @@ import (
 )
 
 type catalogMatch struct {
-	sourceType v1.AgentConfigSourceType
-	provider   string
+	sourceType  v1.AgentConfigSourceType
+	provider    string
+	envTemplate bool
 }
 
 var developmentInstructionNames = map[string]bool{
@@ -43,6 +44,9 @@ func matchCatalog(relativePath string) (catalogMatch, bool) {
 	}
 	if isAuthCacheName(lowerBase, parts) {
 		return catalogMatch{sourceType: v1.AgentConfigAuthCache}, true
+	}
+	if isEnvTemplateName(lowerBase) {
+		return catalogMatch{sourceType: v1.AgentConfigDevelopmentInstruction, envTemplate: true}, true
 	}
 	if base == "AGENTS.md" {
 		return catalogMatch{sourceType: v1.AgentConfigRepositoryInstructions, provider: "codex"}, true

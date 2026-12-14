@@ -101,11 +101,18 @@ func scanGitTree(ctx context.Context, tree []byte, readBlob func(context.Context
 		if len(inventory.Items) == MaxItems {
 			return inventory, ErrScanLimit
 		}
-		item, readBytes, err := scanGitEntry(ctx, entry, match, MaxGitBlobBytes-totalBytes, readBlob, keep)
+		entryKeep := keep
+		if match.envTemplate {
+			entryKeep = nil
+		}
+		item, readBytes, err := scanGitEntry(ctx, entry, match, MaxGitBlobBytes-totalBytes, readBlob, entryKeep)
 		if err != nil {
 			return inventory, err
 		}
 		totalBytes += readBytes
+		if !keepEnvTemplateItem(match, item) {
+			continue
+		}
 		inventory.Items = append(inventory.Items, item)
 	}
 	if err := ctx.Err(); err != nil {

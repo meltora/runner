@@ -60,6 +60,9 @@ func Scan(root string) (Inventory, error) {
 		if err != nil {
 			return err
 		}
+		if !keepEnvTemplateItem(match, item) {
+			return nil
+		}
 		inventory.Items = append(inventory.Items, item)
 		if len(inventory.Items) > MaxItems {
 			return fmt.Errorf("inventory item limit of %d exceeded", MaxItems)

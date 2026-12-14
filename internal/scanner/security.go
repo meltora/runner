@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	v1 "github.com/example/app-runner/api/runner/v1"
 )
 
 var secretPatterns = []*regexp.Regexp{
@@ -24,8 +26,20 @@ var authCacheNames = map[string]bool{
 	"cookies.json": true, "session.json": true,
 }
 
+var envTemplateNames = map[string]bool{
+	".env.example": true, ".env.sample": true, ".env.template": true, ".env.dist": true,
+}
+
+func isEnvTemplateName(base string) bool {
+	return envTemplateNames[base]
+}
+
+func keepEnvTemplateItem(match catalogMatch, item v1.AgentConfigDiscoveryItem) bool {
+	return !match.envTemplate || item.Decision != v1.AgentConfigDecisionNotRequired
+}
+
 func isCredentialName(base string, parts []string) bool {
-	if credentialNames[base] || strings.HasPrefix(base, ".env.") ||
+	if credentialNames[base] || (strings.HasPrefix(base, ".env.") && !isEnvTemplateName(base)) ||
 		strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key") ||
 		strings.HasSuffix(base, ".p12") || strings.HasSuffix(base, ".pfx") {
 		return true

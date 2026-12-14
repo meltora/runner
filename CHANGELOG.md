@@ -48,6 +48,13 @@ after commit a63496f43.
   the unit.
 - The daemon logs the supervisor it uses (`supervisor: herdr`, `tmux` or
   `direct`) for every `supervisor` setting, not only for `auto`.
+- Repository configuration discovery no longer treats the env templates
+  `.env.example`, `.env.sample`, `.env.template` and `.env.dist` as
+  credential files. Before, any repository with one of them failed every job
+  with "repository configuration requires an approved runtime snapshot". A
+  template whose content looks like a secret is still rejected and still
+  blocks jobs. `.env`, `.env.local` and every other `.env.*` file stay
+  credentials.
 
 ### Upgrade notes
 
