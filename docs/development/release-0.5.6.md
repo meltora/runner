@@ -121,6 +121,8 @@ Built at `7ae5a6b` with the recipe of Block 0 step 3 (`CGO_ENABLED=0 GOOS=linux 
 | `meltora-runner` | `ec1c38fa4ed19e451cb14ccb2f825f69bd9cbb994d38429cf7bfea366cdf688c` | `86c844e40a8aa3f80977454609a4e5ca850d3818915bf6d7b4ef166371cd9df8` |
 | `meltora-runner-updater` | `88318ba89ba1a28767c5b27c73bad5b671b0125cf905868a0764fc290e1e3c22` | unchanged |
 
+Checks at `7ae5a6b`: `sh scripts/check.sh format names vet sec` exit 0; `go test -count=1 -json ./...` exit 0, 9598 passed, 44 skipped, 0 failed, 64 packages ok; `-race` on the job admission tests ok; `packaging/tests/systemd_test.sh` passed. `packaging/tests/release_artifacts_test.sh` needs built archives and fails the same without these changes.
+
 The installer refuses a version slot that holds a different binary, so the `dcdc6e7` slot was moved to `/opt/meltora-runner/versions/0.5.6-dcdc6e7`, `current` repointed to it, and `install.sh --no-auto-update --version 0.5.6` then wrote the new `versions/0.5.6`. The release must be built from the final tip again; these sums are for the sitting only.
 
 ### Results
