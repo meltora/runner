@@ -55,6 +55,8 @@ after commit a63496f43.
   template whose content looks like a secret is still rejected and still
   blocks jobs. `.env`, `.env.local` and every other `.env.*` file stay
   credentials.
+- The runner is built with Go 1.26.12, which fixes the standard library
+  `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052.
 
 ### Upgrade notes
 
