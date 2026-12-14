@@ -66,6 +66,14 @@ after commit a63496f43.
 - The runner is built with Go 1.26.12, which fixes the standard library
   `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052.
 
+### Fixed
+
+- Jobs with an Agent Pack no longer fail before the provider starts with
+  "Platform runtime could not be prepared" (`archive_invalid`). The systemd
+  service runs with `UMask=0077`, so mounted pack files were created with mode
+  0400, and the check before provider start, which requires 0444, refused its
+  own view. Mounted pack files are now set to 0444 explicitly.
+
 ### Upgrade notes
 
 - Install the app at or after commit a63496f43 before this runner. That app

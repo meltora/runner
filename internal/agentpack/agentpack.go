@@ -341,6 +341,10 @@ func VerifyAndMount(archive io.Reader, expectedDigest string, pub *ecdsa.PublicK
 			_ = file.Close()
 			return nil, err
 		}
+		if err := file.Chmod(0o444); err != nil {
+			_ = file.Close()
+			return nil, err
+		}
 		if err := file.Sync(); err != nil {
 			_ = file.Close()
 			return nil, err

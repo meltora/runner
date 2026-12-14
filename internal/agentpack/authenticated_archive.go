@@ -86,6 +86,10 @@ func mountAuthenticatedFiles(destination string, files map[string][]byte) (err e
 			_ = file.Close()
 			return err
 		}
+		if err := file.Chmod(0o444); err != nil {
+			_ = file.Close()
+			return err
+		}
 		if err := file.Sync(); err != nil {
 			_ = file.Close()
 			return err
