@@ -204,7 +204,7 @@ func TestPrepareWorkspaceRepositoryCredentialFailuresEndJobWithFixedMessages(t *
 		{"no credential and remote asks", nil, errors.New("git clone: exit status 128: fatal: could not read Username for 'https://github.com': terminal prompts disabled"), "repository credential unavailable", false},
 		{"rejected credential", repositoryReadCredential(time.Now().Add(time.Hour)), fmt.Errorf("%w: git clone: exit status 128", repo.ErrRepositoryAccessDenied), "repository access denied", true},
 		{"unavailable sentinel", repositoryReadCredential(time.Now().Add(time.Hour)), repo.ErrRepositoryCredentialUnavailable, "repository credential unavailable", true},
-		{"other failure", repositoryReadCredential(time.Now().Add(time.Hour)), errors.New("git clone: exit status 128: fatal: early EOF"), "workspace preparation failed", true},
+		{"other failure", repositoryReadCredential(time.Now().Add(time.Hour)), errors.New("git clone: exit status 128: fatal: early EOF"), "repository_checkout_failed: repository repo-1 could not be checked out", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			jr, events, remotes, _ := gitHubCredentialJobRunner(t, v1.JobKindPlan, tc.credential, tc.failure)
@@ -239,7 +239,7 @@ func TestPrepareWorkspaceRepositoryCredentialFailuresEndJobWithFixedMessages(t *
 	}
 }
 
-func TestPrepareWorkspaceKeepsGenericMessageForNonGitHubAuthenticationFailure(t *testing.T) {
+func TestPrepareWorkspaceReportsCheckoutFailureForNonGitHubAuthenticationFailure(t *testing.T) {
 	jr, events, _, _ := gitHubCredentialJobRunner(t, v1.JobKindPlan, nil, nil)
 	jr.d.cfg.Repositories["repo-1"] = config.RepositoryConfig{URL: "https://gitlab.com/acme/api.git"}
 	jr.d.configureRepositoryManager = func(manager *repo.Manager) {
@@ -249,7 +249,7 @@ func TestPrepareWorkspaceKeepsGenericMessageForNonGitHubAuthenticationFailure(t 
 	}
 	jr.run()
 	finished := events.byKind("job_finished")
-	if len(finished) != 1 || finished[0]["failure_message"] != "workspace preparation failed" {
+	if len(finished) != 1 || finished[0]["failure_message"] != "repository_checkout_failed: repository repo-1 could not be checked out" {
 		t.Fatalf("job_finished = %v", finished)
 	}
 }

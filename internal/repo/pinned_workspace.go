@@ -57,7 +57,7 @@ func (m *Manager) createDetachedWorkspaceFromCache(ctx context.Context, url, sha
 	got, err := m.runGitWithProtocols(ctx, dest, false, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil || got != sha {
 		_ = os.RemoveAll(dest)
-		return fmt.Errorf("pinned checkout mismatch: got %q want %q", got, sha)
+		return fmt.Errorf("pinned checkout mismatch: got %q want %q: %w", got, sha, ErrCommitMismatch)
 	}
 	return nil
 }

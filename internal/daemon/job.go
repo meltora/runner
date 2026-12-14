@@ -970,7 +970,7 @@ func (jr *jobRunner) prepareWorkspace(ctx context.Context) (string, func(), erro
 		}
 		if _, err := rm.RegisterWithCredential(ctx, repository.URL, credential); err != nil {
 			cleanup()
-			return "", func() {}, repositoryAccessFailure(fmt.Errorf("register repository %s: %w", ref.RepositoryID, err), gitHubOrigin)
+			return "", func() {}, repositoryCheckoutFailure(ref.RepositoryID, repositoryAccessFailure(fmt.Errorf("register repository %s: %w", ref.RepositoryID, err), gitHubOrigin))
 		}
 		base := ref.BaseBranch
 		if base == "" {
@@ -1002,7 +1002,7 @@ func (jr *jobRunner) prepareWorkspace(ctx context.Context) (string, func(), erro
 		}
 		if workspaceErr != nil {
 			cleanup()
-			return "", func() {}, repositoryAccessFailure(fmt.Errorf("workspace %s: %w", ref.RepositoryID, workspaceErr), gitHubOrigin)
+			return "", func() {}, repositoryCheckoutFailure(ref.RepositoryID, repositoryAccessFailure(fmt.Errorf("workspace %s: %w", ref.RepositoryID, workspaceErr), gitHubOrigin))
 		}
 		if err := ensureRunnerArtifactsExcluded(wtDir); err != nil {
 			cleanup()
@@ -1088,8 +1088,11 @@ func classifyWorkspacePreparationFailure(err error) jobOutcome {
 	}
 	message := "workspace preparation failed"
 	var accessFailure *repositoryAccessError
+	var preparationFailure *workspaceFailure
 	if errors.As(err, &accessFailure) {
 		message = accessFailure.message
+	} else if errors.As(err, &preparationFailure) {
+		message = preparationFailure.message()
 	}
 	return jobOutcome{
 		State: v1.JobFinishedFailed, FailureCode: v1.JobFailureWorkspacePreparation,

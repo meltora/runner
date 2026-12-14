@@ -244,6 +244,23 @@ other HTTPS hosts and local paths ignore the token and behave as before. The
 private GitHub HTTPS repository; skip it for such a repository and let the first
 job create the mirror.
 
+Other workspace preparation failures also end `workspace_preparation_failed`,
+with a message that starts with a stable cause code, a colon and a short safe
+detail. The control plane maps a known code to plain text and shows the message
+as it is otherwise:
+
+| Code | When | Detail |
+| --- | --- | --- |
+| `repository_config_rejected` | A repository configuration file is rejected (credential file, secret-like content, symlink, binary or other unsafe content) | Repository id, file path and the fixed rejection reason; never the file content |
+| `repository_config_approval_missing` | A configuration file needs an approved runtime snapshot (hook, MCP declaration, command, provider settings and similar) | Repository id, the first such file path and the fixed review reason |
+| `repository_checkout_failed` | The repository could not be fetched or checked out for another reason | Repository id |
+| `repository_head_mismatch` | The checkout is not at the commit the job names, the commit cannot be resolved, or the branch moved during configuration discovery | Repository id |
+
+For example: `repository_config_rejected: repository repo-1 file .env.example
+was rejected: secret-like content is never imported`. A path with control or
+unprintable characters is shown with `?` in their place, a path is cut at 200
+bytes and the whole message at 512 bytes.
+
 Deploy the control plane and its migration before this runner version: a new
 runner reports the two scan failure codes, which an older control plane rejects.
 An older runner accepts the new credential on scan and non-pushing job commands

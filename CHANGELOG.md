@@ -55,6 +55,14 @@ after commit a63496f43.
   template whose content looks like a secret is still rejected and still
   blocks jobs. `.env`, `.env.local` and every other `.env.*` file stay
   credentials.
+- A job that fails while preparing its workspace now says why. The failure code
+  stays `workspace_preparation_failed`, which every app version accepts, and
+  the message starts with a cause code: `repository_config_rejected` (with the
+  file path and the fixed reason, never the content),
+  `repository_config_approval_missing`, `repository_checkout_failed` or
+  `repository_head_mismatch`. Before, the message was always "workspace
+  preparation failed" and the cause was only in the runner log. See
+  docs/configuration.md.
 - The runner is built with Go 1.26.12, which fixes the standard library
   `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052.
 

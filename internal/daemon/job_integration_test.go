@@ -339,7 +339,7 @@ func TestPlanningJobFailsClosedBeforeProviderWhenRepositoryConfigurationNeedsApp
 
 	terminal := cp.EventsByKind("job_finished")[0].Payload.(map[string]any)
 	if terminal["state"] != "failed" || terminal["failure_code"] != "workspace_preparation_failed" ||
-		terminal["failure_message"] != "workspace preparation failed" {
+		terminal["failure_message"] != "repository_config_approval_missing: repository repo-1 file .mcp.json needs approval: MCP declaration requires review" {
 		t.Fatalf("terminal event = %v", terminal)
 	}
 	if _, err := os.Stat(providerMarker); !os.IsNotExist(err) {

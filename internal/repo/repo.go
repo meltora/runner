@@ -162,7 +162,7 @@ func (m *Manager) CreateDetachedWorkspaceWithCredential(ctx context.Context, url
 	got, err := m.runGitWithProtocols(ctx, dest, false, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil || got != baseSHA {
 		_ = os.RemoveAll(dest)
-		return fmt.Errorf("detached planning checkout mismatch: got %q want %q", got, baseSHA)
+		return fmt.Errorf("detached planning checkout mismatch: got %q want %q: %w", got, baseSHA, ErrCommitMismatch)
 	}
 	return nil
 }
@@ -195,7 +195,7 @@ func (m *Manager) fetchObservedCommit(ctx context.Context, url, baseSHA string, 
 		}
 		resolved, resolveErr = m.runGitWithProtocols(ctx, mirror, false, "rev-parse", "--verify", baseSHA+"^{commit}")
 		if resolveErr != nil || resolved != baseSHA {
-			return fmt.Errorf("observed planning commit does not resolve exactly")
+			return fmt.Errorf("observed planning commit does not resolve exactly: %w", ErrCommitMismatch)
 		}
 	}
 	return nil

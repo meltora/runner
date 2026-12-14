@@ -28,7 +28,7 @@ func (jr *jobRunner) publishRepositoryDiscovery(
 		return fmt.Errorf("confirm discovery snapshot: %w", err)
 	}
 	if confirmedSHA != commitSHA {
-		return fmt.Errorf("repository commit changed during configuration discovery")
+		return repositoryHeadMismatch(repository.ID, fmt.Errorf("repository commit changed during configuration discovery"))
 	}
 	event, err := scanner.BuildDiscoveryEvent(scanner.DiscoveryInput{
 		ProjectID: jr.job.ProjectID, RepositoryID: repository.ID,
@@ -44,7 +44,7 @@ func (jr *jobRunner) publishRepositoryDiscovery(
 		return fmt.Errorf("queue repository configuration discovery: %w", err)
 	}
 	if scanner.RequiresApprovedRuntimeSnapshot(inventory) {
-		return fmt.Errorf("repository configuration requires an approved runtime snapshot")
+		return repositoryConfigurationFailure(repository.ID, inventory, fmt.Errorf("repository configuration requires an approved runtime snapshot"))
 	}
 	return nil
 }
