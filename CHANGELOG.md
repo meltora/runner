@@ -34,6 +34,20 @@ after commit a63496f43.
   Containers that are missing or belong to someone else leave the preview as
   it is. It never slows down an emergency stop, an expiry or a person's stop,
   start, extend or destroy.
+- Parallel job admission with preview hosting on reserves only the memory
+  limits of hosted previews that are deploying, running or starting. Before,
+  it reserved the whole preview memory budget (half the host memory by
+  default) even with no preview running, so most hosts offered one job slot.
+- The packaged `meltora-runner.service` allows the `user`, `pid` and `net`
+  namespaces (`RestrictNamespaces=user pid net`), which the assistant
+  browser's Chromium sandbox needs; before, the daemon's browser probe failed
+  at `version` while `doctor`, which runs as root outside the service, said
+  OK. The browser runs with `--js-flags=--jitless`, so the service keeps
+  `MemoryDenyWriteExecute=true`. `doctor` now fails the `assistant-browser`
+  row when the installed service blocks those namespaces. Reinstall to update
+  the unit.
+- The daemon logs the supervisor it uses (`supervisor: herdr`, `tmux` or
+  `direct`) for every `supervisor` setting, not only for `auto`.
 
 ### Upgrade notes
 
