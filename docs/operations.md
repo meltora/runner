@@ -481,7 +481,14 @@ the app:
 2. Chromium's sandbox must be able to start on the host. If it cannot (for
    example because the host restricts unprivileged user namespaces and the
    package brings no profile that allows them), the probe fails at `launch`
-   or `version`. Fix the host; the runner never turns the sandbox off.
+   or `version`. Fix the host; the runner never turns the sandbox off. The
+   packaged `meltora-runner.service` allows only the `user`, `pid` and `net`
+   namespaces that the sandbox needs (`RestrictNamespaces=user pid net`) and
+   keeps `MemoryDenyWriteExecute=true`; the browser runs with
+   `--js-flags=--jitless`, so pages run JavaScript without a JIT and without
+   WebAssembly. A unit installed before this change blocks every namespace:
+   doctor then fails the `assistant-browser` row and names the service.
+   Reinstall the runner to update the unit.
 3. Add the block to `<state-dir>/runner.local.yaml` (see
    [configuration.md](configuration.md#assistant-browser)):
 
@@ -502,7 +509,9 @@ the app:
    link in a directory, that the runner user owns or can write), `profile` (the profile directory under the
    state directory cannot be created), `proxy`, `launch`, `version` (Chromium
    started but did not answer) and `close` (it had to be killed). No path is
-   printed.
+   printed. Doctor runs the probe as root outside the service sandbox, so it
+   also reads the service's `RestrictNamespaces` with `systemctl show` and
+   fails when the `user`, `pid` or `net` namespace is blocked.
 5. Restart the service: `sudo systemctl restart meltora-runner`.
 
 At start and after each configuration reload the daemon runs the same probe

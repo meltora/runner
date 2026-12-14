@@ -29,6 +29,7 @@ func policyLaunchArgs(profileDir, proxyAddr string) []string {
 		"--password-store=basic",
 		"--disable-popup-blocking",
 		"--window-size=1280,800",
+		"--js-flags=--jitless",
 		"about:blank",
 	}
 }

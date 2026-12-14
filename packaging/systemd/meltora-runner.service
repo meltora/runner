@@ -37,7 +37,7 @@ ProtectKernelLogs=true
 ProtectControlGroups=true
 RestrictRealtime=true
 RestrictSUIDSGID=true
-RestrictNamespaces=true
+RestrictNamespaces=user pid net
 SystemCallArchitectures=native
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 

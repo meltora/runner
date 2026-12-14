@@ -38,6 +38,7 @@ func launchArgs(spec LaunchSpec) []string {
 		"--password-store=basic",
 		"--disable-popup-blocking",
 		"--window-size=" + strconv.Itoa(v1.AssistantBrowserViewportWidth) + "," + strconv.Itoa(v1.AssistantBrowserViewportHeight),
+		"--js-flags=--jitless",
 	}
 	if spec.testCertificatePin != "" {
 		args = append(args, "--ignore-certificate-errors-spki-list="+spec.testCertificatePin)

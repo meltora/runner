@@ -59,6 +59,37 @@ func TestAssistantBrowserCheckNamesTheFailingStepWithoutPaths(t *testing.T) {
 	}
 }
 
+func TestAssistantBrowserCheckFailsWhenTheRunnerServiceBlocksTheSandboxNamespaces(t *testing.T) {
+	cases := []struct {
+		name   string
+		value  string
+		loaded bool
+		want   Status
+	}{
+		{"all namespaces blocked", "yes", true, Fail},
+		{"user namespace missing", "net pid", true, Fail},
+		{"pid namespace missing", "net user", true, Fail},
+		{"the three sandbox namespaces", "net pid user", true, OK},
+		{"no restriction", "no", true, OK},
+		{"no runner service", "", false, OK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			deps := setupDependencies()
+			deps.AssistantBrowserProbe = func(context.Context, Options) (string, error) { return "153.0.8010.36", nil }
+			deps.RunnerServiceNamespaces = func() (string, bool) { return tc.value, tc.loaded }
+			report := RunWithDependencies(context.Background(), assistantBrowserOptions(t.TempDir(), "/opt/chromium/chrome"), deps)
+			check := findCheck(t, report, "assistant-browser")
+			if check.Status != tc.want {
+				t.Fatalf("check %+v", check)
+			}
+			if tc.want == Fail && check.Detail != "the meltora-runner service blocks the user, pid and net namespaces the Chromium sandbox needs (RestrictNamespaces), so the browser is not offered to the app; reinstall this runner version to update its unit, then restart it" {
+				t.Fatalf("detail %q", check.Detail)
+			}
+		})
+	}
+}
+
 func TestAssistantBrowserCheckRunsTheRealProbeAgainstAFakeBinary(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the assistant browser is Linux only")
@@ -70,7 +101,7 @@ func TestAssistantBrowserCheckRunsTheRealProbeAgainstAFakeBinary(t *testing.T) {
 	}
 	stateDir := t.TempDir()
 	opts := assistantBrowserOptions(stateDir, binary)
-	check := assistantBrowserCheck(context.Background(), opts, probeAssistantBrowser)
+	check := assistantBrowserCheck(context.Background(), opts, probeAssistantBrowser, nil)
 	if check.Status != Fail || !strings.HasPrefix(check.Detail, "probe failed at step ") {
 		t.Fatalf("check %+v", check)
 	}
@@ -81,7 +112,7 @@ func TestAssistantBrowserCheckRunsTheRealProbeAgainstAFakeBinary(t *testing.T) {
 	if len(entries) != 0 {
 		t.Fatalf("probe left profiles: %v", entries)
 	}
-	missing := assistantBrowserCheck(context.Background(), assistantBrowserOptions(stateDir, filepath.Join(dir, "absent")), probeAssistantBrowser)
+	missing := assistantBrowserCheck(context.Background(), assistantBrowserOptions(stateDir, filepath.Join(dir, "absent")), probeAssistantBrowser, nil)
 	if missing.Status != Fail || missing.Detail != "probe failed at step chromium_path; the browser is not offered to the app" {
 		t.Fatalf("missing %+v", missing)
 	}

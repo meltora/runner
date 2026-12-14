@@ -63,6 +63,8 @@ expect_line "$RUNNER" 'Wants=network-online.target meltora-runner-updater.socket
 expect_line "$RUNNER" 'ProtectSystem=strict'
 expect_only "$RUNNER" ProtectHome tmpfs
 expect_only "$RUNNER" ProtectProc invisible
+expect_only "$RUNNER" RestrictNamespaces 'user pid net'
+expect_only "$RUNNER" MemoryDenyWriteExecute true
 if grep -Eq '^ProcSubset=' "$RUNNER"; then
     fail 'the runner unit sets ProcSubset=, which hides /proc/meminfo; live job admission then cannot read free memory'
 fi
@@ -103,11 +105,12 @@ expect_line "$HERDR" 'Wants=user@{{RUNNER_UID}}.service'
 for key in NoNewPrivileges ProtectSystem ProtectHome PrivateTmp PrivateDevices ProtectHostname ProtectProc \
     MemoryDenyWriteExecute ReadWritePaths ReadOnlyPaths LockPersonality CapabilityBoundingSet AmbientCapabilities \
     ProtectKernelTunables ProtectKernelModules ProtectKernelLogs ProtectControlGroups RestrictRealtime \
-    RestrictSUIDSGID RestrictNamespaces SystemCallArchitectures RestrictAddressFamilies; do
+    RestrictSUIDSGID SystemCallArchitectures RestrictAddressFamilies; do
     runner_line=$(grep -E "^$key=" "$RUNNER" || true)
     [ -n "$runner_line" ] || fail "the runner unit no longer sets $key; update the herdr hardening check"
     expect_line "$HERDR" "$runner_line"
 done
+expect_only "$HERDR" RestrictNamespaces true
 if grep -Eq '^(StateDirectory|StateDirectoryMode|ConfigurationDirectory|ProcSubset)=' "$HERDR"; then
     fail 'the herdr unit must not set StateDirectory= (it would hand the runner home to the viewers group) or ProcSubset='
 fi

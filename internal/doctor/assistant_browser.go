@@ -27,9 +27,16 @@ func assistantBrowserProbeOrDefault(probe AssistantBrowserProbe) AssistantBrowse
 	return probe
 }
 
-func assistantBrowserCheck(ctx context.Context, opts Options, probe AssistantBrowserProbe) Check {
+type RunnerServiceNamespaces func() (string, bool)
+
+func assistantBrowserCheck(ctx context.Context, opts Options, probe AssistantBrowserProbe, namespaces RunnerServiceNamespaces) Check {
 	if !opts.AssistantBrowserEnabled {
 		return Check{Name: "assistant-browser", Status: Skip, Detail: "disabled: assistant_browser.enabled is not set"}
+	}
+	if namespaces != nil {
+		if value, loaded := namespaces(); loaded && !runnerServiceAllowsBrowserSandbox(value) {
+			return Check{Name: "assistant-browser", Status: Fail, Detail: "the meltora-runner service blocks the user, pid and net namespaces the Chromium sandbox needs (RestrictNamespaces), so the browser is not offered to the app; reinstall this runner version to update its unit, then restart it"}
+		}
 	}
 	version, err := probe(ctx, opts)
 	if err != nil {
