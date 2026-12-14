@@ -139,6 +139,7 @@ type Daemon struct {
 	previewHostEmergencyGeneration                        uint64
 	previewHostDeployCancels                              map[string]context.CancelFunc
 	previewHostStarts                                     map[string]*previewHostStart
+	previewHostStartingSnapshot                           atomic.Pointer[map[string]struct{}]
 	previewHostSweeping                                   map[string]struct{}
 	previewHostRecovering                                 map[string]uint64
 	previewHostWake                                       chan struct{}
@@ -512,11 +513,13 @@ func selectSupervisor(cfg config.Config, logger *slog.Logger) (supervisor.Superv
 	switch cfg.Supervisor {
 	case "herdr":
 		if h := herdrSup(); h != nil {
+			logger.Info("supervisor: herdr")
 			return h, nil
 		}
 		return nil, fmt.Errorf("herdr supervisor configured but its Unix socket is unavailable")
 	case "tmux":
 		if t := tmuxSup(); t != nil {
+			logger.Info("supervisor: tmux")
 			return t, nil
 		}
 		return nil, fmt.Errorf("tmux supervisor configured but tmux is unavailable")
@@ -529,8 +532,8 @@ func selectSupervisor(cfg config.Config, logger *slog.Logger) (supervisor.Superv
 			logger.Info("supervisor: tmux")
 			return t, nil
 		}
-		logger.Info("supervisor: direct")
 	}
+	logger.Info("supervisor: direct")
 	return supervisor.NewDirectProcess(), nil
 }
 

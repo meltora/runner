@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -9,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,6 +179,31 @@ func TestNewFailureGatesCloseResources(t *testing.T) {
 	defer func() { _ = lock.Close() }()
 	if _, err := New(cfg, slog.Default()); err == nil {
 		t.Fatal("second daemon lock accepted")
+	}
+}
+
+func TestSelectSupervisorLogsTheChosenSupervisorForEveryMode(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "daemon-herdr-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	socket := filepath.Join(dir, "herdr.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	t.Setenv("HERDR_SOCKET_PATH", socket)
+	for _, tc := range []struct{ mode, want string }{{"herdr", "supervisor: herdr"}, {"direct", "supervisor: direct"}, {"auto", "supervisor: herdr"}} {
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logs, nil))
+		if _, err := selectSupervisor(config.Config{StateDir: t.TempDir(), Supervisor: tc.mode}, logger); err != nil {
+			t.Fatalf("%s: %v", tc.mode, err)
+		}
+		if strings.Count(logs.String(), "msg=\""+tc.want+"\"") != 1 {
+			t.Fatalf("%s logged %q", tc.mode, logs.String())
+		}
 	}
 }
 
