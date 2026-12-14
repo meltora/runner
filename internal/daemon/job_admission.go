@@ -49,7 +49,7 @@ func (d *Daemon) jobAdmissionPolicy() hostcapacity.Policy {
 		LoginCapped:              d.jobLoginCapped(),
 	}
 	if d.previewHostController != nil {
-		policy.PreviewBudgetBytes = int64(d.previewHostMemoryBudgetMB()) << 20
+		policy.PreviewReserveBytes = d.previewHostReservedBytes()
 	}
 	return policy
 }

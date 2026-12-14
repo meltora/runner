@@ -15,7 +15,7 @@ type Policy struct {
 	MemoryPerJobBytes        int64
 	CPUMilliPerJob           int
 	HostReserveOverrideBytes int64
-	PreviewBudgetBytes       int64
+	PreviewReserveBytes      int64
 	OwnerCap                 *int
 	LoginCapped              bool
 }
@@ -97,7 +97,7 @@ func hostReserve(host Host, policy Policy) int64 {
 	if reserve <= 0 {
 		reserve = max(MinimumHostReserveBytes, max(host.MemTotalBytes, 0)/10)
 	}
-	return saturatingAdd(reserve, max(policy.PreviewBudgetBytes, 0))
+	return saturatingAdd(reserve, max(policy.PreviewReserveBytes, 0))
 }
 
 func wireOwnerCap(cap *int) *int {

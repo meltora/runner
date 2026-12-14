@@ -14,12 +14,14 @@ func (d *Daemon) registerPreviewHostStartLocked(idempotencyKey string, cancel co
 	}
 	start := &previewHostStart{cancel: cancel, settled: make(chan struct{})}
 	d.previewHostStarts[idempotencyKey] = start
+	d.publishPreviewHostStartingLocked()
 	return start
 }
 
 func (d *Daemon) releasePreviewHostStartLocked(idempotencyKey string, start *previewHostStart) bool {
 	if d.previewHostStarts[idempotencyKey] == start {
 		delete(d.previewHostStarts, idempotencyKey)
+		d.publishPreviewHostStartingLocked()
 	}
 	return start.cancelled
 }

@@ -117,9 +117,9 @@ func TestComputeAppliesTheLoginCapOnAnyHost(t *testing.T) {
 	}
 }
 
-func TestComputeAddsThePreviewBudgetAndHonoursTheReserveOverride(t *testing.T) {
+func TestComputeAddsThePreviewReserveAndHonoursTheReserveOverride(t *testing.T) {
 	policy := defaultPolicy()
-	policy.PreviewBudgetBytes = 2 * gib
+	policy.PreviewReserveBytes = 2 * gib
 	got := Compute(Host{MemTotalBytes: 8 * gib, MemAvailableBytes: 7 * gib, CPUs: 4}, policy, nil)
 	if got.Wire.HostReserveBytes != 3*gib || got.Slots != 2 {
 		t.Fatalf("capacity = %+v", got)
