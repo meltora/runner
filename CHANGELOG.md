@@ -73,6 +73,13 @@ after commit a63496f43.
   service runs with `UMask=0077`, so mounted pack files were created with mode
   0400, and the check before provider start, which requires 0444, refused its
   own view. Mounted pack files are now set to 0444 explicitly.
+- Jobs started through the herdr service no longer exit at once with "can't cd
+  to .../repositories/...". The job folder is handed to the container user
+  and stays open to the `meltora-runner` group, but `meltora-runner-herdr`
+  ran only with the `meltora-runner-viewers` group. The unit now adds
+  `SupplementaryGroups=meltora-runner`. A host that already runs the herdr
+  service gets the new unit with `sudo meltora-runner configure
+  --remove-herdr`, then `sudo meltora-runner configure`.
 
 ### Upgrade notes
 

@@ -705,7 +705,9 @@ terminal. The default is no. `--non-interactive`, `--no-herdr` and
    `/root` or `/run/user`, because the service cannot see those folders;
 2. creates the `meltora-runner-viewers` group if it is missing;
 3. writes `/etc/systemd/system/meltora-runner-herdr.service`, which runs
-   `herdr server` as `meltora-runner` with the group `meltora-runner-viewers`,
+   `herdr server` as `meltora-runner` with the group `meltora-runner-viewers`
+   and the supplementary group `meltora-runner` (so a job's terminal can
+   enter the job folder after it is handed to the container user),
    the drop-in `/etc/systemd/system/meltora-runner.service.d/herdr.conf`,
    which points the runner at the socket, and the herdr settings file
    `/etc/meltora-runner-herdr.toml`;

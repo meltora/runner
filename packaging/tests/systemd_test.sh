@@ -87,6 +87,7 @@ fi
 
 expect_only "$HERDR" User meltora-runner
 expect_only "$HERDR" Group meltora-runner-viewers
+expect_only "$HERDR" SupplementaryGroups meltora-runner
 expect_only "$HERDR" ExecStart '{{HERDR_BINARY}} server'
 expect_only "$HERDR" UMask 0007
 expect_only "$HERDR" RuntimeDirectory meltora-runner-herdr

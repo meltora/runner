@@ -33,6 +33,7 @@ func TestUnitRendersTheBinaryAndRunnerUID(t *testing.T) {
 		"Wants=user@991.service\n",
 		"BindPaths=-/run/user/991\n",
 		"Group=" + ViewersGroup + "\n",
+		"SupplementaryGroups=meltora-runner\n",
 		"Environment=HERDR_SOCKET_PATH=" + SocketPath + "\n",
 		"Environment=HERDR_CONFIG_PATH=" + ConfigPath + "\n",
 		"ExecStartPost=/bin/sh -c '",
