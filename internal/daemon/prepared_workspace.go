@@ -25,3 +25,19 @@ func (jr *jobRunner) recordPreparedWorkspace(ctx context.Context, index int, kin
 	jr.repositories = repositories
 	return nil
 }
+
+func (jr *jobRunner) refreshWorkspaceFingerprint(ctx context.Context, dir string) error {
+	for index, repository := range jr.repositories {
+		if repository.WorkDir != dir || repository.Fingerprint == "" {
+			continue
+		}
+		fingerprint, err := worktreeFingerprint(ctx, dir)
+		if err != nil {
+			return err
+		}
+		repositories := append([]checkedOutRepository(nil), jr.repositories...)
+		repositories[index].Fingerprint = fingerprint
+		jr.repositories = repositories
+	}
+	return nil
+}

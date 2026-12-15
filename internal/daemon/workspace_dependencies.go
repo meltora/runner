@@ -166,6 +166,9 @@ func (jr *jobRunner) installWorkspaceTarget(ctx context.Context, target workspac
 		return
 	}
 	jr.logger.Info("dependencies installed", "directory", filepath.Base(target.dir), "duration", duration, "registries", strings.Join(target.hosts, ","))
+	if err := jr.refreshWorkspaceFingerprint(ctx, target.dir); err != nil {
+		jr.logger.Warn("could not record the workspace after the dependency install", "directory", filepath.Base(target.dir), "err", err)
+	}
 }
 
 func (jr *jobRunner) workspaceInstallTail(out, store string) string {
