@@ -493,6 +493,7 @@ func (jr *jobRunner) run() {
 	spec, err := adapter.BuildSpec(provider.StartParams{
 		Job:             job,
 		WorkDir:         workDir,
+		RepositoryDirs:  jr.secondaryRepositoryDirs(),
 		ConfigDir:       socketDir,
 		PackDir:         jr.packDir,
 		MCPSock:         agentSockPath,
@@ -571,6 +572,7 @@ func (jr *jobRunner) run() {
 		spec, err = adapter.BuildSpec(provider.StartParams{
 			Job:             job,
 			WorkDir:         workDir,
+			RepositoryDirs:  jr.secondaryRepositoryDirs(),
 			ConfigDir:       socketDir,
 			PackDir:         jr.packDir,
 			MCPSock:         agentSockPath,
@@ -1121,7 +1123,9 @@ func (jr *jobRunner) buildPrompt() string {
 			fmt.Fprintf(&b, "\nAcceptance criteria:\n%s\n", t.AcceptanceCriteria)
 		}
 	}
-	b.WriteString("\nFirst call the platform_get_job_context MCP tool for full context. ")
+	b.WriteString("\n")
+	b.WriteString(jr.repositoryCheckoutsPrompt())
+	b.WriteString("First call the platform_get_job_context MCP tool for full context. ")
 	if jr.packDir != "" {
 		if jr.d.cfg.Isolation == "docker" {
 			fmt.Fprintf(&b, "A signed, approved Agent Pack is mounted read-only at %s; load its instructions and relevant skills before acting. ", jr.packDir)

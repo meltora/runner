@@ -46,6 +46,11 @@ func planCommandGuardRoots(p StartParams) ([]string, error) {
 	if p.PackDir != "" {
 		roots = append(roots, p.PackDir)
 	}
+	repositoryDirs, err := p.additionalRepositoryDirs()
+	if err != nil {
+		return nil, err
+	}
+	roots = append(roots, repositoryDirs...)
 	for _, path := range append([]string{p.ConfigDir, p.mcpBin()}, roots...) {
 		if strings.ContainsAny(path, "\x00\r\n") || !filepath.IsAbs(path) {
 			return nil, fmt.Errorf("planning command guard paths must be absolute and free of control characters")

@@ -19,6 +19,7 @@ import (
 type StartParams struct {
 	Job             v1.JobSpec
 	WorkDir         string
+	RepositoryDirs  []string
 	ConfigDir       string
 	PackDir         string
 	MCPSock         string
@@ -158,6 +159,11 @@ func (c *Codex) BuildSpec(p StartParams) (supervisor.Spec, error) {
 	if p.PackDir != "" {
 		args = append(args, "--add-dir", p.PackDir)
 	}
+	repositoryDirs, err := p.additionalRepositoryDirs()
+	if err != nil {
+		return supervisor.Spec{}, err
+	}
+	args = append(args, addDirArgs(repositoryDirs)...)
 	if p.ResumeSessionID != "" {
 		args = append(args, "resume", p.ResumeSessionID)
 	}
@@ -297,8 +303,12 @@ func (c *Claude) BuildSpec(p StartParams) (supervisor.Spec, error) {
 	permissions := map[string]any{
 		"deny": deniedPermissions,
 	}
-	if p.PackDir != "" {
-		permissions["allow"] = []string{"Read(/" + filepath.Clean(p.PackDir) + "/**)"}
+	repositoryDirs, err := p.additionalRepositoryDirs()
+	if err != nil {
+		return supervisor.Spec{}, err
+	}
+	if allow := claudeReadAllowRules(p.PackDir, repositoryDirs); len(allow) > 0 {
+		permissions["allow"] = allow
 	}
 	settings := map[string]any{
 		"permissions": permissions,
@@ -336,6 +346,7 @@ func (c *Claude) BuildSpec(p StartParams) (supervisor.Spec, error) {
 	}
 	args = append(args, claudeSettingSourceArgs(p.ReadOnly)...)
 	args = append(args, "--settings", settingsPath)
+	args = append(args, addDirArgs(repositoryDirs)...)
 	if p.ReadOnly {
 		args = append(args, claudePlanToolArgs()...)
 	} else {
