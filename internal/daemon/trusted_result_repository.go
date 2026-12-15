@@ -61,6 +61,7 @@ type trustedResultRepository struct {
 	gitlinks           map[string]bool
 	gitlinkCommits     map[string]string
 	declaredSubmodules map[string]bool
+	hiddenPaths        []string
 	racyWindow         time.Duration
 	cacheLimit         int
 	caches             map[string]*candidateCache

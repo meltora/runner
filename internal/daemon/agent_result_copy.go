@@ -88,6 +88,9 @@ func (t *trustedResultRepository) snapshotInto(ctx context.Context, workspace *o
 			return snapshotOutcome{}, err
 		}
 	}
+	if err := t.restoreHiddenDeletions(ctx, cache, input.start); err != nil {
+		return snapshotOutcome{}, err
+	}
 	tree, err := t.gitAt(ctx, t.indexedGit(cache), "write-tree")
 	if err != nil {
 		return snapshotOutcome{}, err

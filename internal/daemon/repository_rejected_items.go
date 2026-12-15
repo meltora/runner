@@ -29,6 +29,9 @@ func (jr *jobRunner) skipRejectedRepositoryItems(
 		if err := hideWorkspaceItem(ctx, manager, repository.WorkDir, item.Path); err != nil {
 			return inventory, fmt.Errorf("skip rejected repository file %s: %w", safeFailurePath(item.Path), err)
 		}
+		if repository.Trusted != nil {
+			repository.Trusted.keepHiddenPath(item.Path)
+		}
 		jr.logger.Warn("skipped rejected repository file; it is kept out of the workspace and never reaches the agent",
 			"repository", repository.ID, "path", safeFailurePath(item.Path), "reason", item.Reason)
 	}
