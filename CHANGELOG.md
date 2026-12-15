@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A repository with a symlink in an agent configuration path, such as
+  `.claude/skills/<name>` pointing to a folder elsewhere in the repository, no
+  longer fails workspace preparation. The runner still reports the symlink as
+  rejected and never imports it. It removes the link from the job workspace,
+  hides that removal from Git so it is never committed, writes a warning to
+  the runner log and continues. The agent cannot follow the link, inside or
+  outside the repository.
+
 ## v0.5.6
 
 v0.5.6 is the first release since v0.5.2. The work prepared as 0.5.3, 0.5.4
