@@ -14,7 +14,7 @@ import (
 
 const (
 	maxOwnershipRoots      = 8
-	ownershipHandOffScript = `set -eu; workspace=$1; [ "$2" = -- ]; shift 2; index=0; for root do index=$((index + 1)); if [ "$index" -le "$workspace" ]; then chmod -R g+rX -- "$root"; chown -hR 10001 -- "$root"; else chown -hR 10001:10001 -- "$root"; fi; done`
+	ownershipHandOffScript = `set -eu; workspace=$1; [ "$2" = -- ]; shift 2; index=0; for root do index=$((index + 1)); if [ "$index" -le "$workspace" ]; then chmod -R g+rX -- "$root"; find "$root" -type d -exec chmod g+s -- {} +; chown -hR 10001 -- "$root"; else chown -hR 10001:10001 -- "$root"; fi; done`
 )
 
 var (
