@@ -155,6 +155,24 @@ Later fixes found by the sitting, each built with the same recipe and installed 
 | V4.0, V4.2, V4.3, V5.1, V5.2, V6.1–V6.3 | Not run yet | A hosted preview deploy needs a review-ready build of a workflow run, which waits for the planning fix. |
 | L7 | Not run yet | Last by the script. |
 
+### Paused on 15 December 2026
+
+The sitting was paused at about 00:50 UTC by the owner's decision: the approval gates (step-up, configuration revisions, head capture, agent setup approval, second-person rules) are being removed first, so the rest is run on the new flow. Production data was left as it was.
+
+Where it stopped:
+- RLC-3 (`wfr_f672a66c727cce89c9b47b27169f9e7e`) is in plan review with plan revision 1 approved at 00:34:36 UTC. The build was never authorized: the page shows "Build authorization is not currently available", because the organization's "One-person delivery for low- and medium-risk work" switch at `/settings/policies` is off and the only member both approved the plan and would authorize the build. The project's own one-person switch is on.
+- RLC-1 and RLC-2 are cancelled. Test repository head `a3ff501`; configuration revision 2 active.
+- The installed runner is `0.5.6` built from `4febbfe`, with the herdr unit carrying `SupplementaryGroups=meltora-runner`. The `memory_budget_mb` override is still in place; `runner.local.yaml.pre-sitting` is the backup for L6.
+
+Still to run: the L3 build runs (also H3; Sonnet and `[1m]` variants if offered), L4, L6 (with and without the override), V4.0, V4.2, V4.3, V5.1, V5.2, V6.1 to V6.3, and L7 last.
+
+Open app findings:
+- A `runner_busy` answer to a blueprint draft is shown as "The runner did not answer in time…", and the draft is dropped instead of being retried after the configuration scans finish.
+- The blueprint draft lists `PORT` twice.
+- When build authorization is unavailable, the page does not say why (here the second-person rule).
+- Open question from the job slots row: the Runners list showed "0 of 6 Ticket slots in use".
+- Fixed during the sitting by app workers: no Save when the only profile was current (`f9d0de249`), and the missing INSERT grant on `plan_revision_repository` that kept a published plan from being applied (applied on prod at 00:26 UTC).
+
 ## Operator guidance
 
 - Install the app at or after `a63496f43` first (done on prod), then 0.5.6.
