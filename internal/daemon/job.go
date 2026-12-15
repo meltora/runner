@@ -407,6 +407,7 @@ func (jr *jobRunner) run() {
 		return
 	}
 	defer cleanup()
+	jr.installWorkspaceDependencies(ctx, workDir)
 
 	prompt := jr.buildPrompt()
 	if !agentPromptWithinLimit(prompt, jr.agentPromptByteLimit()) {

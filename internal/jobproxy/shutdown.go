@@ -15,7 +15,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.endpoint = Endpoint{}
-	names := NamesFor(m.RunnerID)
+	names := m.names()
 	if err := m.Engine.Remove(ctx, previewhost.Objects{Containers: []string{names.Container, names.Probe}}); err != nil {
 		return fmt.Errorf("remove the provider proxy: %w", err)
 	}

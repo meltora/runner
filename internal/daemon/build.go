@@ -345,6 +345,8 @@ type workspaceTask struct {
 	outputLimit       int
 	npmCache          string
 	image             string
+	networkName       string
+	proxyURL          string
 }
 
 func (jr *jobRunner) runWorkspaceCommand(ctx context.Context, purpose, root, dir, command string, args []string, configuredNetwork bool, outputLimit int) (string, bool, error) {
@@ -388,6 +390,9 @@ func (jr *jobRunner) runWorkspaceTask(ctx context.Context, task workspaceTask) (
 		}
 		policy := jr.commandPolicy(dir, root, home, containerAttempt, configuredNetwork)
 		policy.NPMCacheDir = task.npmCache
+		if task.networkName != "" {
+			policy.NetworkNone, policy.NetworkName, policy.ProxyURL = false, task.networkName, task.proxyURL
+		}
 		if task.image != "" {
 			policy.Image = task.image
 			policy.PullNever = true

@@ -39,6 +39,10 @@ RUN npm ci --omit=dev --prefix /opt/agent-tools \
     && ln -s /opt/agent-tools/node_modules/.bin/codex /usr/local/bin/codex \
 	&& ln -s /opt/agent-tools/node_modules/.bin/opencode /usr/local/bin/opencode \
     && ln -s /opt/agent-tools/node_modules/.bin/srt /usr/local/bin/srt \
+    && rm -f /usr/local/bin/pnpm /usr/local/bin/pnpx \
+    && ln -s /opt/agent-tools/node_modules/.bin/pnpm /usr/local/bin/pnpm \
+    && test "$(pnpm --version)" = "10.29.3" \
+    && corepack --version \
     && test "$(node -p "require('/opt/agent-tools/node_modules/npm/node_modules/brace-expansion/package.json').version")" = "5.0.9" \
     && test "$(node -p "require('/opt/agent-tools/node_modules/npm/node_modules/ip-address/package.json').version")" = "10.3.1" \
     && test "$(node -p "require('/opt/agent-tools/node_modules/npm/node_modules/tar/package.json').version")" = "7.5.22" \

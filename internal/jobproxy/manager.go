@@ -41,6 +41,8 @@ type Manager struct {
 	RunnerID    string
 	Provider    string
 	EnsureImage func(ctx context.Context) (string, error)
+	AllowHosts  []string
+	Names       Names
 
 	mu       sync.Mutex
 	image    string
@@ -50,14 +52,14 @@ type Manager struct {
 func (m *Manager) Ensure(ctx context.Context) (Endpoint, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	hosts := jobnetwork.ProviderHosts(m.Provider)
+	hosts := m.allowHosts()
 	if len(hosts) == 0 {
 		return Endpoint{}, fmt.Errorf("provider %s has no provider proxy allowlist", m.Provider)
 	}
 	if m.RunnerID == "" || m.Engine == nil || m.EnsureImage == nil {
 		return Endpoint{}, errors.New("provider proxy needs a runner ID, a container engine and a gateway image")
 	}
-	names := NamesFor(m.RunnerID)
+	names := m.names()
 	if err := m.Engine.Remove(ctx, previewhost.Objects{Containers: []string{names.Container, names.Probe}}); err != nil {
 		return Endpoint{}, fmt.Errorf("remove the old provider proxy: %w", err)
 	}
@@ -91,6 +93,20 @@ func (m *Manager) Ensure(ctx context.Context) (Endpoint, error) {
 	m.image = image
 	m.endpoint = Endpoint{InternalNetwork: names.Internal, Container: names.Container, IP: address}
 	return m.endpoint, nil
+}
+
+func (m *Manager) allowHosts() []string {
+	if m.AllowHosts != nil {
+		return m.AllowHosts
+	}
+	return jobnetwork.ProviderHosts(m.Provider)
+}
+
+func (m *Manager) names() Names {
+	if m.Names.Container != "" {
+		return m.Names
+	}
+	return NamesFor(m.RunnerID)
 }
 
 func (m *Manager) ensureNetwork(ctx context.Context, name, role string, internal bool) error {
