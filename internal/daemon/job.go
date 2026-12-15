@@ -1009,24 +1009,9 @@ func (jr *jobRunner) prepareWorkspace(ctx context.Context) (string, func(), erro
 			_ = rm.RemoveWorkspace(wtDir)
 			return "", func() {}, fmt.Errorf("workspace %s: %w", ref.RepositoryID, err)
 		}
-		fingerprint, err := worktreeFingerprint(ctx, wtDir)
-		if err != nil {
-			cleanup()
-			_ = rm.RemoveWorkspace(wtDir)
-			return "", func() {}, fmt.Errorf("workspace %s: %w", ref.RepositoryID, err)
-		}
-		var planBaseline *planCheckoutEvidence
-		if job.Kind == v1.JobKindPlan {
-			digests, err := planCheckoutBaseline(wtDir)
-			if err != nil {
-				cleanup()
-				_ = rm.RemoveWorkspace(wtDir)
-				return "", func() {}, fmt.Errorf("workspace %s: %w", ref.RepositoryID, err)
-			}
-			planBaseline = newPlanCheckoutEvidence(digests)
-		}
 		var trusted *trustedResultRepository
 		if job.Kind == v1.JobKindBuild {
+			var err error
 			trusted, err = jr.prepareTrustedResultRepository(ctx, rm, ref.RepositoryID, repository.URL, startSHA)
 			if err != nil {
 				cleanup()
@@ -1036,8 +1021,7 @@ func (jr *jobRunner) prepareWorkspace(ctx context.Context) (string, func(), erro
 		}
 		runtimeRepository := checkedOutRepository{
 			ID: ref.RepositoryID, URL: repository.URL, Base: base, BaseSHA: ref.BaseSHA, StartSHA: startSHA,
-			Branch: branch, WorkDir: wtDir, Primary: ref.Primary, Fingerprint: fingerprint, Trusted: trusted,
-			PlanBaseline: planBaseline,
+			Branch: branch, WorkDir: wtDir, Primary: ref.Primary, Trusted: trusted,
 		}
 		jr.repositories = append(jr.repositories, runtimeRepository)
 		if ref.Primary {
@@ -1049,6 +1033,10 @@ func (jr *jobRunner) prepareWorkspace(ctx context.Context) (string, func(), erro
 		if err := jr.publishRepositoryDiscovery(ctx, rm, runtimeRepository); err != nil {
 			cleanup()
 			return "", func() {}, fmt.Errorf("repository %s discovery: %w", ref.RepositoryID, err)
+		}
+		if err := jr.recordPreparedWorkspace(ctx, len(jr.repositories)-1, job.Kind); err != nil {
+			cleanup()
+			return "", func() {}, fmt.Errorf("workspace %s: %w", ref.RepositoryID, err)
 		}
 	}
 	if job.Kind == v1.JobKindPlan {
