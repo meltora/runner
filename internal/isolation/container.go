@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var dockerNetworkIDPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -180,15 +181,26 @@ func removeContainers(ctx context.Context, ids []string) error {
 		return nil
 	}
 	args := append([]string{"rm", "-f"}, ids...)
-	// #nosec G204 -- executable/flags are fixed and container IDs are strict lowercase hexadecimal values.
-	cmd := exec.CommandContext(ctx, "docker", args...)
-	cmd.Env = dockerEnvironment()
-	out, err := cmd.CombinedOutput()
-	if err != nil && !strings.Contains(string(out), "No such container") {
-		return fmt.Errorf("remove job container: %w: %s", err, strings.TrimSpace(string(out)))
+	for {
+		// #nosec G204 -- executable/flags are fixed and container IDs are strict lowercase hexadecimal values.
+		cmd := exec.CommandContext(ctx, "docker", args...)
+		cmd.Env = dockerEnvironment()
+		out, err := cmd.CombinedOutput()
+		if err == nil || strings.Contains(string(out), "No such container") {
+			return nil
+		}
+		if !strings.Contains(string(out), "is already in progress") {
+			return fmt.Errorf("remove job container: %w: %s", err, strings.TrimSpace(string(out)))
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("remove job container: %w: %s", err, strings.TrimSpace(string(out)))
+		case <-time.After(containerRemovalRetryInterval):
+		}
 	}
-	return nil
 }
+
+const containerRemovalRetryInterval = 500 * time.Millisecond
 
 func dockerEnvironment() []string {
 	allowed := map[string]bool{

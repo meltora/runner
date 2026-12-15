@@ -31,7 +31,7 @@ func leaseRenewalDue(now time.Time, current lease.Lease) bool {
 	if window <= 0 || !now.Before(current.ExpiresAt) {
 		return false
 	}
-	return !now.Before(current.AcquiredAt.Add(window * 2 / 3))
+	return !now.Before(current.AcquiredAt.Add(window / 2))
 }
 
 func leaseRenewalEventID(current lease.Lease) string {
