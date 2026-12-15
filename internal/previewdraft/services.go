@@ -17,13 +17,14 @@ const (
 var composeFileNames = []string{"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"}
 
 func (b *draftBuilder) detectDockerfile(repo repository, appDirectory string) {
-	dockerfile := joinPath(appDirectory, "Dockerfile")
-	content, ok := repo.files[dockerfile]
-	if !ok {
-		dockerfile = "Dockerfile"
-		if content, ok = repo.files[dockerfile]; !ok {
-			return
+	dockerfile, content := "", []byte(nil)
+	for _, candidate := range []string{joinPath(appDirectory, "Dockerfile"), "Dockerfile", joinPath(appDirectory, "docker/Dockerfile"), "docker/Dockerfile"} {
+		if found, ok := repo.files[candidate]; ok && dockerfile == "" {
+			dockerfile, content = candidate, found
 		}
+	}
+	if dockerfile == "" {
+		return
 	}
 	image, port := parseDockerfile(content)
 	if image != "" {
@@ -57,7 +58,7 @@ func (b *draftBuilder) detectCompose(repo repository, appDirectory string) error
 	}
 	var names []string
 	for _, service := range services {
-		if service.Build {
+		if service.Build && (service.Image == "" || serviceRole(service.Image) == "other") {
 			b.appDetected = true
 			if b.app.Port == 0 && len(service.Ports) > 0 {
 				b.app.Port = service.Ports[0]
@@ -83,15 +84,22 @@ func serviceRole(image string) string {
 	name, _, _ := strings.Cut(image, "@")
 	name = name[strings.LastIndex(name, "/")+1:]
 	name, _, _ = strings.Cut(name, ":")
-	switch strings.ToLower(name) {
-	case "postgres", "mysql", "mariadb":
-		return "database"
-	case "redis", "valkey":
-		return "cache"
-	case "mailpit", "mailhog":
-		return "mail_sink"
+	name = strings.ToLower(name)
+	for _, role := range serviceRoleKeywords {
+		if slices.ContainsFunc(role.keywords, func(keyword string) bool { return strings.Contains(name, keyword) }) {
+			return role.role
+		}
 	}
 	return "other"
+}
+
+var serviceRoleKeywords = []struct {
+	role     string
+	keywords []string
+}{
+	{"database", []string{"postgres", "pgvector", "mysql", "mariadb"}},
+	{"cache", []string{"redis", "valkey"}},
+	{"mail_sink", []string{"mailpit", "mailhog"}},
 }
 
 func serviceName(raw string, used []string) string {

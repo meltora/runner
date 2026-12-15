@@ -16,8 +16,9 @@ import (
 const (
 	MaxTreeBytes      = 16 << 20
 	maxSourcePathSize = 256
-	presenceOnlyName  = "bun.lockb"
 )
+
+var presenceOnlyNames = []string{"bun.lockb", "pnpm-lock.yaml", "yarn.lock", "package-lock.json"}
 
 var (
 	ErrLimit           = errors.New("preview blueprint draft limit exceeded")
@@ -74,7 +75,7 @@ func SelectTree(tree []byte) (Selection, error) {
 		case !validSourcePath(path, directories):
 			selection.FilesSkipped++
 			continue
-		case name == presenceOnlyName:
+		case slices.Contains(presenceOnlyNames, name):
 			selection.Present = append(selection.Present, path)
 			continue
 		case size > int64(limits.MaxFileBytes):

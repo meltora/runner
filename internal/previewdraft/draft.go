@@ -68,6 +68,9 @@ func Draft(files []SourceFile, present []string) (v1.PreviewBlueprintDraftV1, []
 		if builder.app.Port == 0 {
 			builder.add("/app/port", findingNeedsHuman, "")
 		}
+		if builder.app.Image == "" && !slices.ContainsFunc(builder.findings, func(finding v1.PreviewBlueprintDraftFinding) bool { return finding.Field == "/app/image" }) {
+			builder.add("/app/image", findingNeedsHuman, "")
+		}
 		app := builder.app
 		draft.App = &app
 	}
