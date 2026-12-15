@@ -636,7 +636,19 @@ func (jr *jobRunner) run() {
 			)
 			return
 		}
+		jobTmp, err := isolation.PrepareJobTmp(jobHome)
+		if err != nil {
+			finish(
+				jr.startupFailureOutcome(
+					v1.JobFailureWorkspacePreparation,
+					"prepare isolated job home",
+				),
+				nil,
+			)
+			return
+		}
 		isoPolicy.JobHome = jobHome
+		isoPolicy.JobTmp = jobTmp
 	}
 	composition := compositionStartContext{
 		adapter: adapterName, isolation: iso.Name(),

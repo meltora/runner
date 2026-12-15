@@ -234,6 +234,19 @@ func keychainClaudeCredentials() ([]byte, error) {
 	return []byte(strings.TrimSpace(string(out))), nil
 }
 
+const jobTmpName = ".job-tmp"
+
+func PrepareJobTmp(home string) (string, error) {
+	if home == "" {
+		return "", fmt.Errorf("job temporary directory requires a job home")
+	}
+	dir := filepath.Join(home, jobTmpName)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
 func CleanupHome(home string) error {
 	if home == "" {
 		return nil

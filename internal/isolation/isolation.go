@@ -30,6 +30,7 @@ type Policy struct {
 	WorkspaceRoot        string
 	AgentPackDir         string
 	JobHome              string
+	JobTmp               string
 	NPMCacheDir          string
 	MCPSock              string
 	MCPTokenFile         string
@@ -164,7 +165,15 @@ func (d Docker) Wrap(command string, args []string, p Policy) (string, []string,
 	}
 	dockerArgs = append(dockerArgs, proxyEnv...)
 	if p.ReadOnlyFS {
-		dockerArgs = append(dockerArgs, "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=256m")
+		dockerArgs = append(dockerArgs, "--read-only")
+		if p.JobTmp != "" {
+			if err := validateJobTmp(p.JobTmp, p.JobHome); err != nil {
+				return "", nil, err
+			}
+			dockerArgs = append(dockerArgs, "-v", p.JobTmp+":/tmp:rw")
+		} else {
+			dockerArgs = append(dockerArgs, "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=256m")
+		}
 	}
 	workspaceRoot := p.WorkspaceRoot
 	if workspaceRoot == "" {
@@ -245,6 +254,14 @@ func (d Docker) Wrap(command string, args []string, p Policy) (string, []string,
 var forwardedSecretName = regexp.MustCompile(`^(ANTHROPIC_API_KEY|CODEX_API_KEY)$`)
 
 var containerEnvironmentKey = regexp.MustCompile(`^(CLAUDE_CODE_SUBPROCESS_ENV_SCRUB|CLAUDE_CODE_DISABLE_(NONESSENTIAL_TRAFFIC|AUTO_MEMORY|CLAUDE_MDS)|NODE_USE_ENV_PROXY|OPENCODE_(CONFIG_CONTENT|CONFIG_DIR|DISABLE_[A-Z0-9_]+))$`)
+
+func validateJobTmp(dir, home string) error {
+	if home == "" || filepath.Clean(dir) != dir || filepath.Dir(dir) != filepath.Clean(home) ||
+		strings.ContainsFunc(dir, func(r rune) bool { return r == ':' || r == ',' || r < 0x20 || r == 0x7f }) {
+		return fmt.Errorf("docker isolation requires the job temporary directory inside the job home")
+	}
+	return nil
+}
 
 func validateNPMCacheDir(dir string) error {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == string(filepath.Separator) ||
