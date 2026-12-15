@@ -203,7 +203,7 @@ func scanGitEntry(ctx context.Context, entry gitTreeEntry, match catalogMatch, r
 	if isBinary(data) {
 		return rejectedItem(entry.path, v1.AgentConfigBinary, entry.size, match.provider, v1.AgentConfigPackReasonBinaryContent), entry.size, nil
 	}
-	if containsSecret(data) {
+	if containsMatchedSecret(match, data) {
 		return rejectedItem(entry.path, v1.AgentConfigCredential, entry.size, match.provider, v1.AgentConfigPackReasonSecretContent), entry.size, nil
 	}
 	digest := sha256.Sum256(data)

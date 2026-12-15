@@ -43,12 +43,6 @@ func (jr *jobRunner) publishRepositoryDiscovery(
 	if _, err := jr.d.sendEventWithStableID(ctx, scanner.DiscoveryEventID(event.ScanID), event); err != nil {
 		return fmt.Errorf("queue repository configuration discovery: %w", err)
 	}
-	inventory, err = jr.skipRepositorySymlinks(ctx, manager, repository, inventory)
-	if err != nil {
-		return err
-	}
-	if scanner.RequiresApprovedRuntimeSnapshot(inventory) {
-		return repositoryConfigurationFailure(repository.ID, inventory, fmt.Errorf("repository configuration requires an approved runtime snapshot"))
-	}
-	return nil
+	_, err = jr.skipRejectedRepositoryItems(ctx, manager, repository, inventory)
+	return err
 }

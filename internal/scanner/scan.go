@@ -125,7 +125,7 @@ func scanEntry(root *os.Root, relativePath string, entry fs.DirEntry, match cata
 	if isBinary(data) {
 		return rejectedItem(relativePath, v1.AgentConfigBinary, info.Size(), match.provider, v1.AgentConfigPackReasonBinaryContent), nil
 	}
-	if containsSecret(data) {
+	if containsMatchedSecret(match, data) {
 		return rejectedItem(relativePath, v1.AgentConfigCredential, info.Size(), match.provider, v1.AgentConfigPackReasonSecretContent), nil
 	}
 	digest := sha256.Sum256(data)

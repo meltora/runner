@@ -4,13 +4,21 @@
 
 ### Fixed
 
-- A repository with a symlink in an agent configuration path, such as
-  `.claude/skills/<name>` pointing to a folder elsewhere in the repository, no
-  longer fails workspace preparation. The runner still reports the symlink as
-  rejected and never imports it. It removes the link from the job workspace,
-  hides that removal from Git so it is never committed, writes a warning to
-  the runner log and continues. The agent cannot follow the link, inside or
-  outside the repository.
+- A rejected repository file no longer fails workspace preparation. This
+  covers a symlink in an agent configuration path, such as
+  `.claude/skills/<name>`, a file with secret-like content, and every other
+  file the scanner rejects. The runner still reports the file as rejected and
+  never imports it. It removes the file from the job workspace, hides that
+  removal from Git so it is never committed, writes a warning with the path and
+  the reason to the runner log and continues. Its content never reaches the
+  agent, and the agent cannot follow a removed link.
+- Repository configuration that is not rejected no longer needs an approved
+  runtime snapshot before a job starts, because the approval gate is gone.
+- An env template (`.env.example`, `.env.sample`, `.env.template`,
+  `.env.dist`) whose secret-looking values are obvious placeholders, such as
+  `replace-me`, `change-me`, `your_key`, `example`, `placeholder` or `xxx`, is
+  no longer rejected as secret content. A real-looking value is still rejected
+  and kept out of the workspace.
 
 ## v0.5.6
 

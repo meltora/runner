@@ -64,9 +64,39 @@ func isAuthCacheName(base string, parts []string) bool {
 	return false
 }
 
+var envTemplatePlaceholderMarkers = []string{
+	"replace", "change", "your_", "your-", "example", "placeholder", "xxx",
+}
+
 func containsSecret(data []byte) bool {
 	for _, pattern := range secretPatterns {
 		if pattern.Match(data) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsMatchedSecret(match catalogMatch, data []byte) bool {
+	if !match.envTemplate {
+		return containsSecret(data)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if containsSecret([]byte(line)) && !isEnvTemplatePlaceholder(line) {
+			return true
+		}
+	}
+	return false
+}
+
+func isEnvTemplatePlaceholder(line string) bool {
+	separator := strings.IndexAny(line, "=:")
+	if separator < 0 {
+		return false
+	}
+	value := strings.ToLower(line[separator+1:])
+	for _, marker := range envTemplatePlaceholderMarkers {
+		if strings.Contains(value, marker) {
 			return true
 		}
 	}
