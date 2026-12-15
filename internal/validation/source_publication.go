@@ -135,6 +135,21 @@ func SourcePublicationOperation(value v1.SourcePublicationOperation) error {
 	}) >= 0 || strings.TrimSpace(value.Publication.Title) == "" {
 		return fmt.Errorf("source publication title contains invalid text")
 	}
+	return sourcePublicationBody(value.Publication.Body)
+}
+
+func sourcePublicationBody(value string) error {
+	if value == "" {
+		return nil
+	}
+	if err := boundedText("source publication body", value, 60000, true); err != nil {
+		return err
+	}
+	if strings.IndexFunc(value, func(r rune) bool {
+		return unicode.IsControl(r) && r != '\n' && r != '\t'
+	}) >= 0 || strings.TrimSpace(value) == "" {
+		return fmt.Errorf("source publication body contains invalid text")
+	}
 	return nil
 }
 

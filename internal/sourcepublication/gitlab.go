@@ -88,11 +88,15 @@ func (publisher *gitLabPublisher) publish(
 		return successfulGitLabOutcome(command, existing)
 	}
 
-	body, _ := json.Marshal(map[string]string{
+	fields := map[string]string{
 		"source_branch": command.HeadBranch,
 		"target_branch": command.BaseBranch,
 		"title":         command.Title,
-	})
+	}
+	if command.Body != "" {
+		fields["description"] = command.Body
+	}
+	body, _ := json.Marshal(fields)
 	response, err = publisher.request(ctx, http.MethodPost, projectPath+"/merge_requests", nil, body)
 	if err != nil {
 		return publicationRequestFailure(err)

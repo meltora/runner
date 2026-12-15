@@ -99,9 +99,13 @@ func (publisher *githubPublisher) publish(
 		return successfulGitHubOutcome(command, existing)
 	}
 
-	body, _ := json.Marshal(map[string]string{
+	fields := map[string]string{
 		"title": command.Title, "head": command.HeadBranch, "base": command.BaseBranch,
-	})
+	}
+	if command.Body != "" {
+		fields["body"] = command.Body
+	}
+	body, _ := json.Marshal(fields)
 	response, err = publisher.request(ctx, http.MethodPost, repositoryPath+"/pulls", nil, body)
 	if err != nil {
 		return publicationRequestFailure(err)

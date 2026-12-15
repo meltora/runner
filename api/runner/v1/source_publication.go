@@ -38,6 +38,7 @@ type SourcePublicationCommand struct {
 	HeadSHA              string `json:"head_sha"`
 	IdempotencyKey       string `json:"idempotency_key"`
 	Title                string `json:"title"`
+	Body                 string `json:"body,omitempty"`
 }
 
 type SourcePublicationResult struct {

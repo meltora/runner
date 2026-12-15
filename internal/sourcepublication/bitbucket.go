@@ -117,11 +117,15 @@ func (publisher *bitbucketPublisher) publish(
 		return successfulBitbucketOutcome(command, existing)
 	}
 
-	body, _ := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"title":       command.Title,
 		"source":      map[string]any{"branch": map[string]string{"name": command.HeadBranch}},
 		"destination": map[string]any{"branch": map[string]string{"name": command.BaseBranch}},
-	})
+	}
+	if command.Body != "" {
+		fields["description"] = command.Body
+	}
+	body, _ := json.Marshal(fields)
 	response, err = publisher.request(ctx, http.MethodPost, repositoryPath+"/pullrequests", nil, body)
 	if err != nil {
 		return publicationRequestFailure(err)
