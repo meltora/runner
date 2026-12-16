@@ -27,7 +27,7 @@ import (
 
 const (
 	workspaceMount   = "/workspace"
-	appTmpfs         = "/tmp:rw,nosuid,nodev,size=256m"
+	appTmpfs         = "/tmp:rw,exec,nosuid,nodev,size=256m"
 	phaseLogLimit    = 64 << 10
 	maxCheckDuration = 120_000
 )

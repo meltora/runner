@@ -316,7 +316,7 @@ func TestContainerPolicyPerRole(t *testing.T) {
 		if len(spec.CapAdd) != 0 || !spec.ReadOnly || spec.User != "10001:10001" {
 			t.Fatalf("app container %s policy = %+v", spec.Name, spec)
 		}
-		if !slices.Equal(spec.Tmpfs, []string{"/tmp:rw,nosuid,nodev,size=256m"}) || spec.WorkDir != "/workspace/web" {
+		if !slices.Equal(spec.Tmpfs, []string{"/tmp:rw,exec,nosuid,nodev,size=256m"}) || spec.WorkDir != "/workspace/web" {
 			t.Fatalf("app container %s fs = %v %q", spec.Name, spec.Tmpfs, spec.WorkDir)
 		}
 		if len(spec.Mounts) != 1 || spec.Mounts[0].Target != "/workspace" || spec.Mounts[0].ReadOnly ||
