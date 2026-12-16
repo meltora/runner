@@ -46,7 +46,7 @@ type snapshotRenderer struct {
 
 var snapshotProperties = []string{"checked", "selected", "expanded", "pressed", "disabled", "required", "level"}
 
-var silentRoles = map[string]bool{"none": true, "generic": true, "InlineTextBox": true, "LineBreak": true}
+var silentRoles = map[string]bool{"none": true, "generic": true, "LineBreak": true}
 
 func renderSnapshot(nodes []axNode, bound int, secret func(int) bool, lastRef int) (capturedText, map[string]int, int) {
 	renderer := &snapshotRenderer{nodes: map[string]axNode{}, bound: bound, secret: secret, refs: map[string]int{}, lastRef: lastRef, rendered: map[string]bool{}}
@@ -90,10 +90,18 @@ func nextRef(last int) int {
 	return last + 1
 }
 
+func (r *snapshotRenderer) repeatsParentText(node axNode, role, name string) bool {
+	if role != "StaticText" || name == "" {
+		return false
+	}
+	parent, ok := r.nodes[node.ParentID]
+	return ok && axText(parent.Name) == name
+}
+
 func (r *snapshotRenderer) render(node axNode, depth int) bool {
 	role := axText(node.Role)
 	name := axText(node.Name)
-	if node.Ignored || role == "" || (silentRoles[role] && name == "") {
+	if node.Ignored || role == "" || role == "InlineTextBox" || (silentRoles[role] && name == "") || r.repeatsParentText(node, role, name) {
 		return false
 	}
 	var line strings.Builder

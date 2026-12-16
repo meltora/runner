@@ -14,6 +14,8 @@ import (
 
 var screenshotScales = []float64{1, 0.75, 0.5, 0.35, 0.25}
 
+const maxFullPagePixels = float64(v1.AssistantBrowserViewportWidth * v1.AssistantBrowserViewportHeight * 3)
+
 var pngSignature = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 
 var errInvalidPNG = errors.New("assistant browser: invalid png")
@@ -47,7 +49,7 @@ func (r *actionRun) screenshot() actionOutput {
 	frames := make([]screenshotFrame, 0, len(screenshotScales)+1)
 	if fullPage := r.op.Action.FullPage; fullPage != nil && *fullPage {
 		height := r.fullPageHeight(metrics)
-		for _, scale := range screenshotScales {
+		for _, scale := range fullPageScales(height) {
 			frames = append(frames, screenshotFrame{height: height, fullPage: true, scale: scale, byteBudget: budget})
 		}
 		viewport.scale = screenshotScales[len(screenshotScales)-1]
@@ -68,6 +70,18 @@ func (r *actionRun) screenshot() actionOutput {
 		}
 	}
 	return actionOutput{failure: failurePageCrashed}
+}
+
+func fullPageScales(height int) []float64 {
+	smallest := screenshotScales[len(screenshotScales)-1]
+	scales := make([]float64, 0, len(screenshotScales))
+	for _, scale := range screenshotScales {
+		pixels := float64(v1.AssistantBrowserViewportWidth) * scale * float64(height) * scale
+		if pixels <= maxFullPagePixels || scale == smallest {
+			scales = append(scales, scale)
+		}
+	}
+	return scales
 }
 
 func (r *actionRun) fullPageHeight(metrics layoutMetrics) int {

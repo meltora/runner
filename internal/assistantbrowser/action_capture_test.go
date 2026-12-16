@@ -88,10 +88,10 @@ func TestFullPageScreenshotsStartAtTheTopAndFallBackToTheScrolledViewport(t *tes
 	result := h.act(v1.AssistantBrowserAction{Kind: "screenshot", FullPage: flag(true)})
 	assertScreenshot(t, result.Screenshot, 320, 200)
 	clips := screenshotClips(t, h)
-	if len(clips) != len(screenshotScales)+1 {
+	if len(clips) != len(fullPageScales(8192))+1 || clips[0].Scale != 0.5 {
 		t.Fatalf("clips %+v", clips)
 	}
-	for _, clip := range clips[:len(screenshotScales)] {
+	for _, clip := range clips[:len(clips)-1] {
 		if clip.X != 0 || clip.Y != 0 || clip.Height != 8192 {
 			t.Fatalf("full page clip %+v", clip)
 		}
