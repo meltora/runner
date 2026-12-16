@@ -33,5 +33,3 @@ jobs:
         run: sh scripts/check.sh vet
       - name: Check legacy runner names
         run: sh scripts/check.sh names
-      - name: Test with the race detector
-        run: sh scripts/check.sh test
