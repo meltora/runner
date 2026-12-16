@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.5.8
+
+The minimum app is unchanged from v0.5.7: commit 357dce568 or later.
+
+### Fixed
+
+- An assistant browser full-page screenshot of a long page finishes within
+  the step time. It no longer tries scales whose image would be larger than
+  three viewports of pixels, so a page of 8192 pixels starts at half scale
+  instead of using up the 30 second step before the viewport fallback.
+- An assistant browser page snapshot no longer lists inline text boxes, empty
+  line breaks or text lines that repeat their parent's name, so a long page
+  fits the tool result further, down to its footer.
+
 ## v0.5.7
 
 v0.5.7 is the first release since v0.5.2. The work prepared as 0.5.3, 0.5.4,
