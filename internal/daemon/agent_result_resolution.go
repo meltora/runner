@@ -115,7 +115,7 @@ func (jr *jobRunner) resolveWithinBound(ctx context.Context, trusted *trustedRes
 	}
 	result := agentResult{candidate: winner, commit: start, dir: filepath.Join(jr.workDir, filepath.FromSlash(winner.relPath))}
 	if len(winner.changes) > 0 {
-		message := fmt.Sprintf("agent: implement %s %s", jr.job.Ticket.Key, jr.job.Ticket.Summary)
+		message := jr.agentResultCommitMessage()
 		if result.commit, err = trusted.commitTree(ctx, winner.tree, start, message); err != nil {
 			return agentResult{}, trusted.stepRefusal(ctx, repository.ID, describeCandidate(winner), err)
 		}
