@@ -1,6 +1,40 @@
 # Changelog
 
-## Unreleased
+## v0.5.7
+
+v0.5.7 is the first release since v0.5.2. The work prepared as 0.5.3, 0.5.4,
+0.5.5 and 0.5.6 was never tagged or released; it ships in v0.5.7 and is listed
+below under its own headings. Install the app first: this runner needs an app
+at or after commit 357dce568.
+
+### Added
+
+- A build job whose checkout has a pnpm 9 lockfile installs its dependencies
+  before the agent starts. `pnpm install --frozen-lockfile --ignore-scripts
+  --ignore-pnpmfile` runs in its own container with no Git credentials,
+  provider login or job secrets, and reaches only the registry hosts the
+  lockfile resolves to, through a per-attempt proxy on its own internal
+  network that is removed after the install. The job image ships pnpm 10.29.3
+  from the locked agent tools.
+- Pull requests get the description the app puts in the source publication
+  command (the new optional `body` field, up to 60000 characters) on GitHub,
+  GitLab and Bitbucket. Without it the description stays as before.
+
+### Changed
+
+- An agent job's `/tmp` is a private directory in the job home instead of a
+  256 MiB tmpfs. A test suite no longer fills it, and it no longer counts
+  against the job's memory limit. It is removed with the job home.
+- A job lease is renewed once half its window has passed, so half the lease
+  is left as headroom for a gateway outage.
+- Preview blueprint drafts read lockfiles by presence only, so a large pnpm
+  lockfile no longer falls back to `npm ci`. They find a Dockerfile under
+  `docker/`, draft a compose service built from a database or cache image as a
+  supporting service, ask a person for the image of an app that has none,
+  name each repository by its path, mark only sensitive env keys as secret and
+  draft a migrate step.
+- Agent result commits for review feedback and requested changes name the
+  action and the round instead of reusing the implement message.
 
 ### Fixed
 
@@ -19,15 +53,39 @@
   `replace-me`, `change-me`, `your_key`, `example`, `placeholder` or `xxx`, is
   no longer rejected as secret content. A real-looking value is still rejected
   and kept out of the workspace.
+- A multi-repository job gives the agent every repository checkout, not only
+  the first.
+- The workspace fingerprint and the plan baseline are recorded after rejected
+  files are removed, and every repository is recorded again after the
+  dependencies are installed, so the installed files are not counted as the
+  agent's changes.
+- A hidden rejected repository file, such as a symlink under `.claude`, is no
+  longer deleted by the pull request. The build commit restores it from the
+  start commit when the agent did not change it.
+- A file that the agent replaces with a write and rename stays readable by the
+  runner while the job runs, so preview evidence can be collected mid-job.
+- A preview app's `/tmp` is mounted with exec, so a blueprint install such as
+  `npx -y pnpm@x install` no longer fails with "Permission denied". The
+  container stays read-only, `nosuid` and `nodev`.
+- A container removal that Docker reports as already in progress is waited out
+  instead of quarantining the job output.
 
-## v0.5.6
+### Upgrade notes
 
-v0.5.6 is the first release since v0.5.2. The work prepared as 0.5.3, 0.5.4
-and 0.5.5 was never tagged or released; it ships in v0.5.6 and is listed below
-under its own headings. Install the app first: this runner needs an app at or
-after commit a63496f43.
+- Install the app at or after commit 357dce568 before this runner.
+- 0.5.7 adds no configuration key and no journal schema change over the 0.5.6
+  preparation. Coming from v0.5.2, the journal moves and the optional keys of
+  0.5.3 to 0.5.6 below apply, and going back to v0.5.2 by hand follows the
+  0.5.6 upgrade notes below unchanged.
+- The release's job image changes (pnpm 10.29.3), so its pinned digest
+  changes with this release.
+- v0.5.2 rejects a source publication command that carries the new `body`
+  field, because it refuses unknown fields. After going back to v0.5.2, pull
+  request publication fails until the app stops sending `body`.
 
-### Added
+### Included from 0.5.6 (never released; ships in v0.5.7)
+
+#### Added
 
 - Hosted previews after a Docker host reboot or a Docker daemon restart. Such a
   restart stops every preview container, while the runner still recorded the
@@ -47,7 +105,7 @@ after commit a63496f43.
   run state and sent until the app acknowledges it, also after a runner
   restart.
 
-### Changed
+#### Changed
 
 - The check only reads container state (`docker inspect` of the preview's own
   containers by name, with the runner's and the preview's labels checked).
@@ -86,7 +144,7 @@ after commit a63496f43.
 - The runner is built with Go 1.26.12, which fixes the standard library
   `net/http` advisories GO-2026-7049, GO-2026-7051 and GO-2026-7052.
 
-### Fixed
+#### Fixed
 
 - Jobs with an Agent Pack no longer fail before the provider starts with
   "Platform runtime could not be prepared" (`archive_invalid`). The systemd
@@ -101,7 +159,7 @@ after commit a63496f43.
   service gets the new unit with `sudo meltora-runner configure
   --remove-herdr`, then `sudo meltora-runner configure`.
 
-### Upgrade notes
+#### Upgrade notes
 
 - Install the app at or after commit a63496f43 before this runner. That app
   release understands the new event and `redeploy_required` (below).
@@ -131,7 +189,7 @@ after commit a63496f43.
   `host_memory_reserve_mb` and the `preview_blueprint_draft` and
   `assistant_browser` blocks from whichever of the two files holds them.
 
-### Known limits
+#### Known limits
 
 - A preview whose containers were removed outside the runner (for example by
   `docker container prune`) is left as it is by the reboot check. The next
@@ -140,7 +198,7 @@ after commit a63496f43.
 - A stopped preview still counts toward `max_concurrent`, and the app
   container's `/tmp` is empty after a start.
 
-### Included from 0.5.5 (never released; ships in v0.5.6)
+### Included from 0.5.5 (never released; ships in v0.5.7)
 
 #### Added
 
@@ -175,7 +233,7 @@ after commit a63496f43.
 - The app must already understand `redeploy_required` (app release with
   commit 53c4e6a79 or later) before this runner is installed.
 
-### Included from 0.5.4 (never released; ships in v0.5.6)
+### Included from 0.5.4 (never released; ships in v0.5.7)
 
 #### Added
 
@@ -215,7 +273,7 @@ after commit a63496f43.
   IPv4-compatible and IPv4-translated addresses that embed a public IPv4
   address, such as `::8.8.8.8`, are still accepted.
 
-### Included from 0.5.3 (never released; ships in v0.5.6)
+### Included from 0.5.3 (never released; ships in v0.5.7)
 
 #### Added
 

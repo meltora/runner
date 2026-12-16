@@ -1,5 +1,7 @@
 # Release 0.5.6: everything since v0.5.2, and hosted previews after a reboot
 
+> **Superseded by [release-0.5.7.md](release-0.5.7.md). Never tagged or released.** By master decision (Argon, from the owner, 16 December 2026) 0.5.6 was not tagged; its work ships in v0.5.7. This record is kept as the evidence of the 0.5.6 work and of the 0.5.3 to 0.5.5 work it gathered. For compatibility, install order and known issues, read the 0.5.7 record.
+
 First release after v0.5.2. By master decision D-01a (Argon, from the owner, 9 December 2026) the work prepared as 0.5.3, 0.5.4 and 0.5.5 was never tagged or released, because only the owner has a runner installed. The whole linear stack ships once as v0.5.6. The owner's host runs a locally built `0.5.3-rc.4` pre-release, which was never tagged either.
 
 Tickets and evidence:
