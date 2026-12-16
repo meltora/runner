@@ -59,14 +59,27 @@ func envKeys(repo repository, directory string) ([]envKey, map[string]string) {
 	return keys, sourcesByKey
 }
 
+var sensitiveEnvTokens = []string{"SECRET", "SECRETS", "PASSWORD", "PASSWD", "PASS", "PWD", "TOKEN", "TOKENS", "KEY", "KEYS", "PRIVATE", "CREDENTIAL", "CREDENTIALS", "AUTH", "DSN", "SALT", "PEPPER", "CERT", "SIGNING", "SESSION", "COOKIE", "WEBHOOK"}
+
+func sensitiveEnvName(name string) bool {
+	for _, token := range strings.Split(name, "_") {
+		if slices.Contains(sensitiveEnvTokens, token) {
+			return true
+		}
+	}
+	return strings.HasSuffix(name, "_URL") || strings.HasSuffix(name, "_URI")
+}
+
 func envValue(name string, roles []string) v1.PreviewBlueprintDraftEnvValue {
 	generated := func(generator string) v1.PreviewBlueprintDraftEnvValue {
 		return v1.PreviewBlueprintDraftEnvValue{Kind: "generated", Generator: generator}
 	}
 	switch {
-	case (name == "DATABASE_URL" || name == "POSTGRES_URL") && slices.Contains(roles, "database"):
+	case strings.HasPrefix(name, "TEST_") || strings.HasPrefix(name, "CI_"):
+		return v1.PreviewBlueprintDraftEnvValue{Kind: "disabled"}
+	case (strings.HasSuffix(name, "DATABASE_URL") || name == "POSTGRES_URL") && slices.Contains(roles, "database"):
 		return generated("postgres_url")
-	case name == "REDIS_URL" && slices.Contains(roles, "cache"):
+	case strings.HasSuffix(name, "REDIS_URL") && slices.Contains(roles, "cache"):
 		return generated("redis_url")
 	case name == "SMTP_URL" && slices.Contains(roles, "mail_sink"):
 		return generated("smtp_url")
@@ -74,6 +87,8 @@ func envValue(name string, roles []string) v1.PreviewBlueprintDraftEnvValue {
 		return generated("preview_url")
 	case strings.HasSuffix(name, "_SECRET") || strings.HasSuffix(name, "_PASSWORD") || name == "SECRET_KEY_BASE":
 		return generated("random_secret")
+	case sensitiveEnvName(name):
+		return v1.PreviewBlueprintDraftEnvValue{Kind: "secret"}
 	}
-	return v1.PreviewBlueprintDraftEnvValue{Kind: "secret"}
+	return v1.PreviewBlueprintDraftEnvValue{Kind: "disabled"}
 }

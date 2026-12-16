@@ -26,8 +26,8 @@ var scriptCandidates = []struct {
 	candidates []string
 }{
 	{"build", []string{"build"}},
-	{"migrate", []string{"db:migrate", "migrate", "prisma:migrate"}},
-	{"seed", []string{"db:seed", "seed"}},
+	{"migrate", []string{"db:migrate:deploy", "migrate:deploy", "prisma:migrate:deploy", "db:deploy", "db:migrate", "migrate", "prisma:migrate", "db:push"}},
+	{"seed", []string{"db:seed", "seed", "prisma:seed"}},
 	{"start", []string{"start"}},
 }
 

@@ -240,6 +240,7 @@ func (d *Docker) checkout(ctx context.Context, run *deployment, _ *tailBuffer) e
 			return err
 		}
 	}
+	checkouts := make([]repositoryCheckout, 0, len(commits))
 	for _, commit := range commits {
 		resolved, err := d.repositories.ResolveRepository(ctx, commit.RepositoryID, run.request.Credential)
 		if err != nil {
@@ -251,6 +252,12 @@ func (d *Docker) checkout(ctx context.Context, run *deployment, _ *tailBuffer) e
 		}
 		if err := d.workspaces.CreateDetachedWorkspaceWithCredential(ctx, resolved.URL, commit.CommitSHA, dest, resolved.Credential); err != nil {
 			return fmt.Errorf("check out repository %s: %w", commit.RepositoryID, err)
+		}
+		checkouts = append(checkouts, repositoryCheckout{id: commit.RepositoryID, url: resolved.URL})
+	}
+	if len(commits) > 1 {
+		if err := linkRepositoryAliases(run.workspace, checkouts); err != nil {
+			return fmt.Errorf("link repository names: %w", err)
 		}
 	}
 	if d.ownership != nil {
