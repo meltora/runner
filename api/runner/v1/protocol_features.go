@@ -4,6 +4,7 @@ import "sort"
 
 const (
 	ProtocolFeatureJobSpecProviderAuthMode        = "job_spec_provider_auth_mode"
+	ProtocolFeatureJobSpecVisitID                 = "job_spec_visit_id"
 	ProtocolFeatureProviderAuthPreferSubscription = "provider_auth_prefer_subscription"
 
 	ProviderAuthModeSubscription = "subscription"
@@ -13,6 +14,7 @@ const (
 var supportedProtocolFeatures = []string{
 	ProtocolFeatureAgentConfigContentCapture,
 	ProtocolFeatureJobSpecProviderAuthMode,
+	ProtocolFeatureJobSpecVisitID,
 	ProtocolFeatureJobSpecWorkAttachments,
 	ProtocolFeatureProviderAuthPreferSubscription,
 	ProtocolFeatureRunNetworkEgressRules,

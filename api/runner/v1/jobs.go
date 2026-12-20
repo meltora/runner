@@ -24,6 +24,7 @@ type JobSpec struct {
 	ManifestID             string                    `json:"manifest_id"`
 	ManifestDigest         string                    `json:"manifest_digest"`
 	WorkflowRevision       int                       `json:"workflow_revision"`
+	VisitID                string                    `json:"visit_id,omitempty"`
 	FencingToken           uint64                    `json:"fencing_token"`
 	LeaseExpiresAt         time.Time                 `json:"lease_expires_at"`
 	Repositories           []JobRepository           `json:"repositories"`
