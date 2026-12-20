@@ -17,6 +17,7 @@ var failedJobCodes = map[v1.JobFinishedFailureCode]struct{}{
 	v1.JobFailurePlanNotPublished:         {},
 	v1.JobFailureRunTokenBudget:           {},
 	v1.JobFailureProjectTokenBudget:       {},
+	v1.JobFailureAgentWallClockLimit:      {},
 }
 
 var agentPackFailureRetryability = map[v1.AgentPackMaterializationFailureCategory]bool{

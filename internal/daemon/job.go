@@ -54,6 +54,7 @@ type jobRunner struct {
 	capacityFailure      *provider.CapacityFailure
 	providerUsage        *provider.UsageAccumulator
 	tokenBudgetFailure   *tokenBudgetFailure
+	wallClockFailure     *tokenBudgetFailure
 	controlAction        v1.JobControlAction
 	controlResultDone    chan struct{}
 	sanitizedLogs        int
@@ -787,10 +788,12 @@ func (jr *jobRunner) run() {
 		return
 	}
 	jr.procMu.Unlock()
+	stopWallClockDeadline := jr.startWallClockDeadline()
 	jr.publishRunNetworkPolicy(ctx)
 	jr.publishElevatedCapabilityOutcomes(ctx)
 
 	exitErr := proc.Wait()
+	stopWallClockDeadline()
 	removePromptFile()
 	_ = outW.Close()
 	<-outputConsumed
@@ -812,6 +815,9 @@ func (jr *jobRunner) run() {
 	}
 	capacityFailure, capacityExhausted := jr.currentCapacityFailure()
 	budgetFailure, budgetStopped := jr.currentTokenBudgetFailure()
+	if wallClockFailure, wallClockStopped := jr.currentWallClockFailure(); wallClockStopped && !budgetStopped {
+		budgetFailure, budgetStopped = wallClockFailure, true
+	}
 	if exitErr != nil || capacityExhausted || budgetStopped {
 		jr.procMu.Lock()
 		cancelled := jr.cancelled

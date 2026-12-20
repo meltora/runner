@@ -13,6 +13,7 @@ const (
 
 var supportedProtocolFeatures = []string{
 	ProtocolFeatureAgentConfigContentCapture,
+	ProtocolFeatureJobSpecAgentLimits,
 	ProtocolFeatureJobSpecProviderAuthMode,
 	ProtocolFeatureJobSpecVisitID,
 	ProtocolFeatureJobSpecWorkAttachments,

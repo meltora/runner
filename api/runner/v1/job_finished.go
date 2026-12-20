@@ -27,6 +27,7 @@ const (
 	JobFailurePlanNotPublished         JobFinishedFailureCode = "plan_not_published"
 	JobFailureRunTokenBudget           JobFinishedFailureCode = "run_token_budget_exceeded"
 	JobFailureProjectTokenBudget       JobFinishedFailureCode = "project_token_budget_exceeded"
+	JobFailureAgentWallClockLimit      JobFinishedFailureCode = "agent_wall_clock_limit_reached"
 )
 
 type AgentPackMaterializationFailureCategory string

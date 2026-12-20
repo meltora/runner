@@ -45,6 +45,7 @@ type JobSpec struct {
 	ResumeSessionID              string                    `json:"resume_session_id,omitempty"`
 	ProviderCapacityResumePolicy CapacityResumePolicy      `json:"provider_capacity_resume_policy,omitempty"`
 	TokenBudget                  *TokenBudget              `json:"token_budget,omitempty"`
+	AgentLimits                  *AgentLimits              `json:"agent_limits,omitempty"`
 	AgentActivity                *AgentActivityPolicy      `json:"agent_activity,omitempty"`
 	AgentGuidance                *AgentGuidance            `json:"agent_guidance,omitempty"`
 	RunGuardrails                *RunGuardrailsPolicy      `json:"run_guardrails,omitempty"`

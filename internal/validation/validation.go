@@ -175,6 +175,11 @@ func JobSpec(job v1.JobSpec) error {
 			return err
 		}
 	}
+	if job.AgentLimits != nil {
+		if err := AgentLimits(*job.AgentLimits); err != nil {
+			return err
+		}
+	}
 	if job.AgentRunAuthority != nil {
 		if err := AgentRunAuthority(*job.AgentRunAuthority); err != nil {
 			return err
