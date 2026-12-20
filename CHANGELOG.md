@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.6.0
+
+The minimum app for the new fields is commit 19aad8255 or later. Older apps
+keep working: they never send the new fields.
+
+### Added
+
+- Job specs may carry `visit_id`, the workflow run node visit the job belongs
+  to. The runner reports the `job_spec_visit_id` protocol feature so the app
+  sends it only to runners that accept it.
+- Job specs may carry `agent_limits` for an agent run node: step ceiling, step
+  index, wall-clock minutes and retry ceiling. The runner reports the
+  `job_spec_agent_limits` protocol feature so the app sends it only to runners
+  that accept it.
+- The runner enforces the wall-clock limit as an absolute deadline from the
+  moment the agent starts, independent of lease renewal. When it passes, the
+  runner stops the agent and finishes the job failed with
+  `agent_wall_clock_limit_reached`; a build keeps its partial work as for any
+  failed agent exit. The step ceiling is informational on the runner; the app
+  enforces it.
+
 ## v0.5.8
 
 The minimum app is unchanged from v0.5.7: commit 357dce568 or later.
