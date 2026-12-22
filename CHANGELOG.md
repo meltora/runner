@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.6.1
+
+The minimum app is unchanged from v0.6.0: commit 19aad8255 or later.
+
+### Fixed
+
+- The runner now notices a dead control connection within about 60 seconds,
+  also while a job is running, and reconnects. It pings the gateway every 15
+  seconds and drops the connection when no pong arrives within 45 seconds.
+  Before, a connection that died silently stayed open for about 16 minutes,
+  so commands such as a publish request reached the runner that much later.
+  Running jobs and unacknowledged events survive the reconnect as before.
+
 ## v0.6.0
 
 The minimum app for the new fields is commit 19aad8255 or later. Older apps
