@@ -1,33 +1,35 @@
 package daemon
 
 import (
-	"context"
-	"maps"
-	"slices"
+	"strings"
 )
 
-var agentHarnessState = []string{".claude/.cc-writes"}
+const agentHarnessState = ".claude/.cc-writes"
 
-func agentHarnessStatePaths() []string {
-	return slices.Clone(agentHarnessState)
-}
-
-func (t *trustedResultRepository) untrackedHarnessState(ctx context.Context, start string) (map[string]bool, error) {
-	skip := map[string]bool{}
-	for _, rel := range agentHarnessState {
-		listed, err := t.git(ctx, "ls-tree", "-z", "--name-only", start, "--", rel)
-		if err != nil {
-			return nil, err
-		}
-		if len(listed) == 0 {
-			skip[rel] = true
-		}
+func agentHarnessStatePath(rel string) bool {
+	if strings.ContainsAny(rel, "\n\r") {
+		return false
 	}
-	return skip, nil
+	return rel == agentHarnessState || strings.HasSuffix(rel, "/"+agentHarnessState)
 }
 
-func snapshotSkips(candidates []agentCandidate, parent string, harness map[string]bool) map[string]bool {
-	skip := nestedCandidates(candidates, parent)
-	maps.Copy(skip, harness)
-	return skip
+func (c *candidateCopy) skipped(child string) (bool, error) {
+	if c.skip[child] {
+		return true, nil
+	}
+	if !agentHarnessStatePath(child) {
+		return false, nil
+	}
+	if skip, seen := c.harness[child]; seen {
+		return skip, nil
+	}
+	tracked, err := c.trusted.trackedPaths(c.ctx, c.start, []string{child})
+	if err != nil {
+		return false, err
+	}
+	if c.harness == nil {
+		c.harness = map[string]bool{}
+	}
+	c.harness[child] = !tracked[child]
+	return c.harness[child], nil
 }

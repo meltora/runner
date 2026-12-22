@@ -167,7 +167,12 @@ job image's real `claude` offline in a handed-off workspace and records that
 `.claude/.cc-writes` is a 0700 directory owned by the job user that the runner
 cannot read. `TestIterativeSnapshotSkipsHarnessStateDuringARootlessHandOff`
 creates that directory as the job user after a rootless hand-off and requires
-the iterative snapshot to publish the work product without it.
+the iterative snapshot to publish the work product without it. The ungated
+tests in `internal/daemon/agent_harness_state_test.go` cover the same rule for
+a `.claude/.cc-writes` entry at any depth (for example
+`src/i18n/locales/.claude/.cc-writes`): untracked, unreadable, a symbolic
+link, tracked at the base commit, and an unreadable sibling such as `other/`
+that is still refused.
 `TestGoCheckImageRunsGoTestUnderTheProductionPolicy` runs `platform_run_check`
 for `go test ./...` on a fixture module through the production check path:
 it passes in `CHECK_IMAGE` (the fixture test itself asserts uid and gid 10001, a

@@ -130,13 +130,19 @@ agent's directory. A check therefore cannot change the agent's files, a planted
 dependency cannot decide its result, and its result names the commit it
 actually tested.
 
-The published commit is read from the agent's checkout by the runner. A fixed
-list of provider harness paths is not work product and is left out of every
-iterative and terminal snapshot when it is untracked at the base commit:
-today only `.claude/.cc-writes`, the private settings staging directory that
-Claude Code creates (mode 0700, owned by the job user) and keeps for the whole
-run. A listed path is dropped, never copied; a listed path that the base
-commit tracks is read and published like any other file. Any other entry the
+The published commit is read from the agent's checkout by the runner. Provider
+harness state is not work product and is left out of every iterative and
+terminal snapshot (`platform_run_check`, `platform_deploy_preview`, pause
+checkpoints and the build result) when it is untracked at the base commit:
+today only a `.cc-writes` entry directly inside a `.claude` directory, at any
+depth (`.claude/.cc-writes`, `src/i18n/locales/.claude/.cc-writes`). It is the
+private settings staging directory that Claude Code creates (mode 0700, owned
+by the job user) next to a settings file and keeps for the whole run. Such an
+entry is dropped, never copied and never followed when it is a symbolic link;
+it does not appear in a published change set, a patch artifact or the check
+workspace, and a `.claude` directory that held only it adds nothing to the
+result. The same path that the base commit tracks is read and published like
+any other file. Any other entry the
 runner cannot read refuses the snapshot with "has an entry the runner cannot
 read at <path>", and a file that changes during the read still refuses with
 "changed while it was read".

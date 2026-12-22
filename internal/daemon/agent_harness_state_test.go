@@ -21,18 +21,150 @@ func assertNoHarnessEntry(t *testing.T, paths []string) {
 
 func plantStagingDirectory(t *testing.T, root string, mode os.FileMode) {
 	t.Helper()
-	writeAgentFile(t, root, ".claude/.cc-writes/settings.json.tmp", "{\"staged\":true}\n")
-	staging := filepath.Join(root, ".claude", ".cc-writes")
+	plantStagingDirectoryAt(t, root, "", mode)
+}
+
+func plantStagingDirectoryAt(t *testing.T, root, dir string, mode os.FileMode) {
+	t.Helper()
+	writeAgentFile(t, root, filepath.ToSlash(filepath.Join(dir, ".claude/.cc-writes/settings.json.tmp")), "{\"staged\":true}\n")
+	staging := filepath.Join(root, dir, ".claude", ".cc-writes")
 	if err := os.Chmod(staging, mode); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(staging, 0o700) })
 }
 
-func TestAgentHarnessStateListNamesOnlyTheClaudeStagingDirectory(t *testing.T) {
-	if got := agentHarnessStatePaths(); !slices.Equal(got, []string{".claude/.cc-writes"}) {
-		t.Fatalf("harness state paths = %v", got)
+const nestedStagingParent = "src/i18n/locales"
+
+func TestAgentHarnessStatePathMatchesTheStagingDirectoryAtAnyDepth(t *testing.T) {
+	for rel, want := range map[string]bool{
+		".claude/.cc-writes":                  true,
+		"src/i18n/locales/.claude/.cc-writes": true,
+		"a/.claude/.cc-writes":                true,
+		".claude/.cc-writes/x":                false,
+		".claude":                             false,
+		"src/.cc-writes":                      false,
+		"x.claude/.cc-writes":                 false,
+		".claude/.cc-writes-other":            false,
+		".Claude/.cc-writes":                  false,
+		"a\n/.claude/.cc-writes":              false,
+	} {
+		if got := agentHarnessStatePath(rel); got != want {
+			t.Fatalf("agentHarnessStatePath(%q) = %v, want %v", rel, got, want)
+		}
 	}
+}
+
+func TestPublishLeavesOutANestedUntrackedHarnessDirectoryTheRunnerCannotRead(t *testing.T) {
+	requireNonRootPermissions(t)
+	f := newAgentResultTest(t)
+	writeAgentFile(t, f.checkout, "feature.txt", "real\n")
+	plantStagingDirectoryAt(t, f.checkout, nestedStagingParent, 0o000)
+
+	sha := f.publish(t)
+
+	paths := f.trustedPaths(t, sha)
+	assertNoHarnessEntry(t, paths)
+	if !slices.Contains(paths, "feature.txt") {
+		t.Fatalf("published paths = %v", paths)
+	}
+}
+
+func TestIterativeCheckSnapshotSkipsANestedUnreadableHarnessDirectory(t *testing.T) {
+	requireNonRootPermissions(t)
+	f := newAgentResultTest(t)
+	writeAgentFile(t, f.checkout, "feature.txt", "real\n")
+	plantStagingDirectoryAt(t, f.checkout, nestedStagingParent, 0o000)
+
+	for _, use := range []string{"agent check go-test", "preview evidence"} {
+		result, err := f.jr.resolveAgentResult(context.Background(), f.repository(), use)
+		if err != nil {
+			t.Fatalf("the %s snapshot was refused: %v", use, err)
+		}
+		assertNoHarnessEntry(t, f.trustedPaths(t, result.commit))
+		assertNoHarnessEntry(t, slices.Collect(maps.Keys(result.candidate.changes)))
+	}
+}
+
+func TestPublishLeavesTheResultUnchangedWhenOnlyNestedHarnessStateWasWritten(t *testing.T) {
+	f := newAgentResultTest(t)
+	plantStagingDirectoryAt(t, f.checkout, nestedStagingParent, 0o700)
+
+	sha := f.publish(t)
+
+	if sha != f.base {
+		t.Fatalf("nested harness state alone produced a result commit %s over %s", sha, f.base)
+	}
+	for _, path := range f.trustedPaths(t, sha) {
+		if strings.Contains(path, ".claude") {
+			t.Fatalf("an empty .claude entry reached the result: %q", path)
+		}
+	}
+}
+
+func TestPublishComparesANestedHarnessPathTrackedAtTheStartCommit(t *testing.T) {
+	tracked := nestedStagingParent + "/.claude/.cc-writes/tracked.txt"
+	f := newAgentResultTestWith(t, func(origin string) {
+		writeAgentFile(t, origin, tracked, "base\n")
+	})
+	writeAgentFile(t, f.checkout, tracked, "changed by the agent\n")
+
+	sha := f.publish(t)
+
+	_, object := treeEntry(t, f, sha, tracked)
+	if content := f.trustedGit(t, "cat-file", "blob", object); content != "changed by the agent" {
+		t.Fatalf("tracked nested harness path content = %q", content)
+	}
+}
+
+func TestPublishRefusesANestedTrackedHarnessPathTheRunnerCannotRead(t *testing.T) {
+	requireNonRootPermissions(t)
+	f := newAgentResultTestWith(t, func(origin string) {
+		writeAgentFile(t, origin, nestedStagingParent+"/.claude/.cc-writes/tracked.txt", "base\n")
+	})
+	writeAgentFile(t, f.checkout, "feature.txt", "real\n")
+	staging := filepath.Join(f.checkout, filepath.FromSlash(nestedStagingParent), ".claude", ".cc-writes")
+	if err := os.Chmod(staging, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	restoreMode(t, staging, 0o700)
+
+	assertRefused(t, f, unreadableEntryRefusal+nestedStagingParent+"/.claude/.cc-writes")
+}
+
+func TestPublishSkipsANestedUntrackedHarnessSymlinkWithoutFollowingIt(t *testing.T) {
+	f := newAgentResultTest(t)
+	outside := t.TempDir()
+	writeAgentFile(t, outside, "secret.txt", "HOST-SECRET\n")
+	writeAgentFile(t, f.checkout, "feature.txt", "real\n")
+	claudeDir := filepath.Join(f.checkout, filepath.FromSlash(nestedStagingParent), ".claude")
+	if err := os.MkdirAll(claudeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(claudeDir, ".cc-writes")); err != nil {
+		t.Fatal(err)
+	}
+
+	sha := f.publish(t)
+
+	assertNoHarnessEntry(t, f.trustedPaths(t, sha))
+	if _, err := trustedGitTry(f.repository().Trusted.gitDir, "grep", "-q", "HOST-SECRET", sha); err == nil {
+		t.Fatal("the symlink target was published")
+	}
+}
+
+func TestPublishStillRefusesAnUnreadableEntryBesideANestedHarnessDirectory(t *testing.T) {
+	requireNonRootPermissions(t)
+	f := newAgentResultTest(t)
+	plantStagingDirectoryAt(t, f.checkout, nestedStagingParent, 0o000)
+	writeAgentFile(t, f.checkout, nestedStagingParent+"/other/file.txt", "hidden\n")
+	other := filepath.Join(f.checkout, filepath.FromSlash(nestedStagingParent), "other")
+	if err := os.Chmod(other, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	restoreMode(t, other, 0o700)
+
+	assertRefused(t, f, unreadableEntryRefusal+nestedStagingParent+"/other")
 }
 
 func TestPublishLeavesOutAnUntrackedHarnessStagingDirectory(t *testing.T) {
@@ -198,28 +330,37 @@ func TestPublishLeavesHarnessStateOutOfEveryCandidateRoot(t *testing.T) {
 	}
 }
 
-func TestSnapshotSkipsCombineNestedCandidatesAndHarnessState(t *testing.T) {
-	harness := map[string]bool{".claude/.cc-writes": true}
+func TestPublishLeavesNestedHarnessStateOutOfEveryCandidateRoot(t *testing.T) {
+	f := newAgentResultTest(t)
+	wt := f.addWorktree(t, ".claude/worktrees/x", "agent-x")
+	plantStagingDirectoryAt(t, f.checkout, nestedStagingParent, 0o700)
+	plantStagingDirectoryAt(t, wt, nestedStagingParent, 0o700)
+	writeAgentFile(t, wt, "feature.txt", "worktree work\n")
+
+	sha := f.publish(t)
+
+	paths := f.trustedPaths(t, sha)
+	assertNoHarnessEntry(t, paths)
+	if !slices.Contains(paths, "feature.txt") {
+		t.Fatalf("published paths = %v", paths)
+	}
+}
+
+func TestNestedCandidatesSkipOnlyCandidateRootsBelowTheParent(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		candidates []agentCandidate
-		parent     string
 		want       []string
 	}{
-		{"no candidate roots", nil, "repo", []string{".claude/.cc-writes"}},
-		{"one candidate root", []agentCandidate{{relPath: "repo"}}, "repo", []string{".claude/.cc-writes"}},
-		{"two candidate roots", []agentCandidate{{relPath: "repo"}, {relPath: "repo/.claude/worktrees/x"}}, "repo",
-			[]string{".claude/.cc-writes", ".claude/worktrees/x"}},
+		{"no candidate roots", nil, nil},
+		{"one candidate root", []agentCandidate{{relPath: "repo"}}, nil},
+		{"two candidate roots", []agentCandidate{{relPath: "repo"}, {relPath: "repo/.claude/worktrees/x"}}, []string{".claude/worktrees/x"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := snapshotSkips(tc.candidates, tc.parent, harness)
-			keys := slices.Sorted(maps.Keys(got))
+			keys := slices.Sorted(maps.Keys(nestedCandidates(tc.candidates, "repo")))
 			if !slices.Equal(keys, tc.want) {
 				t.Fatalf("skips = %v, want %v", keys, tc.want)
 			}
 		})
-	}
-	if got := snapshotSkips([]agentCandidate{{relPath: "repo"}}, "repo", nil); len(got) != 0 {
-		t.Fatalf("skips without harness state = %v", got)
 	}
 }

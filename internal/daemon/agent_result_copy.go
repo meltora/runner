@@ -38,6 +38,8 @@ type candidateCopy struct {
 	tree         *copyTarget
 	oracle       *ignoreOracle
 	skip         map[string]bool
+	harness      map[string]bool
+	start        string
 	placeholders []string
 	dropped      []string
 	repositoryID string
@@ -136,7 +138,7 @@ func (t *trustedResultRepository) copyCandidate(ctx context.Context, workspace *
 		return nil, err
 	}
 	copier := &candidateCopy{
-		ctx: ctx, trusted: t, target: target, oracle: oracle, skip: input.skip,
+		ctx: ctx, trusted: t, target: target, oracle: oracle, skip: input.skip, start: input.start,
 		repositoryID: input.repositoryID, label: label,
 		tree: &copyTarget{root: target, racyWindow: t.racyWindow, previous: cache.copied, next: map[string]copiedFile{}},
 	}
@@ -195,7 +197,11 @@ func (c *candidateCopy) directory(dir *os.Root, rel string) error {
 	ordered = append(ordered, rest...)
 	keep := make(map[string]bool, len(ordered))
 	for _, name := range ordered {
-		if !c.skip[joinRel(rel, name)] {
+		skipped, err := c.skipped(joinRel(rel, name))
+		if err != nil {
+			return err
+		}
+		if !skipped {
 			keep[name] = true
 		}
 	}
@@ -242,8 +248,8 @@ func (c *candidateCopy) entry(dir *os.Root, rel, name string) error {
 	if c.entries > c.trusted.entryLimit {
 		return c.refuse("has more than %d entries", c.trusted.entryLimit)
 	}
-	if c.skip[child] {
-		return nil
+	if skipped, err := c.skipped(child); skipped || err != nil {
+		return err
 	}
 	if err := c.ctx.Err(); err != nil {
 		return err
