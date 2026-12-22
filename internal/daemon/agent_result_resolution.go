@@ -30,17 +30,19 @@ func agentResultAmbiguity(repositoryID, format string, args ...any) error {
 }
 
 type agentCandidate struct {
-	source   string
-	relPath  string
-	adminRel string
-	tree     string
-	changes  map[string]string
+	source       string
+	relPath      string
+	adminRel     string
+	tree         string
+	changes      map[string]string
+	placeholders []string
 }
 
 type agentResult struct {
-	candidate agentCandidate
-	commit    string
-	dir       string
+	candidate     agentCandidate
+	commit        string
+	dir           string
+	unlistedEmpty []string
 }
 
 func startCommit(repository checkedOutRepository) string {
@@ -70,6 +72,7 @@ func (jr *jobRunner) resolveAgentResult(ctx context.Context, repository checkedO
 	if result.candidate.source == agentResultWorktree {
 		jr.auditAgentResult(ctx, repository, result, use)
 	}
+	jr.reportPlaceholders(repository, result, use)
 	return result, nil
 }
 
@@ -89,11 +92,15 @@ func (jr *jobRunner) resolveWithinBound(ctx context.Context, trusted *trustedRes
 	if err != nil {
 		return agentResult{}, trusted.stepRefusal(ctx, repository.ID, describeCandidate(candidates[0]), err)
 	}
+	placeholders, err := trusted.untrackedPlaceholders(ctx, start)
+	if err != nil {
+		return agentResult{}, trusted.stepRefusal(ctx, repository.ID, describeCandidate(candidates[0]), err)
+	}
 	for index := range candidates {
 		candidate := &candidates[index]
 		label := describeCandidate(*candidate)
 		outcome, err := trusted.snapshot(ctx, workspace, agentSnapshot{
-			candidate: *candidate, skip: snapshotSkips(candidates, candidate.relPath, harness),
+			candidate: *candidate, skip: snapshotSkips(candidates, candidate.relPath, harness), placeholders: placeholders,
 			excludeRel: excludeRel, commonGitRel: commonGitRel, start: start, repositoryID: repository.ID,
 			workspaceRoot: jr.workDir,
 		})
@@ -104,7 +111,7 @@ func (jr *jobRunner) resolveWithinBound(ctx context.Context, trusted *trustedRes
 		if err != nil {
 			return agentResult{}, trusted.stepRefusal(ctx, repository.ID, label, err)
 		}
-		candidate.tree, candidate.changes = outcome.tree, changes
+		candidate.tree, candidate.changes, candidate.placeholders = outcome.tree, changes, outcome.placeholders
 	}
 	winner, err := selectAgentResult(repository.ID, candidates)
 	if err != nil {
@@ -117,6 +124,9 @@ func (jr *jobRunner) resolveWithinBound(ctx context.Context, trusted *trustedRes
 	if len(winner.changes) > 0 {
 		message := jr.agentResultCommitMessage()
 		if result.commit, err = trusted.commitTree(ctx, winner.tree, start, message); err != nil {
+			return agentResult{}, trusted.stepRefusal(ctx, repository.ID, describeCandidate(winner), err)
+		}
+		if result.unlistedEmpty, err = trusted.unlistedRootEmptyFiles(ctx, start, winner.changes); err != nil {
 			return agentResult{}, trusted.stepRefusal(ctx, repository.ID, describeCandidate(winner), err)
 		}
 	}
@@ -238,6 +248,17 @@ func describeCandidate(candidate agentCandidate) string {
 		return "the checkout " + candidate.relPath
 	}
 	return "worktree " + candidate.relPath
+}
+
+func (jr *jobRunner) reportPlaceholders(repository checkedOutRepository, result agentResult, use string) {
+	if len(result.candidate.placeholders) > 0 {
+		jr.logger.Info("agent sandbox placeholders left out of the result", "repository", repository.ID,
+			"paths", result.candidate.placeholders, "use", use)
+	}
+	if len(result.unlistedEmpty) > 0 {
+		jr.logger.Warn("agent result commits empty untracked root files that are not known sandbox placeholders",
+			"repository", repository.ID, "paths", result.unlistedEmpty, "commit", result.commit, "use", use)
+	}
 }
 
 func (jr *jobRunner) auditAgentResult(ctx context.Context, repository checkedOutRepository, result agentResult, use string) {

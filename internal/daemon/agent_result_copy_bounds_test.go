@@ -90,7 +90,7 @@ func TestCopyRefusesGitmodulesSymlinks(t *testing.T) {
 
 func TestCopyPublishesARegularGitmodulesFileAndOtherMetadataSymlinks(t *testing.T) {
 	f := newAgentResultTest(t)
-	writeAgentFile(t, f.checkout, ".gitmodules", "")
+	writeAgentFile(t, f.checkout, ".gitmodules", "# no submodules\n")
 	writeAgentFile(t, f.checkout, "target.txt", "target\n")
 	if err := os.Symlink("target.txt", filepath.Join(f.checkout, ".mailmap")); err != nil {
 		t.Fatal(err)

@@ -24,6 +24,7 @@ const (
 type agentSnapshot struct {
 	candidate     agentCandidate
 	skip          map[string]bool
+	placeholders  map[string]bool
 	excludeRel    string
 	commonGitRel  string
 	start         string
@@ -38,6 +39,8 @@ type candidateCopy struct {
 	tree         *copyTarget
 	oracle       *ignoreOracle
 	skip         map[string]bool
+	placeholders map[string]bool
+	skipped      []string
 	repositoryID string
 	label        string
 	entries      int
@@ -45,7 +48,8 @@ type candidateCopy struct {
 }
 
 type snapshotOutcome struct {
-	tree string
+	tree         string
+	placeholders []string
 }
 
 func (t *trustedResultRepository) snapshot(ctx context.Context, workspace *os.Root, input agentSnapshot) (snapshotOutcome, error) {
@@ -96,7 +100,7 @@ func (t *trustedResultRepository) snapshotInto(ctx context.Context, workspace *o
 		return snapshotOutcome{}, err
 	}
 	cache.copied = copied.out().next
-	return snapshotOutcome{tree: strings.TrimSpace(string(tree))}, nil
+	return snapshotOutcome{tree: strings.TrimSpace(string(tree)), placeholders: copied.skipped}, nil
 }
 
 func readOptionalWorkspaceFile(workspace *os.Root, rel string, limit int64) ([]byte, error) {
@@ -133,7 +137,7 @@ func (t *trustedResultRepository) copyCandidate(ctx context.Context, workspace *
 		return nil, err
 	}
 	copier := &candidateCopy{
-		ctx: ctx, trusted: t, target: target, oracle: oracle, skip: input.skip,
+		ctx: ctx, trusted: t, target: target, oracle: oracle, skip: input.skip, placeholders: input.placeholders,
 		repositoryID: input.repositoryID, label: label,
 		tree: &copyTarget{root: target, racyWindow: t.racyWindow, previous: cache.copied, next: map[string]copiedFile{}},
 	}
@@ -245,6 +249,10 @@ func (c *candidateCopy) entry(dir *os.Root, rel, name string) error {
 	info, err := dir.Lstat(name)
 	if err != nil {
 		return c.readRefusal(child, err)
+	}
+	if isSandboxPlaceholder(c.placeholders, child, info) {
+		c.skipped = append(c.skipped, child)
+		return c.target.RemoveAll(child)
 	}
 	if err := c.out().clearDifferentKind(child, info.Mode()); err != nil {
 		return err
