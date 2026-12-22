@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.6.2
+
+The minimum app is unchanged from v0.6.0: commit 19aad8255 or later.
+
+### Fixed
+
+- A build no longer needs a second preview just because of the empty
+  placeholder files the agent's sandbox leaves in the checkout while it runs
+  (such as `.mcp.json`, `.bashrc` or `.claude/commands`). The preview commit
+  used to include them and the final commit did not, so the same work got two
+  different commits and the final preview redeploy competed with the live
+  preview. On a host with room for one preview that redeploy failed with
+  `capacity_exhausted`. The runner now leaves such a file out of every result
+  commit when it is on the known placeholder list, is empty and is not in the
+  start commit. `.mcp.json` and the `.claude/` placeholders are left out in any
+  directory of the checkout, because the sandbox also creates them in the
+  directory the agent works from; the shell dotfiles only at the repository
+  root. A file with content, or one the repository already tracks, is
+  committed as before.
+- The runner logs the placeholder paths it left out at info level. It logs a
+  warning when a result commits an empty, untracked file at the repository root
+  that is not on the list, so a new placeholder is noticed.
+
 ## v0.6.1
 
 The minimum app is unchanged from v0.6.0: commit 19aad8255 or later.
