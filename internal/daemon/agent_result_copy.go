@@ -24,7 +24,6 @@ const (
 type agentSnapshot struct {
 	candidate     agentCandidate
 	skip          map[string]bool
-	placeholders  map[string]bool
 	excludeRel    string
 	commonGitRel  string
 	start         string
@@ -39,8 +38,8 @@ type candidateCopy struct {
 	tree         *copyTarget
 	oracle       *ignoreOracle
 	skip         map[string]bool
-	placeholders map[string]bool
-	skipped      []string
+	placeholders []string
+	dropped      []string
 	repositoryID string
 	label        string
 	entries      int
@@ -100,7 +99,7 @@ func (t *trustedResultRepository) snapshotInto(ctx context.Context, workspace *o
 		return snapshotOutcome{}, err
 	}
 	cache.copied = copied.out().next
-	return snapshotOutcome{tree: strings.TrimSpace(string(tree)), placeholders: copied.skipped}, nil
+	return snapshotOutcome{tree: strings.TrimSpace(string(tree)), placeholders: copied.dropped}, nil
 }
 
 func readOptionalWorkspaceFile(workspace *os.Root, rel string, limit int64) ([]byte, error) {
@@ -137,7 +136,7 @@ func (t *trustedResultRepository) copyCandidate(ctx context.Context, workspace *
 		return nil, err
 	}
 	copier := &candidateCopy{
-		ctx: ctx, trusted: t, target: target, oracle: oracle, skip: input.skip, placeholders: input.placeholders,
+		ctx: ctx, trusted: t, target: target, oracle: oracle, skip: input.skip,
 		repositoryID: input.repositoryID, label: label,
 		tree: &copyTarget{root: target, racyWindow: t.racyWindow, previous: cache.copied, next: map[string]copiedFile{}},
 	}
@@ -146,7 +145,13 @@ func (t *trustedResultRepository) copyCandidate(ctx context.Context, workspace *
 	if copyErr != nil {
 		return nil, copyErr
 	}
-	return copier, closeErr
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	if copier.dropped, err = t.dropPlaceholders(ctx, input.start, copier); err != nil {
+		return nil, err
+	}
+	return copier, nil
 }
 
 func (c *candidateCopy) out() *copyTarget {
@@ -250,10 +255,6 @@ func (c *candidateCopy) entry(dir *os.Root, rel, name string) error {
 	if err != nil {
 		return c.readRefusal(child, err)
 	}
-	if isSandboxPlaceholder(c.placeholders, child, info) {
-		c.skipped = append(c.skipped, child)
-		return c.target.RemoveAll(child)
-	}
 	if err := c.out().clearDifferentKind(child, info.Mode()); err != nil {
 		return err
 	}
@@ -336,6 +337,7 @@ func (c *candidateCopy) file(dir *os.Root, child, name string, info fs.FileInfo)
 			return c.target.RemoveAll(child)
 		}
 	}
+	c.notePlaceholder(child, info)
 	remaining := c.trusted.byteLimit - c.bytes
 	if info.Size() > remaining {
 		return c.refuse("has more than %d bytes of file content", c.trusted.byteLimit)

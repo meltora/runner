@@ -92,15 +92,11 @@ func (jr *jobRunner) resolveWithinBound(ctx context.Context, trusted *trustedRes
 	if err != nil {
 		return agentResult{}, trusted.stepRefusal(ctx, repository.ID, describeCandidate(candidates[0]), err)
 	}
-	placeholders, err := trusted.untrackedPlaceholders(ctx, start)
-	if err != nil {
-		return agentResult{}, trusted.stepRefusal(ctx, repository.ID, describeCandidate(candidates[0]), err)
-	}
 	for index := range candidates {
 		candidate := &candidates[index]
 		label := describeCandidate(*candidate)
 		outcome, err := trusted.snapshot(ctx, workspace, agentSnapshot{
-			candidate: *candidate, skip: snapshotSkips(candidates, candidate.relPath, harness), placeholders: placeholders,
+			candidate: *candidate, skip: snapshotSkips(candidates, candidate.relPath, harness),
 			excludeRel: excludeRel, commonGitRel: commonGitRel, start: start, repositoryID: repository.ID,
 			workspaceRoot: jr.workDir,
 		})
