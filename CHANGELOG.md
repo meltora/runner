@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.6.3
+
+The minimum app is unchanged from v0.6.0: commit 19aad8255 or later.
+
+### Fixed
+
+- Previews and checks no longer fail with "has an entry the runner cannot
+  read" when Claude Code leaves its private `.claude/.cc-writes` folder below
+  the repository root, for example in `src/i18n/locales/.claude/.cc-writes`
+  next to a nested settings file. Claude Code creates this staging folder with
+  mode 0700 for the job user, so the runner cannot read it. Until now the
+  runner left it out only at the root of the checkout, so
+  `platform_deploy_preview` failed with `commit_set_unavailable` and
+  `platform_run_check` was refused when Claude Code created it in a
+  subdirectory. The runner now leaves a `.cc-writes` entry directly inside any
+  `.claude` folder out of every snapshot: checks, previews, pause checkpoints
+  and the build result. It does so only when the start commit does not track
+  that path, and it never follows the entry as a symbolic link. A tracked path
+  is still read and compared, and any other entry the runner cannot read is
+  still refused with the same message.
+
 ## v0.6.2
 
 The minimum app is unchanged from v0.6.0: commit 19aad8255 or later.
