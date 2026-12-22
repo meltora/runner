@@ -22,6 +22,11 @@ import (
 	v1 "github.com/example/app-runner/api/runner/v1"
 )
 
+const (
+	controlPingInterval = 15 * time.Second
+	controlPingTimeout  = 45 * time.Second
+)
+
 type Handler interface {
 	OnCommand(ctx context.Context, env v1.Envelope) error
 	OnEventAck(ctx context.Context, eventID string)
@@ -49,13 +54,16 @@ type Client struct {
 	heartbeatIv time.Duration
 	connectedAt time.Time
 
+	pingInterval time.Duration
+	pingTimeout  time.Duration
+
 	ReplayUnacked    func(ctx context.Context, send func(v1.Envelope) error) error
 	HeartbeatPayload func(context.Context) v1.HeartbeatPayload
 	HeartbeatSent    func(v1.HeartbeatPayload)
 }
 
 func NewClient(url, runnerID, version string, tlsCfg *tls.Config, h Handler) *Client {
-	return &Client{url: url, tlsCfg: tlsCfg, handler: h, runnerID: runnerID, version: version, heartbeatIv: 30 * time.Second}
+	return &Client{url: url, tlsCfg: tlsCfg, handler: h, runnerID: runnerID, version: version, heartbeatIv: 30 * time.Second, pingInterval: controlPingInterval, pingTimeout: controlPingTimeout}
 }
 
 func TLSConfigFromPEM(certPEM, keyPEM, caPEM []byte) (*tls.Config, error) {
@@ -217,6 +225,10 @@ func (c *Client) connectOnce(ctx context.Context) error {
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- c.readLoop(ctx) }()
+	keepAliveCtx, stopKeepAlive := context.WithCancel(ctx)
+	defer stopKeepAlive()
+	pingErrCh := make(chan error, 1)
+	go func() { pingErrCh <- c.keepAlive(keepAliveCtx, conn) }()
 	ticker := time.NewTicker(c.heartbeatIv)
 	defer ticker.Stop()
 	for {
@@ -224,6 +236,9 @@ func (c *Client) connectOnce(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case err := <-errCh:
+			return err
+		case err := <-pingErrCh:
+			_ = conn.CloseNow()
 			return err
 		case <-ticker.C:
 			payload := v1.HeartbeatPayload{State: "idle"}
@@ -240,6 +255,27 @@ func (c *Client) connectOnce(ctx context.Context) error {
 			if c.HeartbeatSent != nil {
 				c.HeartbeatSent(payload)
 			}
+		}
+	}
+}
+
+func (c *Client) keepAlive(ctx context.Context, conn *websocket.Conn) error {
+	ticker := time.NewTicker(c.pingInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+		pingCtx, cancel := context.WithTimeout(ctx, c.pingTimeout)
+		err := conn.Ping(pingCtx)
+		cancel()
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("control connection ping: %w", err)
 		}
 	}
 }
