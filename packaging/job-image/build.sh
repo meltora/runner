@@ -42,7 +42,7 @@ cp "$SCRIPT_DIR/package.json" "$SCRIPT_DIR/package-lock.json" "$CONTEXT/packagin
     CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -o "$CONTEXT/bin/meltora-runner-linux" ./cmd/meltora-runner
 )
 
-docker build --file "$SCRIPT_DIR/Dockerfile" --iidfile "$CONTEXT/image-id" --tag "$IMAGE" "$CONTEXT"
+docker build --file "$SCRIPT_DIR/Dockerfile" --build-arg TARGETARCH="$ARCH" --iidfile "$CONTEXT/image-id" --tag "$IMAGE" "$CONTEXT"
 IMAGE_ID=$(cat "$CONTEXT/image-id")
 printf '%s\n' "$IMAGE_ID" | grep -Eqx 'sha256:[a-f0-9]{64}' || fail "docker did not report an image ID"
 printf 'image: %s\n' "$IMAGE"

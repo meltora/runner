@@ -1,7 +1,9 @@
-FROM node:22-bookworm-slim@sha256:f32b81066cde10a75dbac96646099533316d94bac4150c55da1636e1f0ffdc46
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+
+ARG TARGETARCH
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git ca-certificates bubblewrap socat ripgrep \
+    git ca-certificates bubblewrap socat ripgrep xz-utils \
     && rg --version \
     && find / -xdev -type f -perm /6000 ! -path /usr/bin/bwrap -exec chmod a-s {} + \
     && chmod u+s /usr/bin/bwrap \
@@ -11,6 +13,28 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && test "$(stat -c '%a %U:%G' /usr/local/lib/our-runner/unprivileged-bwrap/bwrap)" = "755 root:root" \
     && cmp /usr/bin/bwrap /usr/local/lib/our-runner/unprivileged-bwrap/bwrap \
     && rm -rf /var/lib/apt/lists/*
+
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) arch=x64; sum22=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2; sum26=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae ;; \
+      arm64) arch=arm64; sum22=2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152; sum26=47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420 ;; \
+      *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    for spec in "22.24.0 $sum22" "26.15.1 $sum26"; do \
+      version="${spec% *}"; sum="${spec#* }"; major="${version%%.*}"; \
+      name="node-v${version}-linux-${arch}"; archive="/tmp/${name}.tar.xz"; \
+      node -e 'fetch(process.argv[1],{redirect:"error"}).then(async r=>{if(!r.ok)throw new Error(String(r.status));require("fs").writeFileSync(process.argv[2],Buffer.from(await r.arrayBuffer()))}).catch(e=>{console.error(e);process.exit(1)})' \
+        "https://nodejs.org/dist/v${version}/${name}.tar.xz" "$archive"; \
+      echo "${sum}  ${archive}" | sha256sum -c -; \
+      install -d -o root -g root -m 0755 "/opt/node/${major}/bin"; \
+      tar -xJf "$archive" -C "/opt/node/${major}/bin" --strip-components=2 --no-same-owner "${name}/bin/node"; \
+      rm -f "$archive"; \
+      test "$("/opt/node/${major}/bin/node" --version)" = "v${version}"; \
+    done; \
+    install -d -o root -g root -m 0755 /opt/node/24/bin; \
+    ln -s /usr/local/bin/node /opt/node/24/bin/node; \
+    test "$(/opt/node/24/bin/node --version)" = "v24.24.0"; \
+    test "$(find /opt/node -xdev -type f -perm /6000)" = ""
 
 # npm 12.0.2 still bundles four older transitive packages. The build replaces
 # their installed copies with separately locked fixed releases. The source
