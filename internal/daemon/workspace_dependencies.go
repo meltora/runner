@@ -49,7 +49,7 @@ func (jr *jobRunner) installWorkspaceDependencies(ctx context.Context, workDir s
 	if len(targets) == 0 {
 		return
 	}
-	jr.publishProgress(ctx, "provisioning", "installing dependencies", "")
+	jr.publishProgress(ctx, "installing_dependencies", "installing dependencies", "")
 	proxy := startWorkspaceInstallProxy(jr.d.cfg.StateDir, jr.d.runnerID, jr.job.AttemptID, hosts)
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), jobProxyStopTimeout)
