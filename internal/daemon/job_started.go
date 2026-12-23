@@ -96,7 +96,6 @@ func (jr *jobRunner) finalizeProviderStart(ctx context.Context, proc supervisor.
 			close(jr.startEvidenceReady)
 		}
 	})
-	jr.publishStartNotices()
 	return nil
 }
 

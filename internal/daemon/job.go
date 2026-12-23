@@ -795,6 +795,7 @@ func (jr *jobRunner) run() {
 	jr.procMu.Unlock()
 	stopWallClockDeadline := jr.startWallClockDeadline()
 	oomWatch := jr.startJobOOMWatch(ctx)
+	jr.publishStartNotices()
 	jr.publishRunNetworkPolicy(ctx)
 	jr.publishElevatedCapabilityOutcomes(ctx)
 

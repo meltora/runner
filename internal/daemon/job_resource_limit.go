@@ -63,6 +63,8 @@ func (w *jobOOMWatch) follow(ctx context.Context, container string) {
 	if err := cmd.Start(); err != nil {
 		return
 	}
+	stopClosing := context.AfterFunc(ctx, func() { _ = out.Close() })
+	defer stopClosing()
 	scanner := bufio.NewScanner(out)
 	scanner.Buffer(make([]byte, 0, 256), jobLimitEventsMaxLine)
 	for scanner.Scan() {
