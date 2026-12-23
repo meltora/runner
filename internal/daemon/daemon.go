@@ -67,6 +67,8 @@ type Daemon struct {
 	recoveredMu       sync.Mutex
 	recoveredAttempts map[string]struct{}
 	recoveredEndMu    sync.Mutex
+	recoveredEnds     map[string]*recoveredLeaseEnd
+	recoveredWake     chan struct{}
 	collectors        *collector.Store
 	uploader          *artifactUploader
 	supervisor        supervisor.Supervisor
@@ -850,7 +852,7 @@ func (d *Daemon) OnEventAck(ctx context.Context, eventID string) {
 		d.logger.Warn("invalid event ack", "err", err)
 		return
 	}
-	defer d.endRecoveredLeaseForEvent(ctx, eventID, "reconciliation_acknowledged")
+	defer d.requestRecoveredLeaseEndForEvent(eventID, "reconciliation_acknowledged")
 	if err := d.journal.AckKind(ctx, eventID, journal.KindEvent); err != nil {
 		d.logger.Debug("event ack", "id", eventID, "err", err)
 		return
@@ -870,7 +872,7 @@ func (d *Daemon) OnEventRejected(ctx context.Context, eventID, code string) erro
 		d.logger.Warn("hosted preview run state report rejected", "event_id", eventID, "code", code)
 	}
 	d.previewJobDeployEventRejected(eventID, code)
-	defer d.endRecoveredLeaseForEvent(ctx, eventID, "reconciliation_rejected_"+code)
+	defer d.requestRecoveredLeaseEndForEvent(eventID, "reconciliation_rejected_"+code)
 	return d.journal.RecordEventRejection(ctx, eventID, code, time.Now())
 }
 

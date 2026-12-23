@@ -46,10 +46,16 @@ The user-facing text is in `CHANGELOG.md` under `## v0.7.2`.
 
 - `internal/daemon/recovered_lease.go` (`ee5afae`):
   - `lease_reconciliation_required` is sent with a stable event ID derived from the lease ID, attempt ID, job ID, fencing token and expiry. A reconnect replays the one journaled event instead of adding another.
-  - An ack of that event ends the recovered lease with reason `reconciliation_acknowledged`; a rejection ends it with `reconciliation_rejected_<code>`.
+  - An ack of that event requests the end of the recovered lease with reason `reconciliation_acknowledged`; a rejection requests it with `reconciliation_rejected_<code>`.
   - `recoveredLeaseLoop` ends recovered leases without an active job once they expire, with reason `lease_expired`, and clears a recovered flag whose lease is already gone.
-  - Ending reuses `cancelRecoveredLease`: the job's containers are removed, the preview network is detached, the journal lease is cleared, the lease is released, the recovered flag is cleared and the job state is cleaned the same way startup does it. The heartbeat is then signalled and reports idle. A `recoveredEndMu` keeps the loop and the event answers from ending the same lease twice; an attempt that has an active job runner is never touched.
-- `internal/daemon/daemon.go` (`ee5afae`): `OnConnected` uses the stable-ID send, `Run` starts the loop, and `OnEventAck` and `OnEventRejected` end the matching recovered lease after the journal is updated.
+- Review fix after `29a8167`, in `internal/daemon/recovered_lease.go`, `daemon.go`, `job_cancel.go` and `job.go`. The first version ended the lease through `cancelRecoveredLease`, which clears the lease and the recovered flag before it cleans up and, with no job and no lease left, removes every job directory. From the loop goroutine that could delete the directories of a job the app started as soon as the heartbeat said idle. From `OnEventAck` and `OnEventRejected` it ran on the read loop, where a slow cleanup stops pongs and commands and a dropped connection cancels the cleanup half way after the lease is already cleared. Now:
+  - `OnEventAck` and `OnEventRejected` only record that the recovered lease is over and wake the loop; they return at once.
+  - All ending work runs in `recoveredLeaseLoop` on the daemon context, not the connection context. A dropped connection does not stop it.
+  - Order: remove the attempt's containers (30-second timeout), detach its preview network, remove only the job paths the journal recorded for that attempt, then clear the journal lease, release the lease and clear the recovered flag, then signal the heartbeat. Until the last step the heartbeat says `reconciliation_required` and the durable lease stays, so a restart in the middle recovers the lease again. With no recorded paths nothing is removed and the rest is left to the next startup's orphan sweep. The loop never calls `cleanupOrphanedJobState`.
+  - A failed end is retried after a pause that starts at two monitor ticks (2 seconds) and doubles up to 5 minutes; each failure is logged once at WARN with the count and the next pause. A container that cannot be removed, for example because Docker does not answer, keeps the lease and is retried without limit, because the job may still be running. Job files that cannot be removed are retried 5 times; then the runner logs that it leaves them for the next startup, clears the lease and takes work again.
+  - The loop and a `cancel_job` or emergency stop for the same recovered attempt claim it first, so the same lease is never ended twice at once. `cancel_job` keeps its existing synchronous cleanup on the read loop; a failed cancel leaves the attempt to the loop's retry.
+  - `start_job` for an attempt that is still marked recovered is refused as `runner_busy`. A `start_job` for another attempt while a recovered lease is being ended is admitted as before and is safe: its work directory is a new `MkdirTemp` name recorded under its own attempt, containers and the preview network are removed only by the recovered attempt's label and name, and the journal lease is cleared by attempt.
+- `internal/daemon/daemon.go` (`ee5afae`): `OnConnected` uses the stable-ID send and `Run` starts the loop.
 - `internal/daemon/workspace_dependencies.go` (`553db2a`): the progress event before the dependency install uses the milestone `installing_dependencies` (it was `provisioning`), with the same task text `installing dependencies`. It is still sent only when at least one repository has something to install, before the install proxy starts, through `publishProgress`, whose error is ignored. It waits on nothing that exists only after the job starts. Like every progress event, a stalled connection can hold the send for at most the transport's 15-second write timeout.
 - This record, the `## v0.7.2` CHANGELOG entry and version `0.7.2`.
 
@@ -79,6 +85,10 @@ The throwaway reproduction was an in-package Go test run with `go test -race -ru
 2. After expiry the loop ends it: no durable lease, no recovered flag, no active job and an idle heartbeat.
 3. An ack of the stable event ID ends it at once; sending the event again adds no journal record; an ack of an unrelated event ID changes nothing.
 4. A rejection with `unsupported_message` (what an older app answers) ends it at once.
+5. Slow cleanup, ack and dropped connection: with a preview network detach that blocks, `OnEventAck` returned within 50 ms; the connection context was then cancelled; during the cleanup the lease, the durable lease and the recovered flag stayed and the heartbeat said `reconciliation_required`; after the detach was released the lease ended, the heartbeat was idle and the recorded job directory (with a `node_modules` tree) was gone.
+6. `start_job` during a slow cleanup, with several job slots: a `start_job` for the recovered attempt with a higher fencing token was refused as `runner_busy`; a `start_job` for another attempt started, and after the cleanup finished its work directory, lease and job were intact while the recovered attempt's directory was gone.
+7. Docker not answering: a fake `docker` that failed 7 times kept the lease and a `reconciliation_required` heartbeat through every failure, with pauses of 40, 80, 160, 320, 640, 1280 and 2560 ms at a 20 ms tick, then ended the lease on the 8th call. The pause is capped at 5 minutes.
+8. Leftover directory: with the `jobs` directory made read-only the recorded job directory could not be removed; after the file retries the lease ended, the heartbeat was idle and the directory was left for the next startup.
 
 ## Live results
 
@@ -91,7 +101,8 @@ Not yet run. After the upgrade on `ubuntu-kranj`:
 ## Unverified
 
 - No Go test suite of this branch was run.
-- The fix on a real runner restart under Docker isolation; container and preview-network removal for a recovered job was not exercised by the reproduction.
+- The fix on a real runner restart under Docker isolation. Container removal was exercised only with a fake `docker`, and preview-network removal only with a fake controller.
+- Root-owned job output under Docker isolation: the ownership reclaimer was not exercised by the reproduction.
 - The progress milestone on a real build.
 
 ## Operator guidance
@@ -103,3 +114,4 @@ Not yet run. After the upgrade on `ubuntu-kranj`:
 
 - Every open item of [release-0.7.1.md](release-0.7.1.md#known-issues-and-follow-ups) still applies.
 - No committed test covers the recovered-lease loop or the event answers; the throwaway reproduction should become one.
+- `cancel_job` and the emergency stop still end a recovered lease synchronously on the read loop through `cancelRecoveredLease`, which may remove every orphaned job directory when nothing else runs. That is safe there because `start_job` is handled on the same read loop, but a slow cleanup still holds up pongs and commands. The app does not send `cancel_job` for a revoked lease today.

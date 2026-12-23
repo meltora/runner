@@ -40,7 +40,16 @@ func (d *Daemon) cancelJob(ctx context.Context, attemptID, reason string) error 
 		}
 		return nil
 	}
-	return d.cancelRecoveredLease(ctx, attemptID)
+	return d.cancelRecoveredLeaseOnce(ctx, attemptID)
+}
+
+func (d *Daemon) cancelRecoveredLeaseOnce(ctx context.Context, attemptID string) error {
+	if !d.claimRecoveredLeaseCancel(attemptID) {
+		return nil
+	}
+	err := d.cancelRecoveredLease(ctx, attemptID)
+	d.settleRecoveredLeaseCancel(attemptID, err)
+	return err
 }
 
 func (d *Daemon) cancelAllJobs(ctx context.Context, reason string) error {
@@ -52,7 +61,7 @@ func (d *Daemon) cancelAllJobs(ctx context.Context, reason string) error {
 		if d.activeJobFor(l.AttemptID) != nil {
 			continue
 		}
-		if err := d.cancelRecoveredLease(ctx, l.AttemptID); err != nil {
+		if err := d.cancelRecoveredLeaseOnce(ctx, l.AttemptID); err != nil {
 			errs = append(errs, err)
 		}
 	}

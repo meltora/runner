@@ -16,9 +16,18 @@ configuration or job image change.
   `reconciliation_required` and the runner took no jobs and no update. Now the
   recovered lease ends as soon as the app answers the
   `lease_reconciliation_required` event, and at the latest when the lease
-  expires. The job's containers, preview network, durable lease and job state
-  are then removed the same way a startup does it, and the heartbeat returns to
-  idle.
+  expires. The runner first removes the job's containers, preview network and
+  the job directories it recorded for that attempt, and only then clears the
+  durable lease and returns the heartbeat to idle, so it takes no new work for
+  that attempt while it cleans up and never removes another job's files. The
+  cleanup runs in the background and does not hold up the connection to the
+  app; a dropped connection does not stop it. If Docker does not answer, the
+  runner tries again after a growing pause, up to every 5 minutes, and keeps
+  the lease until the containers are gone. Job files it cannot remove after 5
+  tries are left for the next startup instead of keeping the runner out of
+  work.
+- A `start_job` for an attempt whose recovered lease has not ended yet is
+  refused as busy.
 - The `lease_reconciliation_required` event is sent once per recovered lease.
   Before, every connection added another copy.
 
