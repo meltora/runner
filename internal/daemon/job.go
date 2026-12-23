@@ -23,6 +23,7 @@ import (
 	"github.com/example/app-runner/internal/isolation"
 	"github.com/example/app-runner/internal/lease"
 	"github.com/example/app-runner/internal/mcpbridge"
+	"github.com/example/app-runner/internal/noderuntime"
 	"github.com/example/app-runner/internal/provider"
 	"github.com/example/app-runner/internal/redact"
 	"github.com/example/app-runner/internal/refusedrequest"
@@ -58,6 +59,8 @@ type jobRunner struct {
 	controlAction        v1.JobControlAction
 	controlResultDone    chan struct{}
 	sanitizedLogs        int
+	nodeRuntime          *noderuntime.Choice
+	startNotices         []string
 	toolTracker          *toolsummary.Tracker
 	activityLimiter      *agentactivity.Limiter
 	refusedRequests      *refusedrequest.Recorder
@@ -408,6 +411,7 @@ func (jr *jobRunner) run() {
 		return
 	}
 	defer cleanup()
+	jr.resolveNodeRuntime(workDir)
 	jr.installWorkspaceDependencies(ctx, workDir)
 
 	prompt := jr.buildPrompt()
@@ -547,6 +551,7 @@ func (jr *jobRunner) run() {
 		RunnerID:            d.runnerID,
 		AttemptID:           job.AttemptID,
 		NestedSandbox:       isDocker && adapterName != "opencode",
+		NodeBinDir:          jr.nodeBinDir(),
 	}
 	var jobHome string
 	var jobLogin isolation.JobHome
@@ -1154,6 +1159,7 @@ func (jr *jobRunner) buildPrompt() string {
 	}
 	b.WriteString(agentGuidancePrompt(jr.job.AgentGuidance))
 	b.WriteString(workAttachmentsPrompt(jr.workAttachments))
+	b.WriteString(jr.nodeRuntimePrompt())
 	switch jr.job.Kind {
 	case v1.JobKindPlan:
 		if context := jr.job.PlanRevisionContext; context != nil {

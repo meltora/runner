@@ -100,6 +100,26 @@ func (jr *jobRunner) publishSanitizedAgentStatus(providerEvent map[string]any, t
 		}
 	}
 
+	jr.sendSanitizedLog(source, summary, detail, truncated, redactionCount, categories)
+}
+
+func (jr *jobRunner) publishRunnerStatus(summary, detail string) {
+	if jr.job.AgentRunAuthority == nil || !jr.startEvidenceRecorded() ||
+		jr.d.leases.Validate(jr.job.AttemptID, jr.job.FencingToken) != nil {
+		return
+	}
+	jr.procMu.Lock()
+	jr.sanitizedLogs++
+	sequence := jr.sanitizedLogs
+	jr.procMu.Unlock()
+	if sequence > maxSanitizedLogsPerJob {
+		return
+	}
+	jr.sendSanitizedLog(v1.SanitizedLogRunnerStatus, summary, detail, false, 0, nil)
+}
+
+func (jr *jobRunner) sendSanitizedLog(source v1.SanitizedLogSource, summary, detail string, truncated bool,
+	redactionCount int, categories map[v1.SanitizedLogRedactionCategory]struct{}) {
 	categoryValues := make([]string, 0, len(categories))
 	for category := range categories {
 		categoryValues = append(categoryValues, string(category))

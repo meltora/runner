@@ -40,6 +40,7 @@ type Policy struct {
 	AttemptID            string
 	NestedSandbox        bool
 	UnprivilegedBwrap    bool
+	NodeBinDir           string
 	DisableLogs          bool
 	Environment          []string
 	ManagedConfigMounts  []supervisor.ManagedConfigMount
@@ -236,7 +237,16 @@ func (d Docker) Wrap(command string, args []string, p Policy) (string, []string,
 		}
 		dockerArgs = append(dockerArgs, "-e", name)
 	}
-	if p.UnprivilegedBwrap {
+	if p.NodeBinDir != "" && !nodeBinDirPattern.MatchString(p.NodeBinDir) {
+		return "", nil, fmt.Errorf("docker isolation received an invalid Node.js directory")
+	}
+	if p.NodeBinDir != "" {
+		path := "PATH=" + p.NodeBinDir + ":" + JobImagePath
+		if p.UnprivilegedBwrap {
+			path = "PATH=" + UnprivilegedBubblewrapDir + ":" + p.NodeBinDir + ":" + JobImagePath
+		}
+		dockerArgs = append(dockerArgs, "-e", path)
+	} else if p.UnprivilegedBwrap {
 		dockerArgs = append(dockerArgs, "-e", unprivilegedBubblewrapEnvPath)
 	}
 	image := p.Image
@@ -250,6 +260,8 @@ func (d Docker) Wrap(command string, args []string, p Policy) (string, []string,
 	dockerArgs = append(dockerArgs, args...)
 	return "docker", dockerArgs, nil
 }
+
+var nodeBinDirPattern = regexp.MustCompile(`^/opt/node/[0-9]{2}/bin$`)
 
 var forwardedSecretName = regexp.MustCompile(`^(ANTHROPIC_API_KEY|CODEX_API_KEY)$`)
 

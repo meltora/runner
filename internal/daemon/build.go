@@ -331,6 +331,7 @@ func (jr *jobRunner) commandPolicy(dir, root, home, attempt string, configuredNe
 		NetworkNone: !configuredNetwork || jr.d.cfg.JobNetwork != "restricted", NetworkName: jr.d.cfg.JobNetworkName,
 		ReadOnlyFS: true, WorkDir: dir, WorkspaceRoot: root, JobHome: home,
 		Image: jr.d.cfg.JobImage, RunnerID: jr.d.runnerID, AttemptID: attempt, User: jr.d.userMapping.User(),
+		NodeBinDir: jr.nodeBinDir(),
 	}
 }
 
@@ -396,6 +397,7 @@ func (jr *jobRunner) runWorkspaceTask(ctx context.Context, task workspaceTask) (
 		if task.image != "" {
 			policy.Image = task.image
 			policy.PullNever = true
+			policy.NodeBinDir = ""
 		}
 		wrappedCommand, wrappedArgs, err = iso.Wrap(command, wrappedArgs, policy)
 		if err != nil {
