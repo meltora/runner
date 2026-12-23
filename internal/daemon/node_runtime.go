@@ -1,28 +1,69 @@
 package daemon
 
 import (
+	"context"
 	"strings"
+	"sync"
+	"time"
 
 	v1 "github.com/example/app-runner/api/runner/v1"
+	"github.com/example/app-runner/internal/isolation"
 	"github.com/example/app-runner/internal/noderuntime"
 )
 
 const focusedTestsPrompt = "Run only the tests for the files you changed; the project's own CI runs the full tests. When the project has no CI, say plainly in your test results that the full tests were not run. "
 
-func (jr *jobRunner) resolveNodeRuntime(repoDir string) {
+type nodeImageCache struct {
+	mu     sync.Mutex
+	images map[string]noderuntime.Image
+}
+
+func (d *Daemon) jobNodeImage(ctx context.Context) noderuntime.Image {
+	ref := d.cfg.JobImage
+	if ref == "" {
+		ref = isolation.DefaultJobImage
+	}
+	d.nodeImages.mu.Lock()
+	cached, ok := d.nodeImages.images[ref]
+	d.nodeImages.mu.Unlock()
+	if ok {
+		return cached
+	}
+	inspectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	labels, err := isolation.ImageLabels(inspectCtx, ref)
+	if err != nil {
+		d.logger.Warn("job image labels could not be read; the image's own Node.js is used", "err", err)
+		return noderuntime.Image{}
+	}
+	img := noderuntime.ImageFromLabels(labels)
+	d.nodeImages.mu.Lock()
+	if d.nodeImages.images == nil {
+		d.nodeImages.images = map[string]noderuntime.Image{}
+	}
+	d.nodeImages.images[ref] = img
+	d.nodeImages.mu.Unlock()
+	return img
+}
+
+func (jr *jobRunner) resolveNodeRuntime(ctx context.Context, repoDir string) {
 	if jr.d.cfg.Isolation != "docker" {
 		return
 	}
-	choice := noderuntime.Resolve(repoDir)
+	img := jr.d.jobNodeImage(ctx)
+	choice := noderuntime.Resolve(repoDir, img)
 	jr.nodeRuntime = &choice
-	notices := []string{choice.Message()}
-	if warning := noderuntime.PackageManagerWarning(repoDir); warning != "" {
+	var notices []string
+	if message := choice.Message(); message != "" {
+		notices = append(notices, message)
+	}
+	if warning := noderuntime.PackageManagerWarning(repoDir, img); warning != "" {
 		notices = append(notices, warning)
 	}
 	jr.startNotices = notices
 	jr.logger.Info("job Node.js version chosen",
 		"requested", choice.Requested, "source", choice.Source, "used_major", choice.Major,
-		"satisfied", choice.Satisfied, "unreadable", choice.Unreadable)
+		"satisfied", choice.Satisfied, "unreadable", choice.Unreadable, "image_states_versions", img.StatesNode())
 	for _, notice := range notices {
 		jr.logger.Info(notice)
 	}

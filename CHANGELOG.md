@@ -10,14 +10,20 @@ texts for the limit messages below; an older app shows the raw message.
 - The job image carries Node.js 22, 24 and 26. Under Docker isolation each job
   uses the version the project asks for in `.nvmrc`, `.node-version`,
   `package.json` (`devEngines.runtime`, `volta.node`, `engines.node`), with 24
-  as the default. A version the image lacks does not stop the job: the closest
-  installed major is used, and the job log, the agent's prompt and a runner
-  status line say which version was asked for and which was used. A
-  `packageManager` the image does not carry gets a warning. See
+  as the default. The image lists its versions in the
+  `com.ourplatform.node-versions` and `com.ourplatform.package-managers`
+  labels, and the runner chooses only among the listed versions. A version the
+  image lacks does not stop the job: the closest listed major is used, and the
+  job log, the agent's prompt and a runner status line say which version was
+  asked for and which was used. A `packageManager` the label does not list
+  gets a warning. An older or custom job image without the labels keeps its
+  own Node.js and `PATH`; the runner claims no version and says a newer job
+  image is needed to choose. See
   [Node.js in the job image](docs/configuration.md#nodejs-in-the-job-image).
 - Build agents are told to run only the tests for the files they changed,
   because the project's own CI runs the full tests, and to say plainly when the
   full tests were not run.
+- The job image installs `libatomic1`, which Node.js 26 needs to start.
 - When a job stops because its container hit the memory or process limit, the
   failure message is `job_memory_limit_reached: <MB> MB` or
   `job_process_limit_reached: <count>`, and a runner status line says where to

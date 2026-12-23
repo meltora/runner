@@ -411,7 +411,7 @@ func (jr *jobRunner) run() {
 		return
 	}
 	defer cleanup()
-	jr.resolveNodeRuntime(workDir)
+	jr.resolveNodeRuntime(ctx, workDir)
 	jr.installWorkspaceDependencies(ctx, workDir)
 
 	prompt := jr.buildPrompt()
@@ -875,11 +875,12 @@ func (jr *jobRunner) run() {
 			finish(jobOutcome{State: v1.JobFinishedCancelled, FailureCode: v1.JobFailureCancelled}, nil)
 			return
 		}
-		if limitMessage, limited := jr.resourceLimitFailure(oomWatch); limited {
+		rejectedOption := outputTail.rejectedOption()
+		if limitMessage, limited := jr.resourceLimitFailure(oomWatch, rejectedOption != ""); limited {
 			finish(jobOutcome{State: v1.JobFinishedFailed, FailureCode: v1.JobFailureAgentExit, FailureMessage: limitMessage}, nil)
 			return
 		}
-		finish(jobOutcome{State: v1.JobFinishedFailed, FailureCode: v1.JobFailureAgentExit, FailureMessage: agentExitFailure(outputTail.rejectedOption())}, nil)
+		finish(jobOutcome{State: v1.JobFinishedFailed, FailureCode: v1.JobFailureAgentExit, FailureMessage: agentExitFailure(rejectedOption)}, nil)
 		return
 	}
 

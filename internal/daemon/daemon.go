@@ -59,6 +59,7 @@ type Daemon struct {
 	paused               atomic.Bool
 	logger               *slog.Logger
 	providerVersionCache *capability.ProviderVersionCache
+	nodeImages           nodeImageCache
 
 	subscriptionConfigured func(string) bool
 

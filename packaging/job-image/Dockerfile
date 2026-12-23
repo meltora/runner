@@ -3,7 +3,7 @@ FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc201
 ARG TARGETARCH
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git ca-certificates bubblewrap socat ripgrep xz-utils \
+    git ca-certificates bubblewrap socat ripgrep xz-utils libatomic1 \
     && rg --version \
     && find / -xdev -type f -perm /6000 ! -path /usr/bin/bwrap -exec chmod a-s {} + \
     && chmod u+s /usr/bin/bwrap \
@@ -78,6 +78,19 @@ RUN npm ci --omit=dev --prefix /opt/agent-tools \
     && srt --version \
     && npm cache clean --force \
     && rm -f /opt/agent-tools/package-lock.json
+
+ARG NODE_VERSIONS="22.24.0 24.24.0 26.15.1"
+ARG PACKAGE_MANAGERS="npm@12.0.2 pnpm@10.29.3"
+RUN set -eu; \
+    for version in $NODE_VERSIONS; do \
+      major="${version%%.*}"; \
+      test "$("/opt/node/${major}/bin/node" --version)" = "v${version}"; \
+      for spec in $PACKAGE_MANAGERS; do \
+        test "$(PATH="/opt/node/${major}/bin:$PATH" "${spec%%@*}" --version)" = "${spec#*@}"; \
+      done; \
+    done
+LABEL com.ourplatform.node-versions="${NODE_VERSIONS}" \
+      com.ourplatform.package-managers="${PACKAGE_MANAGERS}"
 
 RUN useradd --create-home --uid 10001 runner
 COPY --chown=root:root --chmod=0755 bin/meltora-runner-linux /usr/local/bin/our-runner

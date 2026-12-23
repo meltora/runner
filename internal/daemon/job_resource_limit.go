@@ -73,7 +73,7 @@ func (w *jobOOMWatch) follow(ctx context.Context, container string) {
 	_ = cmd.Wait()
 }
 
-func (jr *jobRunner) resourceLimitFailure(oom *jobOOMWatch) (string, bool) {
+func (jr *jobRunner) resourceLimitFailure(oom *jobOOMWatch, directCauseKnown bool) (string, bool) {
 	var oomKills, pidsHits int64
 	if jr.resources != nil {
 		if peak, ok := jr.resources.tracker.Result(); ok {
@@ -87,7 +87,7 @@ func (jr *jobRunner) resourceLimitFailure(oom *jobOOMWatch) (string, bool) {
 			fmt.Sprintf("The job ran out of memory (limit %d MB).", memoryMB),
 			"Raise \"Memory for each job\" on the runner's page.")
 		return fmt.Sprintf("job_memory_limit_reached: %d MB", memoryMB), true
-	case pidsHits > 0:
+	case pidsHits > 0 && !directCauseKnown:
 		jr.publishRunnerStatus(
 			fmt.Sprintf("The job started more processes than it may (limit %d).", pids),
 			"Raise \"Processes for each job\" on the runner's page.")

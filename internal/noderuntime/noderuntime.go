@@ -13,18 +13,9 @@ import (
 )
 
 const (
-	DefaultMajor   = 24
 	maxProjectFile = 256 << 10
 	maxShownText   = 64
 )
-
-var installed = map[int]version{
-	22: {22, 24, 0},
-	24: {24, 24, 0},
-	26: {26, 15, 1},
-}
-
-var installedMajors = []int{22, 24, 26}
 
 var ltsCodenames = map[string]int{
 	"argon": 4, "boron": 6, "carbon": 8, "dubnium": 10, "erbium": 12, "fermium": 14,
@@ -34,15 +25,13 @@ var ltsCodenames = map[string]int{
 var firstNumber = regexp.MustCompile(`[0-9]+`)
 
 type Choice struct {
-	Requested  string
-	Source     string
-	Major      int
-	Satisfied  bool
-	Unreadable bool
-}
-
-func InstalledMajors() []int {
-	return append([]int(nil), installedMajors...)
+	Requested     string
+	Source        string
+	Major         int
+	Satisfied     bool
+	Unreadable    bool
+	ImageUnstated bool
+	imageMajors   string
 }
 
 func BinDir(major int) string {
@@ -50,10 +39,19 @@ func BinDir(major int) string {
 }
 
 func (c Choice) BinDir() string {
+	if c.ImageUnstated || c.Major == 0 {
+		return ""
+	}
 	return BinDir(c.Major)
 }
 
 func (c Choice) Message() string {
+	if c.ImageUnstated {
+		if c.Requested == "" {
+			return ""
+		}
+		return fmt.Sprintf("The project asks for Node.js %q in %s, but this job image does not say which Node.js versions it has, so the image's own Node.js is used. A newer job image is needed to choose the version.", shown(c.Requested), c.Source)
+	}
 	used := fmt.Sprintf("Node.js %d", c.Major)
 	switch {
 	case c.Requested == "":
@@ -63,16 +61,8 @@ func (c Choice) Message() string {
 	case c.Satisfied:
 		return fmt.Sprintf("%s is used, as the project asks for %q in %s.", used, shown(c.Requested), c.Source)
 	default:
-		return fmt.Sprintf("The project asks for Node.js %q in %s, which this job does not have, so %s is used instead. Installed versions: %s. To change it, edit %s or use a job image that has that version.", shown(c.Requested), c.Source, used, installedList(), c.Source)
+		return fmt.Sprintf("The project asks for Node.js %q in %s, which this job image does not have, so %s is used instead. Versions in this image: %s. To change it, edit %s or use a job image that has that version.", shown(c.Requested), c.Source, used, c.imageMajors, c.Source)
 	}
-}
-
-func installedList() string {
-	parts := make([]string, 0, len(installedMajors))
-	for _, major := range installedMajors {
-		parts = append(parts, strconv.Itoa(major))
-	}
-	return strings.Join(parts, ", ")
 }
 
 func shown(text string) string {
@@ -94,73 +84,76 @@ type request struct {
 	exact  bool
 }
 
-func Resolve(repoDir string) Choice {
+func Resolve(repoDir string, img Image) Choice {
 	req, found := projectRequest(repoDir)
-	if !found {
-		return Choice{Major: DefaultMajor, Satisfied: true}
+	if !img.StatesNode() {
+		return Choice{Requested: req.text, Source: req.source, ImageUnstated: true}
 	}
-	choice := Choice{Requested: req.text, Source: req.source}
-	major, satisfied, ok := choose(req)
+	if !found {
+		return Choice{Major: img.defaultMajor(), Satisfied: true, imageMajors: img.majorList()}
+	}
+	choice := Choice{Requested: req.text, Source: req.source, imageMajors: img.majorList()}
+	major, satisfied, ok := img.choose(req)
 	if !ok {
-		choice.Major, choice.Unreadable = DefaultMajor, true
+		choice.Major, choice.Unreadable = img.defaultMajor(), true
 		return choice
 	}
 	choice.Major, choice.Satisfied = major, satisfied
 	return choice
 }
 
-func choose(req request) (int, bool, bool) {
+func (img Image) choose(req request) (int, bool, bool) {
 	text := strings.TrimSpace(req.text)
 	lower := strings.ToLower(text)
 	switch {
 	case lower == "node" || lower == "latest" || lower == "current" || lower == "stable":
-		return installedMajors[len(installedMajors)-1], true, true
+		return img.highestMajor(), true, true
 	case lower == "lts/*" || lower == "lts":
-		return DefaultMajor, true, true
+		return img.defaultMajor(), true, true
 	case strings.HasPrefix(lower, "lts/"):
 		major, ok := ltsCodenames[strings.TrimPrefix(lower, "lts/")]
 		if !ok {
 			return 0, false, false
 		}
-		return closest(major)
+		return img.closest(major)
 	}
 	if req.exact {
 		if p, err := parsePartial(text); err == nil && len(p.parts) > 0 {
-			return closest(p.parts[0])
+			return img.closest(p.parts[0])
 		}
 	}
 	r, err := parseRange(text)
 	if err != nil {
 		return 0, false, false
 	}
-	if r.satisfiedBy(installed[DefaultMajor]) {
-		return DefaultMajor, true, true
+	if preferred := img.defaultMajor(); r.satisfiedBy(img.versions[preferred]) {
+		return preferred, true, true
 	}
-	for i := len(installedMajors) - 1; i >= 0; i-- {
-		if r.satisfiedBy(installed[installedMajors[i]]) {
-			return installedMajors[i], true, true
+	for i := len(img.majors) - 1; i >= 0; i-- {
+		if r.satisfiedBy(img.versions[img.majors[i]]) {
+			return img.majors[i], true, true
 		}
 	}
 	wanted := 0
 	if match := firstNumber.FindString(text); match != "" {
 		wanted, _ = strconv.Atoi(match)
 	}
-	major, _, _ := closest(wanted)
+	major, _, _ := img.closest(wanted)
 	return major, false, true
 }
 
-func closest(wanted int) (int, bool, bool) {
-	for _, major := range installedMajors {
+func (img Image) closest(wanted int) (int, bool, bool) {
+	for _, major := range img.majors {
 		if major == wanted {
 			return major, true, true
 		}
 	}
-	for _, major := range installedMajors {
+	for _, major := range img.majors {
 		if major > wanted {
 			return major, false, true
 		}
 	}
-	return installedMajors[len(installedMajors)-1], false, true
+	return img.highestMajor(), false, true
 }
 
 func projectRequest(repoDir string) (request, bool) {

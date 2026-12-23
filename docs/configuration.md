@@ -98,27 +98,46 @@ with `--job-image <ref>`, then restart the service.
 The packaged job image carries Node.js 22, 24 and 26 under
 `/opt/node/<major>/bin`. Node.js 24 is the default and is also
 `/usr/local/bin/node`. Each extra version is downloaded from nodejs.org at
-image build time and checked against its pinned SHA-256 checksum.
+image build time and checked against its pinned SHA-256 checksum. The image
+states what it carries in two labels, which the build checks against the real
+binaries:
 
-Under Docker isolation the runner reads the version the project asks for from
-the checked-out repository, in this order: `.nvmrc`, `.node-version`,
-`devEngines.runtime` in `package.json`, `volta.node`, then `engines.node`. It
-puts the matching directory first on the job's `PATH`:
+| Label | Value in the packaged image |
+| --- | --- |
+| `com.ourplatform.node-versions` | `22.24.0 24.24.0 26.15.1` |
+| `com.ourplatform.package-managers` | `npm@12.0.2 pnpm@10.29.3` |
+
+The runner reads these labels from the configured `job_image` with
+`docker image inspect`, once per image reference. Under Docker isolation it
+then reads the version the project asks for from the checked-out repository,
+in this order: `.nvmrc`, `.node-version`, `devEngines.runtime` in
+`package.json`, `volta.node`, then `engines.node`. It puts the matching
+`/opt/node/<major>/bin` first on the job's `PATH`, choosing only among the
+versions the label lists:
 
 - An exact version or a major uses that major.
-- A range uses 24 when 24 satisfies it, otherwise the highest installed major
-  that does. `>=18` uses 24.
-- Aliases: `node`, `latest`, `current` and `stable` use 26; `lts/*` and LTS
-  code names use their major.
-- A version that is not installed does not stop the job. The runner uses the
-  closest installed major: the next higher one, otherwise the highest.
-- No version, or a file the runner cannot read, uses 24.
+- A range uses 24 when 24 is listed and satisfies it, otherwise the highest
+  listed major that does. `>=18` uses 24.
+- Aliases: `node`, `latest`, `current` and `stable` use the highest listed
+  major; `lts/*` and LTS code names use their major.
+- A version that is not listed does not stop the job. The runner uses the
+  closest listed major: the next higher one, otherwise the highest.
+- No version, or a file the runner cannot read, uses 24 (or the highest listed
+  major when 24 is not listed).
 
 The choice is written to the job log, added to the agent's prompt and sent as a
 runner status line, naming the version the project asks for and the one used.
-When `packageManager` in `package.json` names a manager or major the image does
-not carry (npm 12, pnpm 10), the same three places get a warning; the job still
-runs.
+When `packageManager` in `package.json` names a manager or major that the
+package manager label does not list, the same three places get a warning; the
+job still runs.
+
+An image without the labels, or whose labels cannot be read, keeps its own
+Node.js: the runner does not change `PATH` for Node.js and claims no version.
+When the project names a version, the job log, prompt and status line say only
+that the job image does not say which Node.js versions it has, so its own
+Node.js is used, and that a newer job image is needed to choose. A runner
+update does not replace a `job_image` pinned in the runner profile; set the
+new release's `job-image.txt` reference there to get the labels.
 
 ### When a job reaches a limit
 
@@ -136,7 +155,8 @@ where to change it:
 The failure codes are unchanged: `agent_exit_failed` for memory and processes,
 `agent_wall_clock_limit_reached` for time. The process counter is sampled every
 ten seconds, so a job that hits the process limit and exits within that window
-keeps the generic message.
+keeps the generic message. When the provider CLI rejected an option, that
+message is kept ahead of the process limit, because it names the direct cause.
 
 ## Multiple repositories
 

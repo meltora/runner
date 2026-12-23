@@ -5,12 +5,10 @@ import (
 	"strings"
 )
 
-var imagePackageManagers = map[string]string{
-	"npm":  "12.0.2",
-	"pnpm": "10.29.3",
-}
-
-func PackageManagerWarning(repoDir string) string {
+func PackageManagerWarning(repoDir string, img Image) string {
+	if len(img.packageManagers) == 0 {
+		return ""
+	}
 	data, ok := readProjectFile(repoDir, "package.json")
 	if !ok {
 		return ""
@@ -28,7 +26,7 @@ func PackageManagerWarning(repoDir string) string {
 		return fmt.Sprintf("Warning: package.json packageManager %q could not be read.", shown(field))
 	}
 	wanted, _, _ := strings.Cut(rest, "+")
-	have, known := imagePackageManagers[name]
+	have, known := img.packageManagers[name]
 	if !known {
 		return fmt.Sprintf("Warning: the project asks for %s %s in package.json packageManager, which this job does not include. Commands that need it may fail.", shown(name), shown(wanted))
 	}
