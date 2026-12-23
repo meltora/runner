@@ -66,6 +66,7 @@ type Daemon struct {
 	leases            *lease.Manager
 	recoveredMu       sync.Mutex
 	recoveredAttempts map[string]struct{}
+	recoveredEndMu    sync.Mutex
 	collectors        *collector.Store
 	uploader          *artifactUploader
 	supervisor        supervisor.Supervisor
@@ -568,6 +569,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	go d.rotationLoop(spoolCtx)
 	go d.updateLoop(spoolCtx)
 	go d.capabilityRefreshLoop(spoolCtx, capabilityRefreshInterval)
+	go d.recoveredLeaseLoop(spoolCtx)
 	d.startPreviewHostLoops(spoolCtx)
 	go d.claudeLogins.loop(spoolCtx)
 	if d.configurationReloader != nil {
@@ -704,11 +706,7 @@ func (d *Daemon) OnConnected(ctx context.Context) {
 		if current == nil {
 			continue
 		}
-		if err := d.sendEvent(ctx, map[string]any{
-			"kind": "lease_reconciliation_required", "job_id": current.JobID,
-			"attempt_id": current.AttemptID, "fencing_token": current.FencingToken,
-			"lease_expires_at": current.ExpiresAt,
-		}); err != nil {
+		if err := d.sendLeaseReconciliationRequired(ctx, *current); err != nil {
 			d.logger.Error("send lease reconciliation event", "attempt_id", attemptID, "err", err)
 		}
 	}
@@ -852,6 +850,7 @@ func (d *Daemon) OnEventAck(ctx context.Context, eventID string) {
 		d.logger.Warn("invalid event ack", "err", err)
 		return
 	}
+	defer d.endRecoveredLeaseForEvent(ctx, eventID, "reconciliation_acknowledged")
 	if err := d.journal.AckKind(ctx, eventID, journal.KindEvent); err != nil {
 		d.logger.Debug("event ack", "id", eventID, "err", err)
 		return
@@ -871,6 +870,7 @@ func (d *Daemon) OnEventRejected(ctx context.Context, eventID, code string) erro
 		d.logger.Warn("hosted preview run state report rejected", "event_id", eventID, "code", code)
 	}
 	d.previewJobDeployEventRejected(eventID, code)
+	defer d.endRecoveredLeaseForEvent(ctx, eventID, "reconciliation_rejected_"+code)
 	return d.journal.RecordEventRejection(ctx, eventID, code, time.Now())
 }
 
