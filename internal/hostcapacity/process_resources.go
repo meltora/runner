@@ -15,6 +15,8 @@ type ProcessResources struct {
 	MemoryPeakBytes    int64
 	PeakFromKernel     bool
 	CPUUsageMicros     int64
+	MemoryOOMKills     int64
+	PIDsLimitHits      int64
 }
 
 func (r Reader) ReadProcessResources(pid int) (ProcessResources, error) {
@@ -37,7 +39,28 @@ func (r Reader) ReadProcessResources(pid int) (ProcessResources, error) {
 	if cpu, err := readCPUUsage(filepath.Join(dir, "cpu.stat")); err == nil {
 		usage.CPUUsageMicros = cpu
 	}
+	usage.MemoryOOMKills = readEventCounter(filepath.Join(dir, "memory.events"), "oom_kill")
+	usage.PIDsLimitHits = readEventCounter(filepath.Join(dir, "pids.events"), "max")
 	return usage, nil
+}
+
+func readEventCounter(path, key string) int64 {
+	raw, err := readControlFile(path)
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 || fields[0] != key {
+			continue
+		}
+		value, err := strconv.ParseInt(fields[1], 10, 64)
+		if err != nil || value < 0 {
+			return 0
+		}
+		return value
+	}
+	return 0
 }
 
 func readCPUUsage(path string) (int64, error) {
@@ -75,6 +98,8 @@ func (t *PeakTracker) Observe(sample ProcessResources) {
 		MemoryPeakBytes:    peak,
 		PeakFromKernel:     fromKernel,
 		CPUUsageMicros:     max(t.result.CPUUsageMicros, sample.CPUUsageMicros),
+		MemoryOOMKills:     max(t.result.MemoryOOMKills, sample.MemoryOOMKills),
+		PIDsLimitHits:      max(t.result.PIDsLimitHits, sample.PIDsLimitHits),
 	}
 	t.samples++
 }

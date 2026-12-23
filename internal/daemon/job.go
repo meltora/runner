@@ -794,11 +794,13 @@ func (jr *jobRunner) run() {
 	}
 	jr.procMu.Unlock()
 	stopWallClockDeadline := jr.startWallClockDeadline()
+	oomWatch := jr.startJobOOMWatch(ctx)
 	jr.publishRunNetworkPolicy(ctx)
 	jr.publishElevatedCapabilityOutcomes(ctx)
 
 	exitErr := proc.Wait()
 	stopWallClockDeadline()
+	oomWatch.stop(exitErr != nil)
 	removePromptFile()
 	_ = outW.Close()
 	<-outputConsumed
@@ -852,6 +854,9 @@ func (jr *jobRunner) run() {
 			}
 		}
 		if budgetStopped && !cancelled && !leaseLost {
+			if budgetFailure.code == v1.JobFailureAgentWallClockLimit {
+				jr.publishWallClockStatus()
+			}
 			finish(jobOutcome{State: v1.JobFinishedFailed, FailureCode: budgetFailure.code, FailureMessage: budgetFailure.message}, nil)
 			return
 		}
@@ -868,6 +873,10 @@ func (jr *jobRunner) run() {
 		}
 		if cancelled {
 			finish(jobOutcome{State: v1.JobFinishedCancelled, FailureCode: v1.JobFailureCancelled}, nil)
+			return
+		}
+		if limitMessage, limited := jr.resourceLimitFailure(oomWatch); limited {
+			finish(jobOutcome{State: v1.JobFinishedFailed, FailureCode: v1.JobFailureAgentExit, FailureMessage: limitMessage}, nil)
 			return
 		}
 		finish(jobOutcome{State: v1.JobFinishedFailed, FailureCode: v1.JobFailureAgentExit, FailureMessage: agentExitFailure(outputTail.rejectedOption())}, nil)
