@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.7.1
+
+The minimum app is unchanged from v0.6.0: commit 19aad8255 or later. Upgrade
+from v0.7.0 straight away; no configuration or job image change.
+
+### Fixed
+
+- A job whose repository gives a start notice, for example a `.nvmrc` or a
+  `packageManager` the job image does not list, no longer hangs right after it
+  starts. On v0.7.0 the runner stopped reading the agent's output after
+  `job_started`, so the job sent no logs and no result and stayed running in
+  the app, its time limit never started and a cancel had no effect. The start
+  notices are now sent after the job has started, still after `job_started`.
+- Stopping the memory-limit watch at the end of a job can no longer wait
+  forever when the `docker` command is a wrapper whose child keeps running.
+
 ## v0.7.0
 
 The minimum app is unchanged from v0.6.0: commit 19aad8255 or later. App
