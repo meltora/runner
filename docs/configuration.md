@@ -93,6 +93,51 @@ detail names the configuration file and the fix: set
 `job_image` to the release's `job-image.txt` reference, or rerun the installer
 with `--job-image <ref>`, then restart the service.
 
+### Node.js in the job image
+
+The packaged job image carries Node.js 22, 24 and 26 under
+`/opt/node/<major>/bin`. Node.js 24 is the default and is also
+`/usr/local/bin/node`. Each extra version is downloaded from nodejs.org at
+image build time and checked against its pinned SHA-256 checksum.
+
+Under Docker isolation the runner reads the version the project asks for from
+the checked-out repository, in this order: `.nvmrc`, `.node-version`,
+`devEngines.runtime` in `package.json`, `volta.node`, then `engines.node`. It
+puts the matching directory first on the job's `PATH`:
+
+- An exact version or a major uses that major.
+- A range uses 24 when 24 satisfies it, otherwise the highest installed major
+  that does. `>=18` uses 24.
+- Aliases: `node`, `latest`, `current` and `stable` use 26; `lts/*` and LTS
+  code names use their major.
+- A version that is not installed does not stop the job. The runner uses the
+  closest installed major: the next higher one, otherwise the highest.
+- No version, or a file the runner cannot read, uses 24.
+
+The choice is written to the job log, added to the agent's prompt and sent as a
+runner status line, naming the version the project asks for and the one used.
+When `packageManager` in `package.json` names a manager or major the image does
+not carry (npm 12, pnpm 10), the same three places get a warning; the job still
+runs.
+
+### When a job reaches a limit
+
+`job_memory_mb`, `job_cpus` and `job_pids` set the Docker limits of each job
+container. When the agent stops after its container hit one of them, the job
+failure message names the limit and its value, and a runner status line says
+where to change it:
+
+| Limit | Failure message | Where to change it |
+| --- | --- | --- |
+| Memory (Docker `oom` event or the cgroup `oom_kill` counter) | `job_memory_limit_reached: <MB> MB` | Memory for each job, on the runner's page (`job_memory_mb`) |
+| Processes (the cgroup `pids.events` `max` counter) | `job_process_limit_reached: <count>` | Processes for each job, on the runner's page (`job_pids`) |
+| Agent time | `agent_wall_clock_limit_reached: <minutes> minutes` | Wall-clock minutes on the workflow step |
+
+The failure codes are unchanged: `agent_exit_failed` for memory and processes,
+`agent_wall_clock_limit_reached` for time. The process counter is sampled every
+ten seconds, so a job that hits the process limit and exits within that window
+keeps the generic message.
+
 ## Multiple repositories
 
 A project or job may use multiple repositories. An administrator registers each

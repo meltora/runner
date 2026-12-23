@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+Works with the current app. App commits from the p6-job-env branch add the
+texts for the limit messages below; an older app shows the raw message.
+
+### Added
+
+- The job image carries Node.js 22, 24 and 26. Under Docker isolation each job
+  uses the version the project asks for in `.nvmrc`, `.node-version`,
+  `package.json` (`devEngines.runtime`, `volta.node`, `engines.node`), with 24
+  as the default. A version the image lacks does not stop the job: the closest
+  installed major is used, and the job log, the agent's prompt and a runner
+  status line say which version was asked for and which was used. A
+  `packageManager` the image does not carry gets a warning. See
+  [Node.js in the job image](docs/configuration.md#nodejs-in-the-job-image).
+- Build agents are told to run only the tests for the files they changed,
+  because the project's own CI runs the full tests, and to say plainly when the
+  full tests were not run.
+- When a job stops because its container hit the memory or process limit, the
+  failure message is `job_memory_limit_reached: <MB> MB` or
+  `job_process_limit_reached: <count>`, and a runner status line says where to
+  raise it. See
+  [When a job reaches a limit](docs/configuration.md#when-a-job-reaches-a-limit).
+
+### Changed
+
+- The wall-clock stop message is now
+  `agent_wall_clock_limit_reached: <minutes> minutes` (it was "wall-clock limit
+  reached: the agent ran for N minutes"), with a runner status line. The
+  failure code is unchanged.
+
 ## v0.6.3
 
 The minimum app is unchanged from v0.6.0: commit 19aad8255 or later.
