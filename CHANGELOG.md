@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## v0.7.0
 
-Works with the current app. App commits from the p6-job-env branch add the
-texts for the limit messages below; an older app shows the raw message.
+The minimum app is unchanged from v0.6.0: commit 19aad8255 or later. App
+commit 255e0a392 or later shows the limit messages below in plain words; an
+older app shows the raw message. Set the runner's job image to this release's
+`job-image.txt` to get the Node.js choice; a job image without the labels
+keeps its own Node.js.
 
 ### Added
 
