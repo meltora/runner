@@ -43,7 +43,7 @@ import (
 	"github.com/example/app-runner/internal/validation"
 )
 
-var Version = "0.7.1"
+var Version = "0.7.2"
 
 const capabilityRefreshInterval = 5 * time.Minute
 

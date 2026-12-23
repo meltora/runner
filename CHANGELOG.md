@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.7.2
+
+The minimum app is unchanged from v0.6.0: commit 19aad8255 or later. App
+commit 8d00481b3 or later answers the runner's `lease_reconciliation_required`
+event and ends the interrupted attempt at once; an older app rejects the event,
+which this runner also treats as the end of the recovered lease. No
+configuration or job image change.
+
+### Fixed
+
+- A runner that restarts during a job, for example after a crash, a host
+  reboot or a service restart, takes work again by itself. Before, the job's
+  recovered lease stayed until the next restart, the heartbeat kept saying
+  `reconciliation_required` and the runner took no jobs and no update. Now the
+  recovered lease ends as soon as the app answers the
+  `lease_reconciliation_required` event, and at the latest when the lease
+  expires. The job's containers, preview network, durable lease and job state
+  are then removed the same way a startup does it, and the heartbeat returns to
+  idle.
+- The `lease_reconciliation_required` event is sent once per recovered lease.
+  Before, every connection added another copy.
+
+### Added
+
+- A build that installs its dependencies first sends a progress event with the
+  milestone `installing_dependencies` just before the install starts, so the
+  app can show that the build is installing dependencies. It is sent only when
+  there is something to install. The milestone was `provisioning` before.
+
 ## v0.7.1
 
 The minimum app is unchanged from v0.6.0: commit 19aad8255 or later. Upgrade
