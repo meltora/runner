@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.7.4
+
+The minimum app is unchanged from v0.6.0: commit 19aad8255 or later. No
+protocol, configuration or job image change. Upgrade from v0.7.3 right away.
+
+### Fixed
+
+- v0.7.3 could not update an existing repository copy with the repository's
+  access token and could not push with it. Every such job failed with
+  `workspace_preparation_failed` and the message `credential fetch refused:
+  mirror Git config sets gc.auto`, and every push failed with `credential push
+  refused`. The runner's safety check on its repository copy mistook the
+  runner's own settings for settings stored in the copy. The check now reads
+  only what is stored in the copy, and still refuses a copy whose stored
+  settings are not on its short list of allowed ones.
+
 ## v0.7.3
 
 The minimum app is unchanged from v0.6.0: commit 19aad8255 or later. No
