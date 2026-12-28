@@ -48,8 +48,12 @@ func (m *Manager) runGitWithProtocols(ctx context.Context, dir string, allowFile
 }
 
 func (m *Manager) runGitProcess(ctx context.Context, dir string, allowFile, killProcessGroup bool, args ...string) (string, error) {
+	return m.runGitCommand(ctx, dir, allowFile, killProcessGroup, noAutoMaintenanceGitOptions, args...)
+}
+
+func (m *Manager) runGitCommand(ctx context.Context, dir string, allowFile, killProcessGroup bool, options []string, args ...string) (string, error) {
 	// #nosec G204 -- executable is fixed; refs/URLs are validated and argv is never interpreted by a shell.
-	cmd := exec.CommandContext(ctx, "git", append(slices.Clone(noAutoMaintenanceGitOptions), args...)...)
+	cmd := exec.CommandContext(ctx, "git", append(slices.Clone(options), args...)...)
 	cmd.Dir = dir
 	protocols := "https:ssh"
 	if allowFile {
@@ -431,7 +435,7 @@ func (m *Manager) checkCredentialMirrorConfig(ctx context.Context, remoteURL, op
 	if _, err := os.Lstat(filepath.Join(mirror, "config.worktree")); !os.IsNotExist(err) {
 		return fmt.Errorf("credential %s refused: mirror has a worktree Git config", operation)
 	}
-	names, err := m.runGitWithProtocols(ctx, mirror, false, "config", "-z", "--name-only", "--list")
+	names, err := m.runGitCommand(ctx, mirror, false, false, nil, "config", "-z", "--name-only", "--list")
 	if err != nil {
 		return fmt.Errorf("credential %s refused: mirror Git config could not be inspected", operation)
 	}
