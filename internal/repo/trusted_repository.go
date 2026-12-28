@@ -44,6 +44,5 @@ func (m *Manager) cloneMirrorBare(ctx context.Context, url, dest string) error {
 		return err
 	}
 	defer unlock()
-	_, err = m.runGitWithProtocols(ctx, "", true, "clone", "--bare", "--local", "--quiet", mirror, dest)
-	return err
+	return m.cloneFromLockedMirror(ctx, dest, "clone", "--bare", "--local", "--quiet", mirror, dest)
 }

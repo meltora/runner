@@ -26,7 +26,13 @@ func (m *Manager) HasCommit(ctx context.Context, url, sha string) bool {
 	if validateURL(url, m.AllowLocal) != nil || validation.GitCommitSHA("commit_sha", sha) != nil {
 		return false
 	}
-	resolved, err := m.runGitWithProtocols(ctx, m.mirrorDir(url), false, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	mirror := m.mirrorDir(url)
+	unlock, err := m.lockMirror(ctx, mirror)
+	if err != nil {
+		return false
+	}
+	defer unlock()
+	resolved, err := m.runGitWithProtocols(ctx, mirror, false, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
 	return err == nil && resolved == sha
 }
 
@@ -110,5 +116,6 @@ func (m *Manager) ImportPreviewCommit(ctx context.Context, url, bundlePath, sha 
 	if got != sha {
 		return fmt.Errorf("imported preview commit mismatch: got %s want %s", got, sha)
 	}
+	m.maintainLockedMirror(ctx, mirror)
 	return nil
 }

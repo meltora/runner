@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -43,8 +44,12 @@ func (m *Manager) runGit(ctx context.Context, dir string, args ...string) (strin
 }
 
 func (m *Manager) runGitWithProtocols(ctx context.Context, dir string, allowFile bool, args ...string) (string, error) {
+	return m.runGitProcess(ctx, dir, allowFile, false, args...)
+}
+
+func (m *Manager) runGitProcess(ctx context.Context, dir string, allowFile, killProcessGroup bool, args ...string) (string, error) {
 	// #nosec G204 -- executable is fixed; refs/URLs are validated and argv is never interpreted by a shell.
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, "git", append(slices.Clone(noAutoMaintenanceGitOptions), args...)...)
 	cmd.Dir = dir
 	protocols := "https:ssh"
 	if allowFile {
@@ -61,6 +66,10 @@ func (m *Manager) runGitWithProtocols(ctx context.Context, dir string, allowFile
 	var out limitedOutput
 	cmd.Stdout = &out
 	cmd.Stderr = &out
+	if killProcessGroup {
+		cleanup := configureScanProcess(cmd)
+		defer cleanup()
+	}
 	err := cmd.Run()
 	if err != nil {
 		return out.String(), fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, out.String())
@@ -174,8 +183,7 @@ func (m *Manager) cloneMirror(ctx context.Context, url, dest string) error {
 		return err
 	}
 	defer unlock()
-	_, err = m.runGitWithProtocols(ctx, "", true, "clone", "--no-hardlinks", "--no-checkout", mirror, dest)
-	return err
+	return m.cloneFromLockedMirror(ctx, dest, "clone", "--no-hardlinks", "--no-checkout", mirror, dest)
 }
 
 func (m *Manager) fetchObservedCommit(ctx context.Context, url, baseSHA string, credential *GitHTTPSCredential) error {
@@ -197,6 +205,7 @@ func (m *Manager) fetchObservedCommit(ctx context.Context, url, baseSHA string, 
 		if resolveErr != nil || resolved != baseSHA {
 			return fmt.Errorf("observed planning commit does not resolve exactly: %w", ErrCommitMismatch)
 		}
+		m.maintainLockedMirror(ctx, mirror)
 	}
 	return nil
 }
@@ -284,6 +293,7 @@ func (m *Manager) importBundle(ctx context.Context, mirror, bundlePath, branch, 
 	if got != expectedSHA {
 		return fmt.Errorf("imported commit mismatch: got %s want %s", got, expectedSHA)
 	}
+	m.maintainLockedMirror(ctx, mirror)
 	return nil
 }
 
@@ -529,6 +539,7 @@ func (m *Manager) RegisterWithCredential(ctx context.Context, url string, creden
 		}, fetch...); err != nil {
 			return "", err
 		}
+		m.maintainLockedMirror(ctx, dir)
 		return dir, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
@@ -598,6 +609,11 @@ func (m *Manager) CreateWorktree(ctx context.Context, url, branch, baseRef, dest
 		return err
 	}
 	mirror := m.mirrorDir(url)
+	unlock, err := m.lockMirror(ctx, mirror)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if _, err := m.Git(ctx, mirror, "worktree", "add", "-b", branch, dest, baseRef); err != nil {
 		return err
 	}
@@ -606,6 +622,11 @@ func (m *Manager) CreateWorktree(ctx context.Context, url, branch, baseRef, dest
 
 func (m *Manager) RemoveWorktree(ctx context.Context, url, dest string) error {
 	mirror := m.mirrorDir(url)
+	unlock, err := m.lockMirror(ctx, mirror)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if _, err := m.Git(ctx, mirror, "worktree", "remove", "--force", dest); err != nil {
 		if rmErr := os.RemoveAll(dest); rmErr != nil {
 			return fmt.Errorf("%v; fallback remove: %w", err, rmErr)

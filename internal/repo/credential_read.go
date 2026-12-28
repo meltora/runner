@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -108,12 +109,12 @@ func containsAny(text []byte, markers []string) bool {
 }
 
 func credentialGitOptions(helperPath string) []string {
-	return []string{
+	return append(slices.Clone(noAutoMaintenanceGitOptions),
 		"-c", "credential.helper=",
-		"-c", "core.askPass=" + helperPath,
+		"-c", "core.askPass="+helperPath,
 		"-c", "http.followRedirects=false",
 		"-c", "core.hooksPath=/dev/null",
-	}
+	)
 }
 
 func credentialGitEnvironment(host, helperPath string, credential GitHTTPSCredential) []string {

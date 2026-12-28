@@ -76,6 +76,5 @@ func (m *Manager) cloneCachedCommit(ctx context.Context, url, sha, dest string) 
 	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 		return err
 	}
-	_, err = m.runGitWithProtocols(ctx, "", true, "clone", "--no-hardlinks", "--no-checkout", mirror, dest)
-	return err
+	return m.cloneFromLockedMirror(ctx, dest, "clone", "--no-hardlinks", "--no-checkout", mirror, dest)
 }
