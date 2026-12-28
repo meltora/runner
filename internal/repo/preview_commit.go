@@ -26,13 +26,7 @@ func (m *Manager) HasCommit(ctx context.Context, url, sha string) bool {
 	if validateURL(url, m.AllowLocal) != nil || validation.GitCommitSHA("commit_sha", sha) != nil {
 		return false
 	}
-	mirror := m.mirrorDir(url)
-	unlock, err := m.lockMirror(ctx, mirror)
-	if err != nil {
-		return false
-	}
-	defer unlock()
-	resolved, err := m.runGitWithProtocols(ctx, mirror, false, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	resolved, err := m.runGitWithProtocols(ctx, m.mirrorDir(url), false, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
 	return err == nil && resolved == sha
 }
 
