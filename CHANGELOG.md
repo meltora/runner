@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.7.3
+
+The minimum app is unchanged from v0.6.0: commit 19aad8255 or later. No
+protocol, configuration or job image change.
+
+### Fixed
+
+- Planning, builds and previews no longer fail at random with
+  `workspace_preparation_failed` while copying the repository. Before, an
+  update of the runner's repository copy could start Git's automatic cleanup
+  in the background, and that cleanup deleted files while the next job was
+  still copying them. The cleanup now runs only while the runner holds the
+  repository copy for itself, and only when the copy needs it, which takes
+  about a second or two for a repository of a few hundred megabytes. Jobs on
+  the same repository wait for it the same way they already wait for each
+  other.
+- If copying the repository into a job's workspace still fails, the runner
+  removes the half-made copy and tries once more before the job fails.
+
 ## v0.7.2
 
 The minimum app is unchanged from v0.6.0: commit 19aad8255 or later. App
