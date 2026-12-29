@@ -150,6 +150,16 @@ Full details, including proving a fresh host with
 `packaging/scripts/fresh-host-doctor.sh`, are in
 [docs/operations.md](docs/operations.md#enroll-and-start-the-service).
 
+## Pause and resume
+
+```sh
+sudo meltora-runner pause
+sudo meltora-runner resume
+```
+
+While the runner is paused, jobs that are already running finish and no new
+jobs start. After `resume`, the runner takes new jobs again.
+
 ## Everyday commands
 
 | Command | What it does |
