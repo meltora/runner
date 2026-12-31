@@ -46,20 +46,20 @@ func (r *actionRun) signIn() string {
 			return v1.AssistantBrowserFailureSignInFieldInvalid
 		}
 	}
+	submit := r.op.Action.Submit != nil && *r.op.Action.Submit
+	if submit && !r.waitForSignInPage(targets[len(targets)-1].found.objectID) {
+		return r.refuseSignIn(nil, "page did not finish loading")
+	}
 	for index, target := range targets {
 		if !r.fillSignInField(target) {
 			r.clearSignInFields(targets[:index])
 			return v1.AssistantBrowserFailureSignInFieldInvalid
 		}
 	}
-	if submit := r.op.Action.Submit; submit == nil || !*submit {
+	if !submit {
 		return ""
 	}
-	before := r.s.page.mark()
-	if !r.pressEnter() {
-		return v1.AssistantBrowserFailureSignInFieldInvalid
-	}
-	return r.settle(before)
+	return r.submitSignIn(targets)
 }
 
 func (r *actionRun) currentURL() string {
