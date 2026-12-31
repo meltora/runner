@@ -105,17 +105,18 @@ func (r *actionRun) click() string {
 	if failure != "" {
 		return failure
 	}
-	before := r.s.page.mark()
-	for _, kind := range []string{"mouseMoved", "mousePressed", "mouseReleased"} {
-		params := map[string]any{"type": kind, "x": target.probe.X, "y": target.probe.Y, "button": "left", "clickCount": 1}
-		if kind == "mouseMoved" {
-			params = map[string]any{"type": kind, "x": target.probe.X, "y": target.probe.Y}
+	return r.guardedSubmit(target.objectID, func() bool {
+		for _, kind := range []string{"mouseMoved", "mousePressed", "mouseReleased"} {
+			params := map[string]any{"type": kind, "x": target.probe.X, "y": target.probe.Y, "button": "left", "clickCount": 1}
+			if kind == "mouseMoved" {
+				params = map[string]any{"type": kind, "x": target.probe.X, "y": target.probe.Y}
+			}
+			if err := r.call("Input.dispatchMouseEvent", params, nil); err != nil {
+				return false
+			}
 		}
-		if err := r.call("Input.dispatchMouseEvent", params, nil); err != nil {
-			return failureElementNotInteractable
-		}
-	}
-	return r.settle(before)
+		return true
+	})
 }
 
 func (r *actionRun) typeText() string {
@@ -137,11 +138,7 @@ func (r *actionRun) typeText() string {
 	if submit := r.op.Action.Submit; submit == nil || !*submit {
 		return ""
 	}
-	before := r.s.page.mark()
-	if !r.pressEnter() {
-		return failureElementNotInteractable
-	}
-	return r.settle(before)
+	return r.guardedSubmit(target.objectID, r.pressEnter)
 }
 
 func (r *actionRun) selectValues() string {
