@@ -1,6 +1,7 @@
 package assistantbrowser
 
 import (
+	"context"
 	"unicode/utf8"
 
 	v1 "github.com/example/app-runner/api/runner/v1"
@@ -52,7 +53,7 @@ func (r *actionRun) signIn() string {
 	}
 	for index, target := range targets {
 		if !r.fillSignInField(target) {
-			r.clearSignInFields(targets[:index])
+			r.clearSignInFields(targets[:index+1])
 			return v1.AssistantBrowserFailureSignInFieldInvalid
 		}
 	}
@@ -121,8 +122,12 @@ func (r *actionRun) focused(objectID string) bool {
 }
 
 func (r *actionRun) clearSignInFields(filled []*signInTarget) {
+	ctx, cancel := context.WithTimeout(r.s.ctx, signInCleanupWait)
+	defer cancel()
+	page := &Page{s: r.s}
 	for _, target := range filled {
-		_ = r.callOn(target.found.objectID, clearFunction, nil)
+		params := map[string]any{"functionDeclaration": clearFunction, "objectId": target.found.objectID, "arguments": callArguments(nil), "returnByValue": true}
+		_ = page.Call(ctx, "Runtime.callFunctionOn", params, nil)
 	}
 }
 

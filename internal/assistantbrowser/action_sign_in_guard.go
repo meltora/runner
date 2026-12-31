@@ -10,6 +10,7 @@ const (
 	signInPageReadyWait = 10 * time.Second
 	signInSubmitWait    = 15 * time.Second
 	signInRetryPause    = 750 * time.Millisecond
+	signInCleanupWait   = 2 * time.Second
 
 	signInDocumentReadyFunction = `function(){return !!this.isConnected&&this.ownerDocument.readyState==="complete"}`
 
@@ -45,10 +46,15 @@ func (r *actionRun) submitSignIn(targets []*signInTarget) string {
 		before := r.s.page.mark()
 		if !r.pressEnter() {
 			r.signInGuardBlocked(password)
+			r.clearSignInFields(targets)
 			return v1.AssistantBrowserFailureSignInFieldInvalid
 		}
 		if !r.signInGuardBlocked(password) {
 			return r.settle(before)
+		}
+		r.clearSignInFields(targets)
+		if r.ctx.Err() != nil {
+			return r.refuseSignIn(targets, "action ended during submit")
 		}
 		if r.s.manager.cfg.Clock.Now().Sub(started) >= signInSubmitWait {
 			return r.refuseSignIn(targets, "form would submit as a plain GET with a password after the page wait")
@@ -86,7 +92,7 @@ func (r *actionRun) installSignInGuard(objectID string) bool {
 func (r *actionRun) signInGuardBlocked(objectID string) bool {
 	var verdict string
 	if r.callOn(objectID, signInGuardResultFunction, &verdict) != nil {
-		return false
+		return r.ctx.Err() != nil
 	}
 	return verdict == "blocked"
 }
