@@ -1384,6 +1384,15 @@ on_exit() {
     exit "$status"
 }
 
+existing_slot_name_is_safe() {
+    slot=$1
+    case "$slot" in
+        ''|*[!0-9A-Za-z.-]*|00000000000000000000-*) return 1 ;;
+    esac
+    [ "${#slot}" -le 128 ] || return 1
+    printf '%s\n' "$slot" | grep -Eqx 'initial|[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?|[0-9]{20}-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'
+}
+
 install_runner() {
     ensure_real_directory "$INSTALL_ROOT" 0755
     ensure_real_directory "$VERSIONS_DIR" 0755
@@ -1447,7 +1456,7 @@ install_runner() {
                 ;;
             *) fail "existing current link must target a version slot" ;;
         esac
-        printf '%s\n' "$previous_slot" | grep -Eq '^(initial|[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?)$' || \
+        existing_slot_name_is_safe "$previous_slot" || \
             fail "existing current link has an unsafe version target"
         PREVIOUS_CURRENT_SLOT=$previous_slot
     elif [ -e "$CURRENT_LINK" ]; then
@@ -1469,7 +1478,7 @@ install_runner() {
                 ;;
             *) fail "existing updater-current link must target a versioned updater binary" ;;
         esac
-        printf '%s\n' "$previous_updater_slot" | grep -Eq '^(initial|[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?)$' || \
+        existing_slot_name_is_safe "$previous_updater_slot" || \
             fail "existing updater-current link has an unsafe version target"
         [ -f "$VERSIONS_DIR/$previous_updater_slot/meltora-runner-updater" ] && \
             [ ! -L "$VERSIONS_DIR/$previous_updater_slot/meltora-runner-updater" ] || \
