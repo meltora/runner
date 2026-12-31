@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.7.5
+
+The minimum app is unchanged from v0.6.0: commit 19aad8255 or later. No
+protocol, configuration or job image change. Upgrade from v0.7.4 when it suits
+you; upgrade soon if assistants test previews that need signing in.
+
+### Fixed
+
+- The assistant browser could send a test account's password in the address
+  of a page. When a preview page had not finished loading its scripts, its
+  sign-in form still worked as a plain HTML form, and pressing Enter sent the
+  email and password as part of the address. The browser now never sends a
+  form with a filled password field that way. This applies to signing in, to
+  typing with submit and to clicking.
+  - Signing in first waits up to 10 seconds for the page to load. If the form
+    would still be sent that way, the runner empties the fields, fills them
+    again and tries again for up to 15 seconds, so a slow first load does not
+    fail at once.
+  - Typing with submit and clicking do not wait. The form is not sent, the
+    password field is emptied and the step fails with
+    `element_not_interactable`.
+  - The fields are also emptied when a step runs out of time.
+  - The runner log records why the form was not sent, without the page
+    address, the account name or the password.
+  - Forms without a filled password field, such as search forms, and forms
+    that send with POST work exactly as before.
+
 ## v0.7.4
 
 The minimum app is unchanged from v0.6.0: commit 19aad8255 or later. No
